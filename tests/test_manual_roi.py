@@ -904,6 +904,8 @@ class TestPersistence:
             assert w2.store.rois[0].class_index == 0
             assert w2.store.rois[0].note == "check me"
             assert "restored" in w2.status
+            # the restored ROI has a trace, so the Traces panel opens on it
+            assert w2.selected == 0 and w2._plot_lines()[0] == "ROI 0"
             # the quick trace came back with the rois
             (trace,) = w2.traces.for_roi(w2.store.rois[0].uid)
             assert trace.source == "quick" and trace.F.shape == (4,)

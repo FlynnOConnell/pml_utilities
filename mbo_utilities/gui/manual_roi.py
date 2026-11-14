@@ -385,6 +385,7 @@ class ManualRoiWidget(
         self.model.add_event_handler(self._on_view, "view")
         self.playhead.add_event_handler(self._on_playhead, "time")
         self._resync()
+        self.select_first_trace()
         self.refresh_overlay()
 
     def _bind_recording(self) -> None:
