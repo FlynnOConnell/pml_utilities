@@ -23,8 +23,7 @@ Every ROI is drawn in the colour MESc used, the one the viewer's ROI slider
 is on thicker; a click on a line or patch moves the slider to it.
 
 The popup is ``gui.imgui.summary.SummaryImageViewer``, masknmf's full-FOV
-popup and the one behind the ROI widget's Open full FOV: pan, zoom,
-colormap, contrast, pixel values. :func:`picture_image` and
+popup: pan, zoom, colormap, contrast, pixel values. :func:`picture_image` and
 :func:`stack_images` are GUI-free and pinned on synthetic files;
 :class:`ReferenceView` is the popup, opened from the MESc tab and redrawn
 every frame from the top strip's hook.

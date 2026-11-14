@@ -43,7 +43,6 @@ from mbo_utilities.behavior import behavior_for
 from mbo_utilities.gui._top_strip import TopPanel, TopStrip
 from mbo_utilities.gui.imgui import (
     LabelSet,
-    SummaryImageViewer,
 )
 from mbo_utilities.gui.imgui.behavior import BehaviorPlot
 from mbo_utilities.gui.imgui.motion import MotionPlot
@@ -307,7 +306,6 @@ class ManualRoiWidget(
         renderer = self.subplot.renderer
         renderer.add_event_handler(self._pointer_down, "pointer_down")
         renderer.add_event_handler(self._pointer_up, "pointer_up")
-        self.summary = SummaryImageViewer(iw.figure, title="Full FOV")
 
         self.trace_uid = 0  # the last ROI a trace landed for
         self._trace_results: queue.Queue = queue.Queue()
@@ -433,8 +431,6 @@ class ManualRoiWidget(
         self.model.close()  # the parked store and table must not call into a closed widget
         for graphic in (self.overlay, self.outline):
             self.subplot.delete_graphic(graphic)
-        self.summary.close()
-        self.summary.cleanup()
         self.strip.remove_hook(self._frame)
         self.strip.unregister("traces")
         if self._own_strip:

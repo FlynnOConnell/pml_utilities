@@ -58,17 +58,9 @@ class CurationMixin:
     """The ROIs tab: labels, on-disk and exchange rows, the Curation and ROIs sub-tabs."""
 
     def draw_rois(self):
-        """The ROIs tab, masknmf's Tools panel: Full FOV, guide and keybinds buttons, then the Curation and ROIs tabs, each scrolling on its own."""
+        """The ROIs tab, masknmf's Tools panel: guide and keybinds buttons, then the Curation and ROIs tabs, each scrolling on its own."""
         self._note_hover()
-        if imgui.button(f"{fa.ICON_FA_IMAGE} Full FOV"):
-            self.open_full_fov()
-        tooltip(
-            "the frame on screen and the ROI labels at full size: zoom, colormap, contrast, pixel values"
-        )
         buttons_w = help_buttons_width("ROI Guide")
-        imgui.same_line()
-        if imgui.get_content_region_avail().x < buttons_w + em(0.6):
-            imgui.new_line()
         imgui.set_cursor_pos_x(
             imgui.get_cursor_pos_x() + imgui.get_content_region_avail().x - buttons_w
         )

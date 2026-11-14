@@ -1021,7 +1021,7 @@ re-exported from `gui/manual_roi` and listed in its `__all__`.
   one Ctrl+z step (`_undo`). A click picks a drawn ROI before an algo one; ctrl
   toggles a row in the group (`buffer`), shift adds; a group plots one line per
   member in its `GROUP_COLORS` colour, shared by mask and table row. The ROIs tab is
-  masknmf's Tools panel (Full FOV, guide `h`, keybinds `k`; a Curation tab with
+  masknmf's Tools panel (guide `h`, keybinds `k`; a Curation tab with
   OVERLAY, SELECTION, LABELS, RUN; an ROIs tab with masknmf's filter and table); the
   Traces tab is the trace table in `draw_roi_table`.
 - **Draw -> run.** `ManualRoiWidget(auto_trace=True)` traces every ROI the moment it
@@ -1198,7 +1198,7 @@ re-exported from `gui/manual_roi` and listed in its `__all__`.
 Pinned by `tests/test_roi_model.py`, `tests/test_playhead.py`,
 `tests/test_trace_display.py`, `tests/test_imagej.py`, `tests/test_manual_roi.py`
 (`TestRunCoordinates`, `TestAutoTrace`, `TestRoiPipelineTab`, `TestPlayheadWiring`,
-`TestColorBy`, `TestFullImage`, `TestSliderRoles`), `tests/test_roi_runs.py`.
+`TestColorBy`, `TestSliderRoles`), `tests/test_roi_runs.py`.
 
 ## 8. Logging and the Process Console
 
