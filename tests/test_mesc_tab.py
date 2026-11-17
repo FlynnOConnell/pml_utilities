@@ -293,20 +293,20 @@ def test_unit_row_names_the_companions(linked_mesc_path):
     by_key = {u["key"]: u for u in (scan, snap, stream)}
     text = describe_unit(scan, by_key)
     assert text.startswith(
-        "MSession_0/MUnit_0\nLine scan: 4 lines of 2 samples, 1 px wide, 500 times a second"
+        "MSession_0/MUnit_0\nLine scan: 4 lines x 2 samples, 500 Hz"
     )
     assert "Picture: MSession_1/MUnit_0" in text
-    assert "RTMC off; reference pixels MSession_1/MUnit_1" in text
-    assert "RTMC on; reference pixels MSession_1/MUnit_1" in describe_unit(
+    assert "RTMC off; reference scan MSession_1/MUnit_1" in text
+    assert "RTMC on; reference scan MSession_1/MUnit_1" in describe_unit(
         {**scan, "rtmc": [], "rtmc_armed": True}, by_key
     )
     assert (
         describe_unit(snap, by_key)
         .splitlines()[1]
-        .startswith("The picture the lines or patches were drawn on")
+        .startswith("Picture: 1 raster frame")
     )
     assert "Picture of MSession_0/MUnit_0" in describe_unit(snap, by_key)
-    assert "RTMC reference pixels of MSession_0/MUnit_0" in describe_unit(
+    assert "RTMC reference scan of MSession_0/MUnit_0" in describe_unit(
         stream, by_key
     )
 
@@ -359,7 +359,7 @@ def test_table_draws_every_unit_and_highlights_the_open_one(mesc_path):
     assert "MUnit_0" in TEXTS and "MUnit_1" in TEXTS
     assert "baseline / second line" in TEXTS
     assert "drug on" in TEXTS
-    assert "Click a row to display that unit." in DISABLED
+    assert "Click a row to show it." in DISABLED
 
 
 def test_split_roi_views_stand_down(mesc_path):
@@ -379,7 +379,7 @@ def test_split_roi_views_stand_down(mesc_path):
         imgui.text_disabled = REAL_TEXT_DISABLED
         arr.close()
     assert "Split ROIs: reopen without --roi to switch units." in DISABLED
-    assert "Click a row to display that unit." not in DISABLED
+    assert "Click a row to show it." not in DISABLED
 
 
 @pytest.fixture(scope="module")
@@ -599,3 +599,11 @@ def test_a_row_stays_clickable_when_the_session_column_is_hidden(mesc_path):
         imgui.selectable = REAL_SELECTABLE
         arr.close()
     assert ROW_WIDTHS and min(ROW_WIDTHS[-2:]) > 100
+
+
+def test_no_header_tip_is_a_paragraph():
+    from mbo_utilities.gui.widgets.mesc_units import COLUMN_HELP, MODALITY_HELP
+
+    tips = [*COLUMN_HELP.values(), *MODALITY_HELP.values()]
+    assert max(len(tip) for tip in tips) <= 160
+    assert not any("\n" in tip for tip in tips)

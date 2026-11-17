@@ -104,86 +104,53 @@ NAME_WIDTH_EM = 10.0
 COLUMN_HELP = {
     # what each column means, on its header
     "session": (
-        "MESc groups recordings into sessions. MSession_0 holds what the operator "
-        "ran. MEScan saves the picture and the RTMC reference pixels of each scan "
-        "into MSession_1 on its own. Units are numbered from 0 in every session, so "
-        "MSession_0/MUnit_3 and MSession_1/MUnit_3 are different recordings."
+        "MSession_0: scans the operator ran. MSession_1: the picture and RTMC "
+        "reference scan MEScan saved for each. Unit numbers restart in each session."
     ),
-    "unit": "One recording. Hover a name for what it is. Click the row to display it.",
+    "unit": "One recording. Click the row to show it.",
     "modality": (
-        "How the laser moved. A raster scan sweeps the whole field (timeseries, "
-        "zstack). An AOD scan visits only the lines or patches the operator drew "
-        "(linescan, chessboard, ribbon). Hover a value for details."
+        "Scan type: raster (timeseries, zstack) or AOD (linescan, chessboard, "
+        "ribbon, multicube)."
     ),
     "layout": (
-        "How the reader unpacks the raw pixels: frames (one picture per timepoint), "
-        "zstack (one picture per depth), packed (every line's samples stacked into "
-        "one tall page), tiled (patches side by side on one page), boxes (patches "
-        "cut out of a page), multicube (slices interleaved along time)."
+        "Storage layout of the raw pixels: frames, zstack, packed, tiled, boxes or "
+        "multicube."
     ),
-    "ROIs": (
-        "What the AOD scanned: the count of lines (line scan) or patches (chessboard, "
-        "ribbon: a patch is one small rectangle) the operator drew on the picture. "
-        "Each one is a step of the viewer's ROI slider. Click the count to name "
-        "them (soma, apical1); ROIs given one name are one domain in vnoiser, the "
-        "dashboard and the curation window."
-    ),
+    "ROIs": "Lines or patches the AOD scanned. Click the count to name them.",
     "picture": (
-        "The raster picture MEScan took just before the scan; the operator drew the "
-        "lines or patches on it. Click to see them drawn on it, and on every Z-stack "
-        "it matches. MESc calls it the background image "
-        "and saves it as its own unit, which this table folds into the scan's row."
+        "Raster image the ROIs were drawn on (MESc: background image). Click to see "
+        "the ROIs on it."
     ),
-    "RTMC": (
-        "Real-time motion correction: whether it was on for this recording. yes: "
-        "the microscope tracked the tissue while scanning, and if it moved the "
-        "scan the X, Y, Z shifts are the MC plot under the traces. no: it was off."
-    ),
+    "RTMC": "Real-time motion correction: on (yes) or off (no).",
     "T": "Timepoints.",
-    "C": "Colors: the detector channels (UG green, UR red).",
-    "Z": "Slices of a Z-stack, or the lines or patches of an AOD scan.",
-    "Y": "Rows per frame. A line scan has 1: each cycle records one row of samples per line.",
+    "C": "Detector channels (UG green, UR red).",
+    "Z": "Z-stack slices, or the ROIs of an AOD scan.",
+    "Y": "Rows per frame; 1 for a line scan.",
     "X": "Columns per frame: samples along a line, or pixels across a patch.",
     "fs": "Timepoints per second.",
-    "duration": "Recorded length. Shorter than the planned length when the run was stopped early.",
+    "duration": "Recorded length; shorter than planned when the run was stopped early.",
     "trim": (
-        "Seconds left off the start of the recording by the dashboard and vnoiser; "
-        "what they keep stays on the recording's clock. Grey: the file's value, set "
-        "above the table. Type a value to give this recording its own; a negative "
-        "one gives it back the file's."
+        "Seconds skipped at the start of this scan. Grey: the file's value. A "
+        "negative value resets to it."
     ),
     "start": "Acquisition start, UTC-05:00.",
     "comment": "The comment typed in MESc.",
 }
 
 MODALITY_HELP = {
-    "timeseries": (
-        "A raster scan of the whole field, one frame per timepoint. With one frame it "
-        "is a picture."
-    ),
-    "zstack": "A raster scan repeated at each depth: one frame per slice, no time axis.",
-    "linescan": (
-        "An AOD scan along straight lines drawn on the picture. Every cycle the "
-        "laser runs along each line once and records one row of samples per line, "
-        "so each line becomes a (time, samples) image, a kymograph."
-    ),
+    "timeseries": "Raster scan of the whole field, one frame per timepoint.",
+    "zstack": "Raster scan at each depth: one frame per slice, no time axis.",
+    "linescan": "AOD scan along drawn lines; each line is a (time, samples) kymograph.",
     "multiline": (
-        "An AOD line scan with dichroic switching: alternate cycles go to the green "
-        "and the red light path, so the two colors are recorded at different "
-        "timepoints."
+        "AOD line scan that alternates the green and red light paths between cycles."
     ),
-    "chessboard": (
-        "An AOD scan of small squares (patches) drawn on the picture. Every cycle the "
-        "laser rasters each square once, so each square is a small movie. MESc packs "
-        "the squares side by side on disk; the reader cuts them apart onto the Z "
-        "axis."
-    ),
+    "chessboard": "AOD scan of drawn square patches; each patch is a small movie on Z.",
     "ribbon_transverse": (
-        "An AOD scan of a bent strip drawn along a dendrite, swept across its width "
-        "every cycle; each strip is a patch on the Z axis."
+        "AOD scan of a strip along a dendrite, swept across its width; each strip is "
+        "a patch on Z."
     ),
-    "ribbon_longitudinal": "An AOD scan of a bent strip swept along its length every cycle.",
-    "multicube": "An AOD scan of small volumes, each scanned slice by slice, so Z is real depth.",
+    "ribbon_longitudinal": "AOD scan of a strip along a dendrite, swept along its length.",
+    "multicube": "AOD scan of small volumes, slice by slice; Z is depth.",
 }
 
 MESC_DOC = "mesc.md"
@@ -248,34 +215,27 @@ def describe_unit(info: dict, by_key: dict[str, dict]) -> str:
     fs = info.get("fs")
     dur = info.get("duration_s")
     colors = f"{c} color" + ("s" if c != 1 else "")
-    rate = f"{fs:.0f} times a second" if fs else "at an unknown rate"
-    length = f" for {dur:.0f} s" if dur else ""
+    rate = f"{fs:.0f} Hz" if fs else "rate unknown"
+    length = f", {dur:.0f} s" if dur else ""
     name = info["modality_name"]
     n = info.get("n_outlines", 0)
     if info["role"] == "background":
-        head = f"The picture the lines or patches were drawn on: one raster frame of {y} x {x} px, {colors}."
+        head = f"Picture: 1 raster frame, {y} x {x} px, {colors}."
     elif info["role"] == "motionCorrection":
-        head = (
-            "RTMC reference pixels: the small region the microscope re-scanned every "
-            f"cycle to measure drift. {t} frames of {y} x {x} px; a line scan's are two "
-            "reference lines stored as rows, not a movie of the field."
-        )
+        head = f"RTMC reference scan: {t} frames, {y} x {x} px."
     elif name in ("linescan", "multiline"):
-        head = (
-            f"Line scan: {n or z} lines of {x} samples, 1 px wide, {rate}{length}, "
-            f"{colors}. Each line is a (time, samples) image."
-        )
+        head = f"Line scan: {n or z} lines x {x} samples, {rate}{length}, {colors}."
     elif name in ("chessboard", "ribbon_transverse", "ribbon_longitudinal"):
         head = (
-            f"{name.split('_')[0].capitalize()}: {n or z} patches of {y} x {x} px, "
-            f"{rate}{length}, {colors}. Each patch is a small movie."
+            f"{name.split('_')[0].capitalize()}: {n or z} patches, {y} x {x} px, "
+            f"{rate}{length}, {colors}."
         )
     elif name == "zstack":
-        head = f"Z-stack: {z} raster frames of {y} x {x} px, one per depth, {colors}."
+        head = f"Z-stack: {z} slices, {y} x {x} px, {colors}."
     elif t == 1:
-        head = f"Picture: one raster frame of {y} x {x} px, {colors}."
+        head = f"Picture: 1 raster frame, {y} x {x} px, {colors}."
     else:
-        head = f"Raster movie: {t} frames of {y} x {x} px, {rate}{length}, {colors}."
+        head = f"Raster movie: {t} frames, {y} x {x} px, {rate}{length}, {colors}."
     lines = [info["key"], head]
     bg = info.get("background_unit")
     if bg:
@@ -284,11 +244,11 @@ def describe_unit(info: dict, by_key: dict[str, dict]) -> str:
     if rtmc_on(info) or ref:
         lines.append(
             f"RTMC {'on' if rtmc_on(info) else 'off'}"
-            + (f"; reference pixels {ref}" if ref else "")
+            + (f"; reference scan {ref}" if ref else "")
         )
     for role, field in (
         ("Picture of", "scans"),
-        ("RTMC reference pixels of", "rtmc_of"),
+        ("RTMC reference scan of", "rtmc_of"),
     ):
         if info.get(field):
             lines.append(f"{role} " + ", ".join(info[field]))
@@ -411,7 +371,7 @@ class MescTabWidget(Widget):
         self._note = None
         if not self._reference.open(mesc, self._open_unit):
             self._note = (
-                f"{mesc.unit_key.rsplit('/', 1)[-1]} has no picture to show its ROIs on"
+                f"{mesc.unit_key.rsplit('/', 1)[-1]} has no picture."
             )
 
     @property
@@ -457,7 +417,7 @@ class MescTabWidget(Widget):
         """The ROI names popup: one name per line or patch of ``info``'s scan, written to the domain file as each is entered."""
         n, kind = info["n_outlines"], info["outline_kind"]
         names = book.roi_names(scan_of(info["key"]))
-        imgui.text_disabled(f"{info['munit']}: ROIs given one name are one domain")
+        imgui.text_disabled(f"{info['munit']}: ROIs sharing a name form one domain")
         for k in range(n):
             imgui.align_text_to_frame_padding()
             imgui.text(f"ROI {k}")
@@ -588,22 +548,21 @@ class MescTabWidget(Widget):
                 what = (
                     "picture"
                     if by_key[owner].get("background_unit") == mesc.unit_key
-                    else "RTMC reference pixels"
+                    else "RTMC reference scan"
                 )
                 shown = f"{shown}, the {what} of {owner.rsplit('/', 1)[-1]}"
 
             imgui.text_colored(_ACCENT, Path(mesc.filenames[0]).name)
             imgui.same_line(0, 12)
             imgui.text_disabled(
-                f"{len(units) - len(folded)} recordings · showing {shown}"
+                f"{len(units) - len(folded)} units · showing {shown}"
             )
             imgui.same_line(0, 12)
             if imgui.small_button("?##mesc_help"):
                 self.parent._show_help_popup = True
                 self.parent._help_select_doc = MESC_DOC
             set_tooltip(
-                "What a .mesc holds: sessions, scans, pictures, RTMC, and how each "
-                "column reads. Every column header and most cells carry their own tip.",
+                "Open the MESc file guide.",
                 show_mark=False,
             )
             unit_name = shown_name(self.parent)
@@ -614,8 +573,8 @@ class MescTabWidget(Widget):
                 if imgui.small_button(f"{cls.name} on {unit_name}##quick_{cls.name}"):
                     open_pipeline(self.parent, cls.name, seed=True)
                 set_tooltip(
-                    f"Open the {cls.name} pipeline in the Process tab, set to this "
-                    "recording and the ROI and channel the sliders are on.",
+                    f"Open {cls.name} in the Process tab, set to {unit_name} and the "
+                    "ROI and channel on screen.",
                     show_mark=False,
                 )
             imgui.same_line(0, 12)
@@ -625,9 +584,7 @@ class MescTabWidget(Widget):
                 # its module brings hello_imgui; the window is its own process
                 launch_dashboard(mesc.filenames[0], owner or mesc.unit_key)
             set_tooltip(
-                f"Open {unit_name}'s ROI traces in the dashboard, a window of its own "
-                "(what `mbo dashboard` opens): dF/F, z-score and filters over any "
-                "window, exported as figures for slides.",
+                f"Open {unit_name}'s ROI traces in the dashboard window (`mbo dashboard`).",
                 show_mark=False,
             )
             path = Path(mesc.filenames[0])
@@ -649,29 +606,29 @@ class MescTabWidget(Widget):
                 self._curation = (str(path), found)
             if HAS_VNOISER and self._curation[1] is not None:
                 imgui.same_line(0, 12)
-                if imgui.small_button("Load curation viewer##mesc_curate"):
+                if imgui.small_button("Curation##mesc_curate"):
                     from mbo_utilities.gui.curation_viewer import launch_curation_window
 
                     # its module brings hello_imgui; the window is its own process
                     launch_curation_window(self._curation[1])
                 set_tooltip(
-                    f"Open {self._curation[1].name} in the curation window, its own "
-                    "window (what `mbo curate` opens).",
+                    f"Open {self._curation[1].name} in the curation window (`mbo curate`).",
                     show_mark=False,
                 )
             imgui.same_line(0, 12)
             if split:
                 imgui.text_disabled("Split ROIs: reopen without --roi to switch units.")
             else:
-                imgui.text_disabled("Click a row to display that unit.")
+                imgui.text_disabled("Click a row to show it.")
             if paired:
                 imgui.same_line(0, 12)
+                sessions = ", ".join(sorted({key.split("/")[0] for key in paired}))
                 changed, on = imgui.checkbox(
-                    "companion units as rows", self._show_companions
+                    f"show {sessions} units##companions", self._show_companions
                 )
                 set_tooltip(
-                    "Give each scan's picture and RTMC reference pixels a row of their "
-                    "own instead of the picture and RTMC cells of the scan's row.",
+                    "List the picture and RTMC reference scan MEScan saved for each "
+                    f"scan ({sessions}) as rows.",
                     show_mark=False,
                 )
                 if changed:
@@ -685,8 +642,8 @@ class MescTabWidget(Widget):
             if imgui.is_item_deactivated_after_edit():
                 write_trim(path, max(value, 0.0), None, get_roi_folder() or None)
             set_tooltip(
-                "Seconds the dashboard and vnoiser leave off the start of every "
-                "recording of this file; the trim column gives one its own.",
+                "Seconds the dashboard and vnoiser skip at the start of every scan "
+                "in this file.",
                 show_mark=False,
             )
             if self._note:
@@ -735,11 +692,7 @@ class MescTabWidget(Widget):
                 if not imgui.table_set_column_index(i):
                     continue
                 imgui.table_header(name)
-                set_tooltip(
-                    COLUMN_HELP[name]
-                    + "\n\nRight-click a header to show or hide columns.",
-                    show_mark=False,
-                )
+                set_tooltip(COLUMN_HELP[name], show_mark=False)
             specs = imgui.table_get_sort_specs()
             if specs is not None and specs.specs_dirty:
                 if specs.specs_count > 0:
@@ -804,11 +757,8 @@ class MescTabWidget(Widget):
                             and not split
                         ):
                             reference = info
-                        _t, c, _z, y, x = other["shape"]
                         set_tooltip(
-                            f"Show this scan's {what} drawn on {bg}, the picture MEScan took "
-                            f"just before it ({y} x {x} px, {c} color{'s' if c != 1 else ''}), "
-                            "and on every Z-stack it matches.",
+                            f"Show this scan's {what} on {bg} and on each matching Z-stack.",
                             show_mark=False,
                         )
                         continue
@@ -823,20 +773,14 @@ class MescTabWidget(Widget):
                     if i == RTMC_COLUMN:
                         imgui.text(cells[i])
                         if info.get("rtmc"):
-                            tip = (
-                                "RTMC was on and moved the scan to follow the tissue. The X, Y, Z "
-                                "shifts in microns are the MC plot under the traces."
-                            )
+                            tip = "RTMC on. Its X, Y, Z shifts (um) are the MC plot under the traces."
                         elif info.get("rtmc_armed"):
-                            tip = "RTMC was on; the tissue never moved, so there are no shifts to plot."
+                            tip = "RTMC on; it recorded no shifts."
                         else:
-                            tip = "RTMC was off."
+                            tip = "RTMC off."
                         ref = info.get("rtmc_unit")
                         if ref:
-                            tip += (
-                                f"\nThe reference region it re-scanned every cycle is {ref}; "
-                                "companion units as rows lists it."
-                            )
+                            tip += f"\nReference scan: {ref}."
                         set_tooltip(tip, show_mark=False)
                         continue
                     imgui.text(cells[i])
