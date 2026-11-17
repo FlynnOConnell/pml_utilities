@@ -500,24 +500,24 @@ class ReferenceView:
         if roi in self.domains:
             name += f" ({self.domains[roi]})"
         if im.placement is None:
-            return f"{self.unit}: {drawn} drawn here, {name} thick"
+            return f"{self.unit}: {drawn}, {name} selected"
         record = next((r for r in im.records if r["roi"] == roi), None)
         where = (
-            "not in this stack" if record is None else f"slice {record['slice'] + 1}"
+            "not in this stack" if record is None else f"on slice {record['slice'] + 1}"
         )
         check = "confirmed" if im.placement.confirmed else "unconfirmed"
-        return f"{self.unit}: {name} {where}, {drawn}, match {im.placement.score:.2f}, {check}"
+        return f"{self.unit}: {name} {where} · {drawn} · match {im.placement.score:.2f}, {check}"
 
     def status(self) -> str:
         """The stacks' state: still measuring, failed, or what became of them."""
         if self.placing:
-            return "measuring Z-stacks..."
+            return "placing on Z-stacks..."
         if self.error is not None:
             return f"placement failed: {self.error}"
         placed = sum(im.placement is not None for im in self.images.values())
-        states = [f"Z-stacks placed: {placed}, in the image list"] if placed else []
+        states = [f"placed on {placed} Z-stack{'s' if placed != 1 else ''}"] if placed else []
         states += [
-            f"{p.stack_key.rsplit('/', 1)[-1]} not placed ({p.score:.2f})"
+            f"{p.stack_key.rsplit('/', 1)[-1]} not placed (match {p.score:.2f})"
             for p in self.refused
         ]
         return "  ".join(states) or "no Z-stack found"
@@ -531,7 +531,7 @@ class ReferenceView:
             start = str(Path(self._built[0]).parent)
             self._dialog = pfd.open_file("Z-stack file", start, ["MESc", "*.mesc"])
         set_tooltip(
-            "Measure this scan against the stacks of another .mesc file.",
+            "Place this scan's ROIs on the Z-stacks of another .mesc file.",
             show_mark=False,
         )
         imgui.same_line()
@@ -545,15 +545,15 @@ class ReferenceView:
             )
         imgui.end_disabled()
         set_tooltip(
-            "Every ROI's slice and microns on each placed Z-stack, as one CSV.",
+            "Save each ROI's slice and position (um) on every placed Z-stack as one CSV.",
             show_mark=False,
         )
         im = self.images.get(viewer.current_key)
         if im is not None and im.placement is not None:
             imgui.same_line()
-            _, self.one_slice = imgui.checkbox("ROI's slice", self.one_slice)
+            _, self.one_slice = imgui.checkbox("single slice", self.one_slice)
             set_tooltip(
-                "Show the slice under the ROI slider's line, not the projection.",
+                "Show the slice the selected ROI sits on. Off: the max projection.",
                 show_mark=False,
             )
         if im is not None:

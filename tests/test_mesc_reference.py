@@ -333,11 +333,11 @@ def test_the_status_says_what_became_of_the_stacks():
     assert view.status() == "no Z-stack found"
     stack = StackPlacement("z.mesc", "MSession_0/MUnit_3", (0.0, 0.0, 0.0), 0.8, 0.0)
     view.images = {"z": ReferenceImage("z", np.zeros((2, 2)), [], stack)}
-    assert view.status().startswith("Z-stacks placed: 1")
+    assert view.status().startswith("placed on 1 Z-stack")
     view.refused = [
         StackPlacement("z.mesc", "MSession_0/MUnit_9", (0.0, 0.0, 0.0), 0.1, 0.0)
     ]
-    assert "MUnit_9 not placed (0.10)" in view.status()
+    assert "MUnit_9 not placed (match 0.10)" in view.status()
 
 
 def test_a_placement_says_what_the_recording_found():
@@ -417,7 +417,7 @@ def test_reference_popup_draws_and_highlights_the_sliders_roi(mesc_path):
         assert list(view.images) == ["MUnit_4 picture", "MUnit_0 slices 4-8"]
         assert view.viewer.current_key == "MUnit_4 picture"
         caption = view.caption(view.images["MUnit_0 slices 4-8"])
-        assert "ROI 1 slice 4" in caption and "3 of 4 lines" in caption
+        assert "ROI 1 on slice 4" in caption and "3 of 4 lines" in caption
         lines = view.contours("MUnit_4 picture")
         # the others dimmed, the selected one last over a white halo
         assert [t for _p, _c, t in lines] == [
