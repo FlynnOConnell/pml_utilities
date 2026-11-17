@@ -47,8 +47,7 @@ from mbo_utilities.analysis.mesc_placement import (
     place_scan,
     zstack_files,
 )
-from mbo_utilities.analysis.roi_traces import domains_from_json
-from mbo_utilities.annotation.domains import DomainFile, find_domains
+from mbo_utilities.annotation.domains import DomainFile, find_domains, scan_of
 from mbo_utilities.annotation.store import CLASS_COLORS
 from mbo_utilities.arrays.features._dim_labels import find_slider_name, slider_roles
 from mbo_utilities.arrays.mesc import list_mesc_units
@@ -221,17 +220,10 @@ def roi_domains(mesc) -> dict[int, str]:
     domains takes the last.
     """
     found = find_domains(mesc.filenames[0], get_roi_folder() or None)
-    layout = (
-        None
-        if found is None
-        else DomainFile.read(found).layout_of(mesc.unit_key.rsplit("_", 1)[-1])
-    )
-    if layout is not None:
-        return {
-            int(line): d.name
-            for d in domains_from_json(layout.domains)
-            for line in d.rois
-        }
+    if found is not None:
+        names = DomainFile.read(found).roi_names(scan_of(mesc.unit_key))
+        if names:
+            return names
     results = mesc.results
     name = None if results is None else unit_for_source(results, mesc.unit_key)
     if name is None or results.units[name].member_kind != "line":
@@ -342,6 +334,11 @@ class ReferenceView:
     @property
     def is_open(self) -> bool:
         return self.viewer.is_open
+
+    def reload_domains(self) -> None:
+        """Read the shown unit's ROI names again after the domain file changed."""
+        if self._source is not None:
+            self.domains = roi_domains(self._source[0])
 
     def open(self, mesc, open_unit: Callable) -> bool:
         """Show the popup for ``mesc``, on the picture its ROIs were drawn on;

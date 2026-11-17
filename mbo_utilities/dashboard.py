@@ -330,6 +330,8 @@ def load_rows(
         DomainFile,
         domain_means,
         find_domains,
+        line_label,
+        scan_of,
         trim_seconds,
         trimmed_window,
     )
@@ -376,6 +378,9 @@ def load_rows(
     munit = unit.rsplit("/", 1)[-1]
     source = f"{munit} {'lines' if arr.metadata.get('mesc_layout') == 'packed' else 'patches'}"
     positions = getattr(base_array(arr), "line_positions", None) or []
+    found = find_domains(path, get_roi_folder() or None)
+    book = DomainFile() if found is None else DomainFile.read(found)
+    layout, names = book.layout_of(scan_of(munit)), book.roi_names(scan_of(munit))
     rows = []
     for k, trace in enumerate(lines):
         extra = {"line": k, "unit": "photons"}
@@ -386,7 +391,7 @@ def load_rows(
                 uid=0,
                 member=k,
                 source=source,
-                label=f"ROI {k}",
+                label=line_label(k, names),
                 fs=fs,
                 z=k,
                 c=int(channel),
@@ -394,12 +399,6 @@ def load_rows(
                 extra=extra,
             )
         )
-    found = find_domains(path, get_roi_folder() or None)
-    layout = (
-        None
-        if found is None
-        else DomainFile.read(found).layout_of(munit.rsplit("_", 1)[-1])
-    )
     if layout is not None:
         sizes = {r: h * w for r, (h, w) in roi_geometry(arr).items()}
         means = domain_means(lines, layout.domains, sizes)

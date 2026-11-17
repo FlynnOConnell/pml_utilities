@@ -50,8 +50,10 @@ pml_utilities/
 ```
 
 `pip install -e .`, Python 3.12.7 to 3.13, `uv` for environments. Console scripts
-`mbo`, `pollen`. Extras: `hpc` (submitit), `server` (uvicorn, websockets), `napari`,
-`notebooks`, `docs`, `all`. Every base dependency is imported somewhere under
+`mbo`, `pollen`. The base is the reading and writing core (numpy, scipy, h5py, tifffile, zarr,
+tqdm, click) and adds no package to a masknmf install. Extras: `gui` (The Studio),
+`qt`, `video`, `codecs`, `pyramid`, `dask`, `hpc` (submitit), `server`
+(uvicorn, websockets), `napari`, `notebooks`, `suite2p`, `all`. Every base dependency is imported somewhere under
 `mbo_utilities/`; a package one optional command needs is an extra, with the install
 hint in its `ImportError`. Entry-point groups: `mbo_utilities.lazy_arrays` (readers),
 `mbo_utilities.pipelines` (pipelines).
@@ -636,7 +638,14 @@ from line positions (stan110_expt1's move up to 7.6 um under one archive table),
 plus the file-wide `first_env`, `labels` and `scan_labels`, and the trim: the
 seconds left off the start of every scan (`trim_s`) or of one (`scan_trim`), set
 in the MESc tab's `trim` column or the dashboard and read through `trim_seconds`.
-A reader applies it as a frame window (`trimmed_window`), never as a shorter
+An ROI's name is its domain's: `DomainFile.name_roi` (`write_roi_name`) moves a line
+into the whole-ROI domain of that name, so lines given one name (`soma`, `apical1`)
+are one domain, and a scan with no layout first gets one domain per ROI shared by
+the scans passed. `roi_names(scan)` reads `{roi: domain}` back and `line_label` is
+the one spelling of a named line (`ROI 6 (apical1)`): the Traces tab's line rows
+(`StandardTraces.relabel`), the dashboard's and the reference image's caption.
+A reader applies it as a frame window (`trimmed_window`; a trim as long as the
+scan leaves it whole), never as a shorter
 array, so what is kept stays on the recording's clock: `load_rows` stamps
 `RoiTrace.frames`, the vnoiser run and preview start each scan there and a
 trimmed run records `trim_s` and `scan_frames` per scan in its source block
@@ -655,7 +664,10 @@ run's curation of every recording whose scan and domain entry held, on the same
 channel, frames and planes (`results.carry_curation`).
 
 **The vnoiser widget** holds no trace math (the preview is
-`vnoiser.pipeline.preview_domain` on a `TracePreview` thread). Its domain table
+`vnoiser.pipeline.preview_domain` on a `TracePreview` thread). Its Parameters popup
+is drawn from `gui/widgets/pipelines/vnoiser_hints.py` (`HINTS`: label, tooltip and tier per
+field; `COLUMNS`: each stage's sections), laid out as masknmf's; a new settings field gets a
+`Hint` and a place in `COLUMNS` (`tests/test_vnoiser_pipeline.py`). Its domain table
 (`DomainRow`: name, ROIs, pixel rule, mask, `run`) fits the scans ticked from the
 screen (`_fit_domains`): one domain per ROI unless a loaded or edited table names
 only ROIs those scans have; a previous run's uncut `domains` seed a scan only when it
@@ -1028,18 +1040,9 @@ re-exported from `gui/manual_roi` and listed in its `__all__`.
   is added (its mean at the run coordinates); no tab is selected for the user. The
   RUN section, `shift+t` and the Process tab run ROIs the way the widget is set
   (`engine`, `run_where`, `run_frames`, `run_tag`).
-- **Fiji and CSV exchange.** `annotation/imagej.py` (`roifile`, a base dependency) is
-  the one place ROIs and traces leave or enter in another tool's format:
-  `export_roiset` writes every drawn ROI as its polygon (`mask_outline` for a
-  promoted mask) into a `RoiSet.zip` Fiji's ROI Manager opens (`c`, `z` 1-based,
-  `t_position` 0 so it shows on every frame); `import_roiset` fills each polygon on
-  the plane its positions name, ImageJ name as the note; `export_label_tiff` is the
-  label image as an ImageJ hyperstack (`slices`, `channels` from `plane_axes`);
-  `export_traces` is one CSV, `time_s` or `frame` then one column per row named by
-  `RoiTrace.name`; `export_footprints_npz` is masknmf's `spatial_footprints` seed
-  file. The ROIs tab's exchange row runs them through
-  `ManualRoiWidget.exchange(kind, path)`; an import is one undo step. Nothing else in
-  `gui` imports `roifile` or writes a TIFF of ROIs.
+- **CSV export.** `annotation/traces.export_traces` is one CSV, `time_s` or `frame`
+  then one column per row named by `RoiTrace.name`. The ROIs tab's exchange row runs
+  it through `ManualRoiWidget.exchange(kind, path)`.
 - **Any slice.** The viewer's sliders are the array's T, C, Z axes by position
   (`_dim_labels.slider_roles`, the table the viewer names its sliders from and
   `resolve_dim_labels` uses), whatever the array labels them (`Timepoint` /
@@ -1098,7 +1101,10 @@ re-exported from `gui/manual_roi` and listed in its `__all__`.
 - **The MESc table.** One row per recording: a scan's picture (`background_unit`)
   and RTMC reference unit (`rtmc_unit`) fold into its row (`mesc_units.companions`).
   The `picture` cell is **one** button (`IMAGE_ICON`) that opens the reference image;
-  no second button, no popup, no Z-stack column. The `RTMC` cell is `yes` or `no`
+  no second button, no popup, no Z-stack column. The `ROIs` cell is a button onto one
+  name per line or patch (`_draw_names` → `write_roi_name`, shared by the session's
+  scans with as many ROIs of that kind); the vnoiser tab takes a table another window
+  rewrote on its next poll (`_adopt_domain_file`). The `RTMC` cell is `yes` or `no`
   (`rtmc_on`: `list_mesc_units`' `rtmc` or `rtmc_armed`), detail on hover. Every header carries its meaning
   (`COLUMN_HELP`); `?` opens `assets/docs/mesc.md`. The header line carries one
   button per `quick_pipelines` entry (`vnoiser on MUnit_3`) that opens the pipeline
@@ -1196,7 +1202,7 @@ re-exported from `gui/manual_roi` and listed in its `__all__`.
   its unit and rebuilds the widget for the incoming one.
 
 Pinned by `tests/test_roi_model.py`, `tests/test_playhead.py`,
-`tests/test_trace_display.py`, `tests/test_imagej.py`, `tests/test_manual_roi.py`
+`tests/test_trace_display.py`, `tests/test_manual_roi.py`
 (`TestRunCoordinates`, `TestAutoTrace`, `TestRoiPipelineTab`, `TestPlayheadWiring`,
 `TestColorBy`, `TestSliderRoles`), `tests/test_roi_runs.py`.
 
@@ -1423,8 +1429,7 @@ When they disagree, fix the docs.
   `get_mbo_dirs()`, never hardcode.
 - Environment: `MBO_GPU` (GPU toggle; also `mbo gpu`), `RENDERCANVAS_FORCE_OFFSCREEN`,
   `KEEP_TEST_OUTPUT`, `MBO_PIPELINE_TIFF`; logging and retention variables in §8.5.
-- HPC: `hpc.toml` written by `mbo hpc init`; the shared cluster environment is
-  described in `docs/usage/hpc.md`. Nothing in this repo contains cluster
+- HPC: `hpc.toml` written by `mbo hpc init`; Nothing in this repo contains cluster
   credentials or any other secret; do not add any.
 
 ## 15. Imgui layout

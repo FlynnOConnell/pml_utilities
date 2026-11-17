@@ -44,7 +44,7 @@ viewer's ROI slider.
 | session, unit | which recording; hover a name for what it is |
 | modality | how the laser moved |
 | layout | how the reader unpacks the raw pixels |
-| ROIs | lines or patches the operator drew |
+| ROIs | lines or patches the operator drew; click the count to name them (`soma`, `apical1`), and ROIs given one name are one vnoiser domain |
 | picture | the picture they were drawn on; click to see them on it |
 | RTMC | real-time motion correction was on (`yes`) or off (`no`) |
 | T C Z Y X | the 5D shape: timepoints, colors, slices or ROIs, rows, columns |

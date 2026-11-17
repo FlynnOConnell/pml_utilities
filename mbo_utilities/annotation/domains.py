@@ -23,7 +23,7 @@ from pathlib import Path
 
 import numpy as np
 
-from mbo_utilities.analysis.roi_traces import domains_from_json
+from mbo_utilities.analysis.roi_traces import Domain, domains_from_json
 from mbo_utilities.roi_workflow import roi_folder
 
 __all__ = [
@@ -34,10 +34,12 @@ __all__ = [
     "domain_means",
     "domains_path",
     "find_domains",
+    "line_label",
     "scan_of",
     "trim_frames",
     "trim_seconds",
     "trimmed_window",
+    "write_roi_name",
     "write_trim",
 ]
 
@@ -106,6 +108,50 @@ class DomainFile:
         scan = str(scan)
         listed = next((lay for lay in self.layouts if scan in lay.scans), None)
         return listed or next((lay for lay in self.layouts if not lay.scans), None)
+
+    def roi_names(self, scan) -> dict[int, str]:
+        """``{roi: domain}`` in ``scan``'s layout; an ROI in several domains takes the last."""
+        layout = self.layout_of(scan)
+        if layout is None:
+            return {}
+        return {
+            int(roi): d.name
+            for d in domains_from_json(layout.domains)
+            for roi in d.rois
+        }
+
+    def name_roi(self, scan, roi: int, name: str, n_rois: int, scans=()) -> None:
+        """Move ``roi`` out of the domain that names it into the domain ``name``
+        of ``scan``'s layout, so ROIs given one name are one domain; an empty
+        name gives back ``roi<k>``. A scan with no layout first gets one domain
+        per ROI, shared by ``scans``.
+        """
+        roi, name = int(roi), str(name).strip() or f"roi{int(roi)}"
+        layout = self.layout_of(scan) or Layout(
+            list(scans) or [scan], {f"roi{i}": [i] for i in range(n_rois)}
+        )
+        domains = domains_from_json(layout.domains)
+        old = next((d for d in reversed(domains) if roi in d.rois), None)
+        if old is not None and old.name == name:
+            return
+        out = {}
+        for d in domains:
+            rois = [r for r in d.rois if d is not old or r != roi]
+            if d.name == name:
+                rois.append(roi)
+            if rois:
+                mask = d.mask and {r: v for r, v in d.mask.items() if r in rois}
+                out[d.name] = Domain(d.name, rois, d.pixels, d.fraction, mask).to_json()
+            elif name not in layout.domains:
+                ## NOTE: a renamed domain keeps its place in the table and its pixel rule
+                mask = d.mask and {roi: d.mask[roi]}
+                out[name] = Domain(name, [roi], d.pixels, d.fraction, mask).to_json()
+        out.setdefault(name, [roi])
+        run = layout.run
+        if run is not None:
+            taken = old is not None and old.name in run
+            run = [n for n in run if n in out] + [name] * (taken and name not in run)
+        self.put(Layout(layout.scans, out, run))
 
     def put(self, layout: Layout) -> None:
         """Make ``layout`` the table of its scans: they leave every other
@@ -230,9 +276,12 @@ def trimmed_window(frames, n_timepoints: int, trim: int) -> tuple[int, int]:
     """The half-open ``(start, stop)`` window read of a scan of ``n_timepoints``:
     ``frames`` (None: all of it) starting no earlier than ``trim``. The window
     stays in the recording's frames, so what is read sits where it was recorded.
+    A trim as long as the scan is not applied: the file's trim leaves a
+    shorter scan whole.
     """
     start, stop = (0, int(n_timepoints)) if frames is None else map(int, frames)
-    start = max(start, int(trim))
+    if trim < n_timepoints:
+        start = max(start, int(trim))
     if start >= stop:
         raise ValueError(
             f"a trim of {trim} frames leaves nothing of frames {start} to {stop}"
@@ -248,6 +297,20 @@ def write_trim(fpath, seconds: float | None, unit=None, root=None) -> Path:
     book = DomainFile() if found is None else DomainFile.read(found)
     book.set_trim(seconds, None if unit is None else scan_of(unit))
     return book.write(domains_path(fpath, root))
+
+
+def write_roi_name(fpath, unit, roi: int, name: str, n_rois: int, scans=(), root=None):
+    """:meth:`DomainFile.name_roi` on ``fpath``'s domain file, written back."""
+    found = find_domains(fpath, root)
+    book = DomainFile() if found is None else DomainFile.read(found)
+    book.name_roi(scan_of(unit), roi, name, n_rois, [scan_of(s) for s in scans])
+    return book.write(domains_path(fpath, root))
+
+
+def line_label(roi: int, names: dict[int, str]) -> str:
+    """``ROI 6 (apical1)``: a line or patch with the name its domain gives it, ``ROI 6`` with none of its own."""
+    name = names.get(roi)
+    return f"ROI {roi}" if name in (None, f"roi{roi}") else f"ROI {roi} ({name})"
 
 
 def domain_means(lines: np.ndarray, domains: dict, sizes: dict[int, int]) -> dict:

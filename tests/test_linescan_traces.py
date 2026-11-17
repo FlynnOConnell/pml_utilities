@@ -565,3 +565,26 @@ def test_a_vnoiser_run_reaches_its_panel_from_the_scan(single_patch_viewer):
     assert [label for label, _y, _rgb in vlines] == ["cell"]
     assert np.isfinite(vlines[0][1]).any()
     traces.close()
+
+
+def test_a_named_line_carries_its_domain_in_its_row(viewer, monkeypatch):
+    from mbo_utilities.annotation.domains import write_roi_name
+    from mbo_utilities.gui import linescan_viewer
+    from mbo_utilities.gui.linescan_viewer import attach_standard_traces
+
+    monkeypatch.setattr(linescan_viewer, "get_roi_folder", lambda: "")
+    parent, arr = viewer
+    traces = attach_standard_traces(parent)
+    if traces.job.idle:
+        traces.job.start()
+    traces.job.wait()
+    traces()
+    path = write_roi_name(arr.filenames[0], arr.unit_key, 1, "apical1", 7)
+    try:
+        traces.relabel()
+        rows = sorted(
+            parent.manual_roi.traces.from_source(traces.name), key=lambda t: t.member
+        )
+        assert [t.name for t in rows[:3]] == ["ROI 0", "ROI 1 (apical1)", "ROI 2"]
+    finally:
+        path.unlink()

@@ -219,6 +219,45 @@ def test_companions_fold_into_the_scans_row(linked_mesc_path):
     assert [r[0] for r in unfolded[-3:]] == ["MSession_0", "MSession_1", "MSession_1"]
 
 
+def press_rois_button(label):
+    return "##rois_" in label
+
+
+def enter_soma(label, text, *a, **k):
+    return True, "soma"
+
+
+def always_edited():
+    return True
+
+
+def test_the_rois_cell_names_a_scans_lines(linked_mesc_path, monkeypatch):
+    """The ROIs count is a button onto one name per line; a name entered there
+    lands in the domain file, where lines given one name are one domain.
+    """
+    from mbo_utilities.annotation.domains import DomainFile, domains_path
+    from mbo_utilities.arrays.mesc import MescArray
+    from mbo_utilities.gui.widgets import mesc_units
+    from mbo_utilities.gui.widgets.mesc_units import MescTabWidget, display_wrap
+
+    monkeypatch.setattr(mesc_units, "get_roi_folder", lambda: "")
+    monkeypatch.setattr(imgui, "small_button", press_rois_button)
+    monkeypatch.setattr(imgui, "input_text", enter_soma)
+    monkeypatch.setattr(imgui, "is_item_deactivated_after_edit", always_edited)
+    arr = MescArray(linked_mesc_path, unit=0)
+    widget = MescTabWidget(FakeParent([display_wrap(arr)]))
+    scan = next(u for u in arr.units if u.get("n_outlines"))
+    path = domains_path(linked_mesc_path)
+    try:
+        draw_frames(widget)
+        (layout,) = DomainFile.read(path).layouts
+    finally:
+        arr.close()
+        path.unlink(missing_ok=True)
+    assert layout.domains == {"soma": list(range(scan["n_outlines"]))}
+    assert scan["key"].rsplit("_", 1)[-1] in layout.scans
+
+
 def test_unit_row_names_the_companions(linked_mesc_path):
     from mbo_utilities.arrays.mesc import list_mesc_units
     from mbo_utilities.gui.widgets.mesc_units import (

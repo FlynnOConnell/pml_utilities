@@ -10,9 +10,11 @@ from mbo_utilities.annotation.domains import (
     domain_means,
     domains_path,
     find_domains,
+    line_label,
     trim_frames,
     trim_seconds,
     trimmed_window,
+    write_roi_name,
     write_trim,
 )
 
@@ -131,3 +133,49 @@ def test_trimmed_window_starts_no_earlier_than_the_trim():
     assert trimmed_window((10, 80), 100, 30) == (30, 80)
     with pytest.raises(ValueError, match="leaves nothing"):
         trimmed_window((10, 20), 100, 30)
+    assert trimmed_window(None, 9666, 60606) == (0, 9666)
+    assert trimmed_window((10, 80), 100, 100) == (10, 80)
+
+
+def test_rois_given_one_name_are_one_domain(tmp_path):
+    mesc = tmp_path / "rec.mesc"
+    scans = ["MSession_0/MUnit_28", "MSession_0/MUnit_30"]
+    write_roi_name(mesc, scans[0], 0, "soma", 4, scans)
+    path = write_roi_name(mesc, scans[1], 1, "soma", 4, scans)
+    (layout,) = DomainFile.read(path).layouts
+    assert layout.scans == ["28", "30"]
+    assert layout.domains == {"soma": [0, 1], "roi2": [2], "roi3": [3]}
+
+    book = DomainFile.read(path)
+    assert book.roi_names("30") == {0: "soma", 1: "soma", 2: "roi2", 3: "roi3"}
+    assert line_label(1, book.roi_names("30")) == "ROI 1 (soma)"
+    assert line_label(2, book.roi_names("30")) == "ROI 2"
+    book.name_roi("28", 1, "", 4)
+    assert book.layouts[0].domains == {
+        "soma": [0],
+        "roi2": [2],
+        "roi3": [3],
+        "roi1": [1],
+    }
+
+
+def test_naming_an_roi_keeps_the_other_domains_and_the_run_ticks():
+    table = {
+        "All_domains": [0, 1, 2],
+        "soma": [0, 1],
+        "bright": {"rois": [2], "pixels": "bright", "fraction": 0.5},
+    }
+    book = DomainFile([Layout(["28"], table, run=["soma", "bright"])])
+    book.name_roi("28", 2, "apical1", 3)
+    (layout,) = book.layouts
+    assert list(layout.domains) == ["All_domains", "soma", "apical1"]
+    assert layout.domains["All_domains"] == [0, 1, 2]
+    assert layout.domains["apical1"] == {
+        "rois": [2],
+        "pixels": "bright",
+        "fraction": 0.5,
+    }
+    assert layout.run == ["soma", "apical1"]
+    book.name_roi("28", 1, "apical1", 3)
+    assert book.layouts[0].domains["soma"] == [0]
+    assert book.layouts[0].domains["apical1"]["rois"] == [1, 2]

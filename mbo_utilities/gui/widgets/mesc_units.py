@@ -37,6 +37,7 @@ from mbo_utilities.annotation.domains import (
     DomainFile,
     find_domains,
     scan_of,
+    write_roi_name,
     write_trim,
 )
 from mbo_utilities.gui._availability import HAS_VNOISER
@@ -85,6 +86,9 @@ UNIT_COLUMN = next(
 MODALITY_COLUMN = next(
     i for i, (name, _hidden) in enumerate(UNIT_COLUMNS) if name == "modality"
 )
+ROIS_COLUMN = next(
+    i for i, (name, _hidden) in enumerate(UNIT_COLUMNS) if name == "ROIs"
+)
 PICTURE_COLUMN = next(
     i for i, (name, _hidden) in enumerate(UNIT_COLUMNS) if name == "picture"
 )
@@ -95,6 +99,7 @@ TRIM_COLUMN = next(
     i for i, (name, _hidden) in enumerate(UNIT_COLUMNS) if name == "trim"
 )
 TRIM_WIDTH_EM = 4.0
+NAME_WIDTH_EM = 10.0
 
 COLUMN_HELP = {
     # what each column means, on its header
@@ -119,7 +124,9 @@ COLUMN_HELP = {
     "ROIs": (
         "What the AOD scanned: the count of lines (line scan) or patches (chessboard, "
         "ribbon: a patch is one small rectangle) the operator drew on the picture. "
-        "Each one is a step of the viewer's ROI slider."
+        "Each one is a step of the viewer's ROI slider. Click the count to name "
+        "them (soma, apical1); ROIs given one name are one domain in vnoiser, the "
+        "dashboard and the curation window."
     ),
     "picture": (
         "The raster picture MEScan took just before the scan; the operator drew the "
@@ -374,6 +381,7 @@ class MescTabWidget(Widget):
         # is up; the host offers it wherever a recording's ROIs are on screen
         self._curation: tuple[str, Path | None] | None = None
         self._trims: tuple[Path, int, DomainFile] | None = None
+        self._naming: dict | None = None
         # the open file's domain file as last read: (path, mtime, contents)
         # the vnoiser run beside the open file the curation window can take,
         # looked up once per file: (file, PF folder or results file, or None)
@@ -444,6 +452,39 @@ class MescTabWidget(Widget):
                 info["key"],
                 get_roi_folder() or None,
             )
+
+    def _draw_names(self, path, info: dict, book: DomainFile, units: list) -> None:
+        """The ROI names popup: one name per line or patch of ``info``'s scan, written to the domain file as each is entered."""
+        n, kind = info["n_outlines"], info["outline_kind"]
+        names = book.roi_names(scan_of(info["key"]))
+        imgui.text_disabled(f"{info['munit']}: ROIs given one name are one domain")
+        for k in range(n):
+            imgui.align_text_to_frame_padding()
+            imgui.text(f"ROI {k}")
+            imgui.same_line(imgui.get_font_size() * 4)
+            imgui.set_next_item_width(imgui.get_font_size() * NAME_WIDTH_EM)
+            _, name = imgui.input_text(f"##roi_name_{k}", names.get(k, f"roi{k}"))
+            if not imgui.is_item_deactivated_after_edit():
+                continue
+            scans = [
+                u["key"]
+                for u in units
+                if (u["session"], u.get("n_outlines"), u.get("outline_kind"))
+                == (info["session"], n, kind)
+            ]
+            self._note = None
+            try:
+                write_roi_name(
+                    path, info["key"], k, name, n, scans, get_roi_folder() or None
+                )
+            except ValueError as e:
+                self._note = str(e)
+                continue
+            traces = getattr(self.parent, "linescan_traces", None)
+            if traces is not None:
+                traces.relabel()
+            if self._reference is not None:
+                self._reference.reload_domains()
 
     def _cache(self) -> dict:
         """Open units, kept on the parent so a widget rebuild doesn't drop them."""
@@ -719,6 +760,7 @@ class MescTabWidget(Widget):
             )
             picked = None
             reference = None
+            naming = None
             last = len(UNIT_COLUMNS) - 1
             for cells, _keys, info in rows:
                 what = {"line": "lines", "patch": "patches"}.get(
@@ -770,6 +812,11 @@ class MescTabWidget(Widget):
                             show_mark=False,
                         )
                         continue
+                    if i == ROIS_COLUMN and info.get("n_outlines"):
+                        if imgui.small_button(f"{cells[i]}##rois_{info['key']}"):
+                            naming = info
+                        set_tooltip(f"Name this scan's {what}.", show_mark=False)
+                        continue
                     if i == TRIM_COLUMN:
                         self._draw_trim_cell(path, info, book)
                         continue
@@ -797,6 +844,12 @@ class MescTabWidget(Widget):
                         imgui.set_tooltip(info["comment"])
             imgui.end_table()
 
+            if naming is not None:
+                self._naming = naming
+                imgui.open_popup("##roi_names")
+            if self._naming is not None and imgui.begin_popup("##roi_names"):
+                self._draw_names(path, self._naming, book, units)
+                imgui.end_popup()
             if picked is not None:
                 # swapping rebuilds the panel widgets; finish the frame on the old ones
                 self._switch(picked)
