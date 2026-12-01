@@ -18,7 +18,7 @@ import h5py
 import numpy as np
 
 from mbo_utilities import log
-from mbo_utilities.arrays.masknmf_run import is_masknmf_run, run_config, run_raw_movie
+from mbo_utilities.arrays.masknmf_run import is_masknmf_run, run_config, run_movie, run_raw_movie
 from mbo_utilities.gpu import compute_gpu
 from mbo_utilities.masknmf.asap7 import (
     is_asap7_run,
@@ -92,7 +92,7 @@ class MasknmfViewers:
         if self._fs is None and self.asap7:
             self._fs = float(run_provenance(self.path.parent)["fs"])
         if self._fs is None and is_masknmf_run(self.path.parent):
-            self._fs = run_config(self.path.parent)["inputs"]["movie"].get("fs")
+            self._fs = run_movie(run_config(self.path.parent)).get("fs")
         if device is None:
             device = "cpu"
             if compute_gpu()["backend"] == "cuda":

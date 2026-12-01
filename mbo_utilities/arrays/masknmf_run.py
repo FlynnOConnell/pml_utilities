@@ -70,6 +70,12 @@ def run_config(run: Path | str) -> dict:
     return json.loads((Path(run) / RUN_CONFIG).read_text(encoding="utf-8"))
 
 
+def run_movie(config: dict) -> dict:
+    """The recording a run read, as ``config.json`` records it: ``inputs["movie"]`` from this package's runner, ``inputs["data"]`` from a masknmf-toolbox pipeline, else empty."""
+    inputs = config.get("inputs") or {}
+    return inputs.get("movie") or inputs.get("data") or {}
+
+
 def run_raw_movie(run: Path | str, invert: bool = True):
     """The ``(T, Y, X)`` recording a run read, re-opened from its ``config.json``.
 
@@ -82,7 +88,7 @@ def run_raw_movie(run: Path | str, invert: bool = True):
     from mbo_utilities.reader import imread
     from mbo_utilities.roi_workflow import PlaneMovie
 
-    movie = run_config(run)["inputs"]["movie"]
+    movie = run_movie(run_config(run))
     if not movie.get("path"):
         return None
     arr = imread(movie["path"], **(movie.get("reader_kwargs") or {}))
@@ -93,7 +99,7 @@ def run_raw_movie(run: Path | str, invert: bool = True):
     frames = movie.get("frames")
     if frames is not None:
         frames = range(*frames)
-    return PlaneMovie(arr, z=int(movie["z"]), c=int(movie["c"])).select(
+    return PlaneMovie(arr, z=int(movie.get("z", 0)), c=int(movie.get("c", 0))).select(
         frames if frames is not None else movie.get("tp_indices")
     )
 
