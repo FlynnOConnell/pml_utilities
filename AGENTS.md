@@ -55,7 +55,7 @@ pml_utilities/
 `mbo`, `pollen`. The base is the reading and writing core (numpy, scipy, h5py, tifffile, zarr,
 tqdm, click) and adds no package to a masknmf install. Extras: `gui` (The Studio),
 `qt`, `video`, `codecs`, `pyramid`, `dask`, `hpc` (submitit), `server`
-(uvicorn, websockets), `napari`, `notebooks`, `suite2p`, `annotate` (skan, for `mbo stack-annotate`), `all`. Every base dependency is imported somewhere under
+(uvicorn, websockets, av), `napari`, `notebooks`, `suite2p`, `annotate` (skan, for `mbo stack-annotate`), `all`. Every base dependency is imported somewhere under
 `mbo_utilities/`; a package one optional command needs is an extra, with the install
 hint in its `ImportError`. Entry-point groups: `mbo_utilities.lazy_arrays` (readers),
 `mbo_utilities.pipelines` (pipelines).

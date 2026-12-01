@@ -1609,6 +1609,11 @@ def shortcut(name):
     click.secho(f"Created: {path}", fg="green")
 
 
+from mbo_utilities.hpc.cli import hpc as _hpc_group  # noqa: E402
+
+main.add_command(_hpc_group)
+
+
 @main.command("curate")
 @click.argument("path", type=click.Path(exists=True), required=False)
 @click.option(
