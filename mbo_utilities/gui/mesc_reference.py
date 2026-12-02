@@ -48,7 +48,7 @@ from mbo_utilities.analysis.mesc_placement import (
     zstack_files,
 )
 from mbo_utilities.annotation.domains import DomainFile, find_domains, scan_of
-from mbo_utilities.annotation.store import CLASS_COLORS
+from mbo_utilities.annotation.store import class_color
 from mbo_utilities.arrays.features._dim_labels import find_slider_name, slider_roles
 from mbo_utilities.arrays.mesc import list_mesc_units
 from mbo_utilities.arrays.mesc_geometry import image_overlays
@@ -68,11 +68,15 @@ __all__ = [
     "ReferenceImage",
     "ReferenceView",
     "current_roi",
+    "overlay_rgb",
     "picture_image",
+    "place_rois",
     "polyline_distance",
     "roi_domains",
     "roi_slider",
     "stack_images",
+    "stack_name",
+    "stack_units",
     "write_positions",
 ]
 
@@ -146,6 +150,11 @@ def polyline_distance(point: np.ndarray, vertices: np.ndarray) -> float:
     return float(np.min(np.linalg.norm(point - (a + t[:, None] * ab), axis=1)))
 
 
+def overlay_rgb(record: dict) -> tuple:
+    """The colour of one ``image_overlays`` record: MESc's, else the class palette's by ROI index."""
+    return (record["color"] or class_color(record["roi"]))[:3]
+
+
 def _scan_info(mesc) -> dict | None:
     """The list entry of a scan whose outlines pair with its ROIs: pairing a
     different count by order would be a guess.
@@ -173,6 +182,44 @@ def picture_image(mesc, open_unit: Callable, c: int) -> ReferenceImage | None:
     )
 
 
+def stack_units(source, stack_files=()) -> list[tuple[str, dict]]:
+    """``(file, unit)`` of every Z-stack a scan of ``source`` may sit in: the
+    file's own, then those of the stack files beside it and of ``stack_files``.
+    """
+    paths = dict.fromkeys(
+        [str(source), *(str(p) for p in zstack_files(source)), *map(str, stack_files)]
+    )
+    return [
+        (path, u)
+        for path in paths
+        for u in list_mesc_units(path)
+        if u["kind"] == "zstack"
+    ]
+
+
+def stack_name(source, path, unit: dict) -> str:
+    """A Z-stack's name beside the recording ``source``: its unit, after its file's stem when another file holds it."""
+    same = str(path) == str(source)
+    return unit["munit"] if same else f"{Path(path).stem} {unit['munit']}"
+
+
+def place_rois(
+    mesc, stack_path, stack_key: str
+) -> tuple[StackPlacement | None, list[dict]]:
+    """``mesc``'s scan on one Z-stack: its placement, None when ``place_scan``
+    measures none or the scan's outlines do not pair with its ROIs, and its
+    ROIs' ``image_overlays`` at that shift, empty unless it is placed.
+    """
+    if _scan_info(mesc) is None:
+        return None, []
+    placement = place_scan(mesc, stack_path, stack_key)
+    if placement is None or not placement.placed:
+        return placement, []
+    return placement, image_overlays(
+        mesc.filenames[0], mesc.unit_key, stack_key, stack_path, placement.shift_um
+    )
+
+
 def stack_images(
     mesc, open_unit: Callable, c: int, stack_files=()
 ) -> tuple[list[ReferenceImage], list[StackPlacement]]:
@@ -180,37 +227,29 @@ def stack_images(
     ``stack_files``, each projected over the slices its ROIs sit on; then the
     placements refused, whose stacks carry no ROIs.
     """
-    if _scan_info(mesc) is None:
-        return [], []
     source = str(mesc.filenames[0])
-    paths = dict.fromkeys(
-        [source, *(str(p) for p in zstack_files(source)), *map(str, stack_files)]
-    )
     images, refused = [], []
-    for path in paths:
-        for u in list_mesc_units(path):
-            placement = (
-                place_scan(mesc, path, u["key"]) if u["kind"] == "zstack" else None
+    for path, u in stack_units(source, stack_files):
+        placement, records = place_rois(mesc, path, u["key"])
+        if placement is not None and not placement.placed:
+            refused.append(placement)
+        if not records:
+            continue
+        slices = sorted(r["slice"] for r in records)
+        lo, hi = slices[0], slices[-1]
+        label = f"slice {lo + 1}" if lo == hi else f"slices {lo + 1}-{hi + 1}"
+        stack = open_unit(path, u["key"])
+        image = _projection(stack, c, lo, hi)
+        images.append(
+            ReferenceImage(
+                f"{stack_name(source, path, u)} {label}",
+                image,
+                records,
+                placement,
+                stack,
+                c,
             )
-            if placement is None:
-                continue
-            if not placement.placed:
-                refused.append(placement)
-                continue
-            records = image_overlays(
-                source, mesc.unit_key, u["key"], path, placement.shift_um
-            )
-            if not records:
-                continue
-            slices = sorted(r["slice"] for r in records)
-            lo, hi = slices[0], slices[-1]
-            name = u["munit"] if path == source else f"{Path(path).stem} {u['munit']}"
-            label = f"slice {lo + 1}" if lo == hi else f"slices {lo + 1}-{hi + 1}"
-            stack = open_unit(path, u["key"])
-            image = _projection(stack, c, lo, hi)
-            images.append(
-                ReferenceImage(f"{name} {label}", image, records, placement, stack, c)
-            )
+        )
     return images, refused
 
 
@@ -453,7 +492,7 @@ class ReferenceView:
         roi = current_roi(self.parent.image_widget)
         out, selected = [], []
         for r in im.records:
-            rgb = (r["color"] or CLASS_COLORS[r["roi"] % len(CLASS_COLORS)])[:3]
+            rgb = overlay_rgb(r)
             # the records are [col, row]; the popup draws [row, col]
             pts = r["pixels"][:, ::-1]
             if r["roi"] == roi:

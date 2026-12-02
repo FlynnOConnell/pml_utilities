@@ -17,14 +17,20 @@ SELECTED_THICKNESS = 4.5
 
 
 def run_roi_traces(
-    mesc_path, unit_key: str, n_rois: int, channel: int = 0, conversion=(1.0, 0.0)
+    mesc_path,
+    unit_key: str,
+    n_rois: int,
+    channel: int = 0,
+    conversion=(1.0, 0.0),
+    registration=(),
 ) -> tuple[np.ndarray, str] | None:
     """``(K, T)`` per-ROI traces of a unit from the recording's last vnoiser
     run: each line's or patch's raw mean (the run's ``members/raw``), in
     photon counts (``conversion`` applied when the run kept raw counts).
     None when there is no run of this recording, the run read another
-    channel or not every ROI, or it predates member traces; the caller
-    then reads them itself. Never a denoised trace: those belong to domains.
+    channel, other ``registration`` files or not every ROI, or it predates
+    member traces; the caller then reads them itself. Never a denoised
+    trace: those belong to domains.
     """
     from mbo_utilities.results import (
         ResultsArray,
@@ -42,6 +48,9 @@ def run_roi_traces(
     unit = run.results.units.get(name) if name else None
     raw = None if unit is None else unit.member_traces.get("raw")
     if raw is None:
+        return None
+    read = (run.results.source.get("registration") or {}).get(str(unit.attrs.get("scan_id")), [])
+    if list(read) != [str(file) for file in registration]:
         return None
     ids = [int(i) for i in (unit.attrs.get("member_ids") or range(len(raw)))]
     if len(ids) != len(raw) or sorted(ids) != list(range(n_rois)):
@@ -67,7 +76,14 @@ def saved_roi_traces(ref_arr, channel: int = 0) -> tuple[np.ndarray, str] | None
         if channel < len(conv)
         else (1.0, 0.0)
     )
-    return run_roi_traces(ref_arr.source_path, munit, n_rois, channel, conversion)
+    return run_roi_traces(
+        ref_arr.source_path,
+        munit,
+        n_rois,
+        channel,
+        conversion,
+        registration=(ref_arr.reader_kwargs or {}).get("registration", ()),
+    )
 
 
 class TraceJob:
@@ -249,7 +265,7 @@ class StandardTraces:
 
     def _attach(self) -> None:
         from mbo_utilities.annotation import RoiTrace
-        from mbo_utilities.lazy_array import base_array
+        from mbo_utilities.lazy_array import base_array, registered_view
 
         md = self.arr.metadata
         extents = md.get("mesc_roi_extents") or []
@@ -257,9 +273,14 @@ class StandardTraces:
         fs = float(self.arr.fs or 1.0)
         traces = np.asarray(self.job.result[:n], dtype=np.float32)
         positions = getattr(base_array(self.arr), "line_positions", None)
+        view = registered_view(self.arr)
+        # the rows read through a registration file: a ROI is one z-plane, and a plane may have none
+        registered = set() if view is None else {z for c, z in view.registration if c == int(self.job.channel)}
         self.roi.traces.drop_source(self.name)
         for k in range(traces.shape[0]):
             extra = {"line": k, "from": str(self.job.source), "unit": "photons"}
+            if k in registered:
+                extra["registered"] = True
             if positions is not None and k < len(positions):
                 extra.update(positions[k])
             self.roi.traces.add(
@@ -304,12 +325,13 @@ def attach_standard_traces(parent) -> StandardTraces | None:
     Labeling), whose tab they live on.
     """
     from mbo_utilities.arrays.mesc import PATCH_MODALITIES, ROI_LAYOUTS, MescArray
-    from mbo_utilities.lazy_array import base_array
+    from mbo_utilities.lazy_array import base_array, registered_view
 
     data = parent.image_widget.data if parent.image_widget is not None else None
     arr = base_array(data[0]) if data else None
     if not isinstance(arr, MescArray):
         return None
+    view = registered_view(data[0])
     md = arr.metadata
     single_patch = (
         md.get("mesc_layout") == "frames"
@@ -320,6 +342,7 @@ def attach_standard_traces(parent) -> StandardTraces | None:
         return None
     if parent.manual_roi is None or parent.top_strip is None:
         return None
-    traces = StandardTraces(parent, arr)
+    # a registered unit's rows are read through its registration, like the viewer
+    traces = StandardTraces(parent, arr if view is None else view)
     parent.linescan_traces = traces
     return traces

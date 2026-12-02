@@ -108,6 +108,12 @@ if TYPE_CHECKING:
     from mbo_utilities.arrays._inverted_view import (
         invert_deflection as invert_deflection,
     )
+    from mbo_utilities.arrays._registered_view import (
+        RegisteredView as RegisteredView,
+    )
+    from mbo_utilities.arrays._registered_view import (
+        with_registration as with_registration,
+    )
     from mbo_utilities.arrays._phasecorr_view import (
         PhaseCorrectedView as PhaseCorrectedView,
     )
@@ -217,6 +223,8 @@ _LAZY_IMPORTS: dict[str, tuple[str, str]] = {
     "average_frames": ("._average_view", "average_frames"),
     "InvertedDeflectionView": ("._inverted_view", "InvertedDeflectionView"),
     "invert_deflection": ("._inverted_view", "invert_deflection"),
+    "RegisteredView": ("._registered_view", "RegisteredView"),
+    "with_registration": ("._registered_view", "with_registration"),
     "features": (".features", None),
     "RoiFeatureMixin": (".features._roi", "RoiFeatureMixin"),
 }
@@ -308,4 +316,6 @@ __all__ = [
     "average_frames",
     "InvertedDeflectionView",
     "invert_deflection",
+    "RegisteredView",
+    "with_registration",
 ]

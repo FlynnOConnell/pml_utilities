@@ -284,7 +284,6 @@ def draw_keybinds_popup(parent: Any):
             ("p / Enter", "Toggle side panel"),
             ("Space", "Play / pause"),
             ("v", "Reset vmin/vmax"),
-            ("Shift + V", "Toggle auto-contrast on Z"),
             ("c", "Toggle fix scan-phase"),
             ("Shift + C", "Toggle sub-pixel scan-phase"),
             ("", ""),

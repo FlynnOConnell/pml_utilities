@@ -12,8 +12,12 @@ scan on its own, the picture its lines or patches were drawn on
 RTMC re-scanned every cycle (``MotionCorrectionImagePath``, role
 ``motionCorrection``), fold into the scan's row (:func:`companions`) as its
 ``picture`` and ``RTMC`` cells. ``RTMC`` is yes or no. ``COLUMN_HELP`` puts
-each column's meaning on its header, :func:`describe_unit` puts a
-recording's on its name, and the ``?`` opens ``assets/docs/mesc.md``.
+each column's meaning on its header and :func:`describe_unit` puts a
+recording's on its name.
+
+The ``registered`` cell opens the Registration pipeline set to its unit, shows
+that pipeline's worker while it runs, and then holds the checkbox that reads the
+unit through its registration files (``PreviewDataWidget.registered``).
 
 The ``picture`` cell is one button: it opens ``gui.mesc_reference``, the
 picture the scan's lines or patches were drawn on with them drawn, in a popup
@@ -24,6 +28,7 @@ which picture it was drawn on.
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 from typing import Any
 
@@ -39,10 +44,14 @@ from mbo_utilities.annotation.domains import (
     write_trim,
 )
 from mbo_utilities.arrays.mesc import MescArray
-from mbo_utilities.gui._availability import HAS_SKAN, HAS_VNOISER
-from mbo_utilities.gui._imgui_helpers import set_tooltip
+from mbo_utilities.gui._availability import HAS_MASKNMF, HAS_SKAN, HAS_VNOISER
+from mbo_utilities.gui._imgui_helpers import (
+    button_width,
+    same_line_if_fits,
+    set_tooltip,
+)
 from mbo_utilities.gui.launch import launch_window
-from mbo_utilities.gui.mesc_reference import ReferenceView
+from mbo_utilities.gui.mesc_reference import ReferenceView, stack_name, stack_units
 from mbo_utilities.gui.widgets._base import Widget
 from mbo_utilities.gui.widgets.pipelines import (
     open_pipeline,
@@ -50,6 +59,7 @@ from mbo_utilities.gui.widgets.pipelines import (
     shown_name,
 )
 from mbo_utilities.lazy_array import base_array
+from mbo_utilities.masknmf.registration import registration_path, unit_tag
 from mbo_utilities.preferences import get_roi_folder
 from mbo_utilities.reader import imread
 from mbo_utilities.results import vnoiser_run_for_mesc
@@ -71,6 +81,7 @@ UNIT_COLUMNS = (  # (header, hidden by default); columns fit their content and t
     ("ROIs", False),
     ("picture", False),
     ("RTMC", False),
+    ("registered", False),
     ("T", False),
     ("C", False),
     ("Z", False),
@@ -107,6 +118,10 @@ COLUMN_HELP = {
         "the ROIs on it."
     ),
     "RTMC": "Real-time motion correction: on (yes) or off (no).",
+    "registered": (
+        "Rigid registration (masknmf). Register opens the Registration pipeline; the "
+        "checkbox reads the unit with its shifts applied."
+    ),
     "T": "Timepoints.",
     "C": "Detector channels (UG green, UR red).",
     "Z": "Z-stack slices, or the ROIs of an AOD scan.",
@@ -138,8 +153,6 @@ MODALITY_HELP = {
     "multicube": "AOD scan of small volumes, slice by slice; Z is depth.",
 }
 
-MESC_DOC = "mesc.md"  # the help page the (?) opens, under assets/docs
-
 
 def mesc_array_of(obj):
     """The `MescArray` under a viewer array's wrappers and read-time views (``base_array``), or None."""
@@ -159,6 +172,11 @@ def companions(units: list[dict]) -> dict[str, str]:
         if owners and u["role"] != "measurement" and u["kind"] == "frames":
             out[u["key"]] = owners[0]
     return out
+
+
+def registrable(info: dict) -> bool:
+    """Whether a unit is a movie the operator recorded: more than one timepoint, and no picture or RTMC reference scan."""
+    return info["shape"][0] > 1 and info["role"] == "measurement"
 
 
 def rtmc_on(info: dict) -> bool:
@@ -219,10 +237,13 @@ def describe_unit(info: dict, by_key: dict[str, dict]) -> str:
     return "\n".join(lines)
 
 
-def unit_row(info: dict, trim_s: float = 0.0) -> tuple[tuple[str, ...], tuple]:
+def unit_row(
+    info: dict, trim_s: float = 0.0, registered: bool = False
+) -> tuple[tuple[str, ...], tuple]:
     """One table row per `list_mesc_units` entry: the cell texts and the sort
     keys, both in UNIT_COLUMNS order (numbers sort as numbers). ``trim_s`` is
-    the unit's trim in the domain file.
+    the unit's trim in the domain file, ``registered`` whether it has a
+    registration file.
     """
     t, c, z_size, y, x = info["shape"]
     fs = info.get("fs")
@@ -242,6 +263,7 @@ def unit_row(info: dict, trim_s: float = 0.0) -> tuple[tuple[str, ...], tuple]:
         rois,
         picture_text,
         "yes" if rtmc_on(info) else "no",
+        "yes" if registered else "-",
         str(t),
         str(c),
         str(z_size),
@@ -261,6 +283,7 @@ def unit_row(info: dict, trim_s: float = 0.0) -> tuple[tuple[str, ...], tuple]:
         n,
         picture_text,
         int(rtmc_on(info)),
+        int(registered),
         t,
         c,
         z_size,
@@ -302,8 +325,15 @@ class MescTabWidget(Widget):
         # the reference-image popup, drawn from the strip's hook whatever tab
         # is up; the host offers it wherever a recording's ROIs are on screen
         self._curation: tuple[str, Path | None] | None = None
+        self._stacks: tuple[tuple, list] | None = None
+        # the Z-stacks the open file's scans may sit in, listed once per (file, stack files added)
         self._trims: tuple[Path, int, DomainFile] | None = None
         self._naming: dict | None = None
+        self._polled = 0.0
+        self._registered: set[str] = set()
+        # the units with a registration file, by key, re-read once a second
+        self._progress: dict[str, float] = {}
+        # the units a registration worker is running on, and how far each is
         # the open file's domain file as last read: (path, mtime, contents)
         # the vnoiser run beside the open file the curation window can take,
         # looked up once per file: (file, PF folder or results file, or None)
@@ -321,6 +351,71 @@ class MescTabWidget(Widget):
     def _frame(self) -> None:
         if self._reference is not None:
             self._reference.draw()
+        self._poll()
+
+    def _poll(self) -> None:
+        """Once a second: the units that have a registration file, and the units a registration worker is running on."""
+        if time.monotonic() - self._polled < 1.0:
+            return
+        self._polled = time.monotonic()
+        mesc = self._mesc
+        if mesc is None:
+            return
+        from mbo_utilities.gui.widgets.process_manager import get_process_manager
+
+        path = mesc.filenames[0]
+        root = get_roi_folder() or None
+        self._registered = {
+            u["key"]
+            for u in mesc.units
+            if any(
+                registration_path(path, unit_tag(u["key"]), plane, root).is_file()
+                for plane in range(1, u["shape"][2] + 1)
+            )
+        }
+        self._progress = {}
+        for info in get_process_manager().get_running():
+            args = info.args or {}
+            if (
+                info.task_type == "register"
+                and info.status == "running"
+                and args.get("input_path") == str(path)
+            ):
+                self._progress[args["reader_kwargs"]["unit"]] = info.progress
+
+    def _show_registered(self, on: bool) -> None:
+        """Read the unit on screen through its registration files, or as recorded."""
+        self._note = None
+        try:
+            self.parent.registered = on
+        except Exception as e:
+            self._note = f"Registration not shown: {e}"
+            self.parent.logger.exception(f"registration of {self._mesc.unit_key} not shown: {e}")
+
+    def _annotate(self, stack_file, key: str, scan: str | None = None) -> None:
+        """Open one Z-stack in the stack annotator, its own process through `mbo stack-annotate`, with the open file's unit ``scan`` drawn on it."""
+        args = ["stack-annotate", str(stack_file), "--unit", key]
+        if scan is not None:
+            args += ["--scan", scan, "--scan-file", str(self._mesc.filenames[0])]
+        launch_window(
+            "mbo_utilities.cli", args, f"stack_annotate_{Path(stack_file).stem}"
+        )
+
+    def _spike_average(self, results: Path, mesc) -> None:
+        """Open the spike-triggered average on the run's unit that processed the recording on screen, at the ROI holding the line on the ROI slider."""
+        from mbo_utilities.gui.spike_average_viewer import launch_spike_average
+        from mbo_utilities.results import Results, unit_for_source
+
+        found = Results.read(results)
+        unit = unit_for_source(found, mesc.unit_key)
+        if unit is None:
+            self._note = f"{results.name} did not process {mesc.unit_key}."
+            return
+        view = getattr(self.parent, "slice", None)
+        k = found.units[unit].member_roi(view.z) if view is not None else None
+        roi = None if k is None else found.units[unit].roi_names[k]
+        launch_spike_average(results, unit, roi, getattr(view, "c", None))
+        self._note = None
 
     def open_reference(self) -> None:
         """The popup with the shown unit's lines or patches drawn on the
@@ -512,75 +607,14 @@ class MescTabWidget(Widget):
                 )
                 shown = f"{shown}, the {what} of {owner.rsplit('/', 1)[-1]}"
 
-            imgui.text_colored(_ACCENT, Path(mesc.filenames[0]).name)
-            imgui.same_line(0, 12)
-            imgui.text_disabled(
-                f"{len(units) - len(folded)} units · showing {shown}"
-            )
-            imgui.same_line(0, 12)
-            if imgui.small_button("?##mesc_help"):
-                self.parent._show_help_popup = True
-                self.parent._help_select_doc = MESC_DOC
-            set_tooltip(
-                "Open the MESc file guide.",
-                show_mark=False,
-            )
-            unit_name = shown_name(self.parent)
-            # every pipeline that can set itself to the unit on screen gets a
-            # button here; the pipeline decides, the tab names none
-            for cls in quick_pipelines(self.parent):
-                imgui.same_line(0, 12)
-                if imgui.small_button(f"{cls.name} on {unit_name}##quick_{cls.name}"):
-                    open_pipeline(self.parent, cls.name, seed=True)
-                set_tooltip(
-                    f"Open {cls.name} in the Process tab, set to {unit_name} and the "
-                    "ROI and channel on screen.",
-                    show_mark=False,
-                )
-            imgui.same_line(0, 12)
-            if imgui.small_button("Dashboard##mesc_dashboard"):
-                from mbo_utilities.gui.dashboard_app import launch_dashboard
-
-                # its module brings hello_imgui; the window is its own process
-                launch_dashboard(mesc.filenames[0], owner or mesc.unit_key)
-            set_tooltip(
-                f"Open {unit_name}'s ROI traces in the dashboard window (`mbo dashboard`).",
-                show_mark=False,
-            )
             path = Path(mesc.filenames[0])
-            if self._curation is None or self._curation[0] != str(path):
-                self._curation = (str(path), vnoiser_run_for_mesc(path))
-            if HAS_VNOISER and self._curation[1] is not None:
-                imgui.same_line(0, 12)
-                if imgui.small_button("Curation##mesc_curate"):
-                    from mbo_utilities.gui.curation_viewer import launch_curation_window
-
-                    # its module brings hello_imgui; the window is its own process
-                    launch_curation_window(self._curation[1])
-                set_tooltip(
-                    f"Open {self._curation[1].name} in the curation window (`mbo curate`).",
-                    show_mark=False,
-                )
-            if HAS_SKAN and by_key[mesc.unit_key].get("kind") == "zstack":
-                imgui.same_line(0, 12)
-                if imgui.small_button("Annotate in 3D##mesc_annotate"):
-                    # the window is its own process, through `mbo stack-annotate`
-                    launch_window(
-                        "mbo_utilities.cli",
-                        ["stack-annotate", str(path), "--unit", mesc.unit_key],
-                        f"stack_annotate_{path.stem}",
-                    )
-                set_tooltip(
-                    f"Open {unit_name} in the stack annotator (`mbo stack-annotate`): XY, XZ, "
-                    "YZ and 3D views, a brush on all three, the trace. Its ROIs are this "
-                    "unit's rois zarr; edit them in one window at a time.",
-                    show_mark=False,
-                )
+            self._poll()
+            imgui.text_colored(_ACCENT, path.name)
             imgui.same_line(0, 12)
+            imgui.text_disabled(f"{len(units) - len(folded)} units")
             if split:
+                imgui.same_line(0, 12)
                 imgui.text_disabled("Split ROIs: reopen without --roi to switch units.")
-            else:
-                imgui.text_disabled("Click a row to show it.")
             if paired:
                 imgui.same_line(0, 12)
                 sessions = ", ".join(sorted({key.split("/")[0] for key in paired}))
@@ -594,6 +628,94 @@ class MescTabWidget(Widget):
                 )
                 if changed:
                     self._show_companions = on
+
+            # the unit on screen and what can be done with it
+            unit_name = shown_name(self.parent)
+            register = None
+            imgui.align_text_to_frame_padding()
+            imgui.text(shown)
+            # every pipeline that can set itself to the unit on screen gets a
+            # button here; the pipeline decides, the tab names none
+            for cls in quick_pipelines(self.parent):
+                same_line_if_fits(button_width(f"{cls.name} on {unit_name}"))
+                if imgui.button(f"{cls.name} on {unit_name}##quick_{cls.name}"):
+                    open_pipeline(self.parent, cls.name, seed=True)
+                set_tooltip(
+                    f"Open {cls.name} in the Process tab, set to {unit_name} and the "
+                    "ROI and channel on screen.",
+                    show_mark=False,
+                )
+            same_line_if_fits(button_width("Dashboard"))
+            if imgui.button("Dashboard##mesc_dashboard"):
+                from mbo_utilities.gui.dashboard_app import launch_dashboard
+
+                # its module brings hello_imgui; the window is its own process
+                launch_dashboard(
+                    mesc.filenames[0],
+                    owner or mesc.unit_key,
+                    registered=getattr(self.parent, "registered", False),
+                )
+            set_tooltip(
+                f"Open {unit_name}'s ROI traces in the dashboard window (`mbo dashboard`).",
+                show_mark=False,
+            )
+            if self._curation is None or self._curation[0] != str(path):
+                self._curation = (str(path), vnoiser_run_for_mesc(path))
+            if HAS_VNOISER and self._curation[1] is not None:
+                same_line_if_fits(button_width("Curation"))
+                if imgui.button("Curation##mesc_curate"):
+                    from mbo_utilities.gui.curation_viewer import launch_curation_window
+
+                    # its module brings hello_imgui; the window is its own process
+                    launch_curation_window(self._curation[1])
+                set_tooltip(
+                    f"Open {self._curation[1].name} in the curation window (`mbo curate`).",
+                    show_mark=False,
+                )
+            if self._curation[1] is not None:
+                same_line_if_fits(button_width("Spike average"))
+                if imgui.button("Spike average##mesc_spike_average"):
+                    self._spike_average(self._curation[1], mesc)
+                set_tooltip(
+                    f"Open the spike-triggered average of {unit_name}'s ROI on screen from "
+                    f"{self._curation[1].name} (`mbo spike-average`).",
+                    show_mark=False,
+                )
+            added = () if self._reference is None else self._reference.stack_files
+            if self._stacks is None or self._stacks[0] != (str(path), *added):
+                self._stacks = ((str(path), *added), stack_units(path, added))
+            stacks = self._stacks[1]
+            if HAS_SKAN and stacks:
+                on_screen = by_key[mesc.unit_key].get("kind") == "zstack"
+                # the scan whose lines or patches the annotator draws on the stack
+                scan = owner or mesc.unit_key
+                if on_screen or not by_key[scan].get("n_outlines"):
+                    scan = None
+                same_line_if_fits(button_width("Annotate in 3D"))
+                if imgui.button("Annotate in 3D##mesc_annotate"):
+                    if on_screen:
+                        self._annotate(path, mesc.unit_key)
+                    elif len(stacks) == 1:
+                        self._annotate(stacks[0][0], stacks[0][1]["key"], scan)
+                    else:
+                        imgui.open_popup("##annotate_stack")
+                drawn = (
+                    ""
+                    if scan is None
+                    else f", {scan.rsplit('/', 1)[-1]}'s ROIs drawn on it"
+                )
+                set_tooltip(
+                    f"Open {unit_name if on_screen else 'a Z-stack'} in the stack annotator "
+                    f"(`mbo stack-annotate`){drawn}.",
+                    show_mark=False,
+                )
+                if imgui.begin_popup("##annotate_stack"):
+                    for file, u in stacks:
+                        name = stack_name(path, file, u)
+                        if imgui.selectable(f"{name}##annotate_{file}_{u['key']}", False)[0]:
+                            self._annotate(file, u["key"], scan)
+                    imgui.end_popup()
+
             book = self._trim_book(path)
             imgui.align_text_to_frame_padding()
             imgui.text("trim start (s)")
@@ -628,7 +750,7 @@ class MescTabWidget(Widget):
                 # a new table id whenever the columns change: imgui restores a
                 # saved layout by column index, so the old widths would land on
                 # the wrong columns
-                "##mesc_units_v6",
+                "##mesc_units_v7",
                 len(UNIT_COLUMNS),
                 flags,
                 imgui.ImVec2(0, avail.y),
@@ -665,7 +787,14 @@ class MescTabWidget(Widget):
             column, ascending = self._sort
             rows = sorted(
                 (
-                    (*unit_row(u, book.trim_of(scan_of(u["key"]))), u)
+                    (
+                        *unit_row(
+                            u,
+                            book.trim_of(scan_of(u["key"])),
+                            u["key"] in self._registered,
+                        ),
+                        u,
+                    )
                     for u in units
                     if u["key"] not in folded
                 ),
@@ -675,6 +804,8 @@ class MescTabWidget(Widget):
             picked = None
             reference = None
             naming = None
+            show = None
+            registered_shown = getattr(self.parent, "registered", False)  # a bare host reads as recorded
             last = len(UNIT_COLUMNS) - 1
             for cells, _keys, info in rows:
                 what = {"line": "lines", "patch": "patches"}.get(
@@ -731,6 +862,37 @@ class MescTabWidget(Widget):
                     if i == COLUMN["trim"]:
                         self._draw_trim_cell(path, info, book)
                         continue
+                    if i == COLUMN["registered"]:
+                        key = info["key"]
+                        if key in self._progress:
+                            imgui.text(f"{self._progress[key]:.0%}")
+                            set_tooltip("Registering; see the Process Console.", show_mark=False)
+                        elif key in self._registered:
+                            imgui.begin_disabled(split)
+                            changed, on = imgui.checkbox(
+                                f"##registered_{key}",
+                                registered_shown and key == mesc.unit_key,
+                            )
+                            imgui.end_disabled()
+                            if changed:
+                                show = (info, on)
+                            set_tooltip(
+                                "Read this unit registered: viewer, traces, pipelines and Save As.",
+                                show_mark=False,
+                            )
+                        elif HAS_MASKNMF and registrable(info):
+                            if (
+                                imgui.small_button(f"Register##reg_{key}")
+                                and not split
+                            ):
+                                register = info
+                            set_tooltip(
+                                "Open the Registration pipeline set to this unit.",
+                                show_mark=False,
+                            )
+                        else:
+                            imgui.text_disabled(cells[i])
+                        continue
                     if i == COLUMN["RTMC"]:
                         imgui.text(cells[i])
                         if info.get("rtmc"):
@@ -762,6 +924,14 @@ class MescTabWidget(Widget):
                 if reference["key"] != mesc.unit_key:
                     self._switch(reference)
                 self.open_reference()
+            if show is not None:
+                if show[0]["key"] != mesc.unit_key:
+                    self._switch(show[0])
+                self._show_registered(show[1])
+            if register is not None:
+                if register["key"] != mesc.unit_key:
+                    self._switch(register)
+                open_pipeline(self.parent, "Registration", seed=True)
 
     def cleanup(self) -> None:
         strip = getattr(self.parent, "top_strip", None)

@@ -14,6 +14,7 @@ from mbo_utilities.arrays.features._slicing import index_window
 from mbo_utilities.arrays.plane import PlaneMovie
 from mbo_utilities.gui.roi._shared import PIXEL_RADIUS, _frames_of
 from mbo_utilities.gui.widgets.process_manager import get_process_manager
+from mbo_utilities.lazy_array import registered_view
 
 
 class JobsMixin:
@@ -43,6 +44,11 @@ class JobsMixin:
             return PlaneMovie(arr, z=(int(z) if nz > 1 else 0), c=int(c))
         except (AttributeError, IndexError, TypeError, ValueError):
             return None
+
+    def _registered_at(self, c, z) -> bool:
+        """Whether the viewer reads channel ``c`` of z-plane ``z`` through a registration file."""
+        view = registered_view(self.iw.data[0])
+        return view is not None and (int(c or 0), int(z or 0)) in view.registration
 
     def _coords(self, z=None, c=None, frames=None) -> tuple:
         """``(z, c, frames)`` a trace reads: the explicit ones, else ``run_where``'s (None reads where each ROI was drawn) and ``run_tp``."""
@@ -128,7 +134,8 @@ class JobsMixin:
             if movie is None:
                 continue
             exclude = self.store.label_image(target.plane) > 0
-            work.append((target, self.store.mask(target.index), exclude, movie))
+            registered = self._registered_at(movie.c, movie.z)
+            work.append((target, self.store.mask(target.index), exclude, movie, registered))
         if not work:
             if indices:
                 self.status = "nothing to trace"
@@ -153,7 +160,7 @@ class JobsMixin:
     def _run_quick(self, work: list[tuple], job, averaged: int) -> None:
         """The quick-trace thread: one ``quick`` row per ROI in ``work``, queued for the draw thread."""
         frames_done = 0
-        for n, (target, mask, exclude, movie) in enumerate(work):
+        for n, (target, mask, exclude, movie, registered) in enumerate(work):
             try:
                 F, Fneu = measure_mean(movie, [mask], exclude)
             except Exception as error:  # noqa: BLE001 - reported on the job
@@ -171,6 +178,8 @@ class JobsMixin:
                 F=np.asarray(F[0], np.float32),
                 Fneu=None if Fneu is None else np.asarray(Fneu[0], np.float32),
                 frame_average=averaged,
+                # only a read through a plane's registration file is stamped, so rows saved before registration read as recorded
+                extra={"registered": True} if registered else {},
                 **_frames_of(movie),
             )
             self._trace_results.put((target, trace, None))
@@ -278,7 +287,8 @@ class JobsMixin:
             c=cc,
             engine="mean",
             frame_average=int(getattr(self.host, "frame_average", 1) or 1),
-            extra={"pixel": (row, col)},
+            extra={"pixel": (row, col)}
+            | ({"registered": True} if self._registered_at(cc, zz) else {}),
         )
         job = get_process_manager().start_job("roi_trace", f"pixel average {label}")
         thread = threading.Thread(

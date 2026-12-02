@@ -1210,6 +1210,8 @@ class ResultsArray(ReductionMixin, LazyArray):
 
     def _open_source(self) -> None:
         """Open the recording this run processed as the image, when it is reachable."""
+        from mbo_utilities.annotation.paths import roi_folder
+        from mbo_utilities.preferences import get_roi_folder
         from mbo_utilities.reader import imread
 
         recording = self.source_recording
@@ -1219,6 +1221,20 @@ class ResultsArray(ReductionMixin, LazyArray):
         source_unit = str(self.results.units[self.unit].attrs.get("source_unit") or "")
         if source_unit:
             kwargs.setdefault("unit", source_unit)
+        scan = str(self.results.units[self.unit].attrs.get("scan_id") or "")
+        files = (self.results.source.get("registration") or {}).get(scan)
+        if files:
+            # the run read this scan through its registration files; one that moved is looked for in the ROI folder
+            folder = roi_folder(recording, get_roi_folder() or None)
+            found = [
+                next((file for file in (Path(named), folder / Path(named).name) if file.is_file()), None)
+                for named in files
+            ]
+            if all(found):
+                kwargs.setdefault("registration", found)
+            else:
+                gone = ", ".join(Path(named).name for named, file in zip(files, found) if file is None)
+                logger.warning(f"{recording.name} is shown as recorded: {gone} is not on this machine")
         try:
             self._source = imread(recording, **kwargs)
         except Exception as error:
