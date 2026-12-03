@@ -1,3 +1,14 @@
+<p align="center">
+<a href="https://pml-utilities-7534bc.gitlab.io">
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="https://pml-utilities-7534bc.gitlab.io/_static/pml_seahorse_dark.png">
+<img src="https://pml-utilities-7534bc.gitlab.io/_static/pml_seahorse_light.png" height="120" alt="PML seahorse">
+</picture>
+</a>
+<br>
+<a href="https://pml-utilities-7534bc.gitlab.io"><b>Documentation</b></a>
+</p>
+
 > [!NOTE]
 > Install `pml_utilities` in a virtual environment with [uv](https://docs.astral.sh/uv/):
 >
@@ -21,7 +32,7 @@ Readers, pipelines and viewers for imaging data, for the Program in Memory Longe
 > [mbo_utilities](https://github.com/MillerBrainObservatory/mbo_utilities) plus
 > features that are still in beta. A feature lands here first and moves into the core
 > `mbo_utilities` once it settles, so expect changes between releases. The
-> documentation is [mbo_utilities'](https://millerbrainobservatory.github.io/mbo_utilities/).
+> documentation is at <https://pml-utilities-7534bc.gitlab.io>.
 
 - **Lazy reading and writing** of ScanImage and other TIFFs, Femtonics MESc, Bruker
   and lab4 HDF5, Zarr, suite2p folders, NumPy and IsoView trees, each as one
