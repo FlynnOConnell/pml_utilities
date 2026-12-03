@@ -68,9 +68,7 @@ WIDGET_REGISTRY: tuple[WidgetEntry, ...] = (
     WidgetEntry(
         key="mesc",
         label="MESc",
-        tooltip="Every recording in the open .mesc file: shape, rate, the lines "
-        "or patches it scanned, the picture they were drawn on, whether "
-        "RTMC was on and the Z-stack around it; click a row to display it.",
+        tooltip="The recordings of the open .mesc file; click a row to show it.",
     ),
     WidgetEntry(
         key="signal_quality",
@@ -88,10 +86,7 @@ WIDGET_REGISTRY: tuple[WidgetEntry, ...] = (
     WidgetEntry(
         key="manual_roi",
         label="Manual ROI Labeling",
-        tooltip="Freehand ROI drawing and labelling: the Curate tab holds the "
-        "controls, the ROIs tab the table, and the trace plot is a panel over "
-        "the image. Running ROIs is the "
-        "Process tab's ROIs pipeline.",
+        tooltip="The ROI tool: the Curate and ROIs tabs and the Traces panel.",
         default=False,
         on_toggle=_toggle_manual_roi,
     ),
@@ -133,6 +128,11 @@ def _default(key: str) -> bool:
 def widget_enabled(key: str) -> bool:
     """Whether widget ``key`` should be drawn."""
     return bool(_load().get(key, _default(key)))
+
+
+def widget_chosen(key: str) -> bool:
+    """True once widget ``key`` was turned on or off; until then its default stands."""
+    return key in _load()
 
 
 def set_widget_enabled(

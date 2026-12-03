@@ -253,10 +253,7 @@ class StandardTraces:
             if imgui.button("compute traces"):
                 self.job.start()
             if imgui.is_item_hovered():
-                imgui.set_tooltip(
-                    "reduce every ROI to a trace on a background thread now. "
-                    "Options turns this on automatically."
-                )
+                imgui.set_tooltip("Compute each ROI's mean trace in the background.")
         else:
             done, total = self.job.progress
             imgui.text_disabled(f"computing traces  ROI {done}/{total}")
@@ -322,10 +319,13 @@ def attach_standard_traces(parent) -> StandardTraces | None:
     per Z index; or a single-patch chessboard or ribbon scan, its frame the
     one ROI), on its ROI widget's Traces tab; None (nothing added) for
     anything else, and without the ROI widget (Widgets > Manual ROI
-    Labeling), whose tab they live on.
+    Labeling), whose tab they live on. A scan turns the ROI widget on
+    until the Widgets menu has set it either way.
     """
     from mbo_utilities.arrays.mesc import PATCH_MODALITIES, ROI_LAYOUTS, MescArray
+    from mbo_utilities.gui.widgets.widget_toggles import set_widget_enabled, widget_chosen
     from mbo_utilities.lazy_array import base_array, registered_view
+    from mbo_utilities.masknmf.registration import registration_files
 
     data = parent.image_widget.data if parent.image_widget is not None else None
     arr = base_array(data[0]) if data else None
@@ -340,7 +340,16 @@ def attach_standard_traces(parent) -> StandardTraces | None:
     )
     if md.get("mesc_layout") not in ROI_LAYOUTS and not single_patch:
         return None
+    if parent.manual_roi is None and not widget_chosen("manual_roi"):
+        # a scan opens with its traces until the Widgets menu says otherwise
+        set_widget_enabled("manual_roi", True, persist=False)
+        parent.sync_manual_roi(True)
+        return parent.linescan_traces
     if parent.manual_roi is None or parent.top_strip is None:
+        return None
+    pending = getattr(parent, "_registration_pending", False) and parent._registered_wanted
+    if view is None and pending and registration_files(arr, get_roi_folder() or None):
+        # the host's next update reads the unit through these files and attaches the rows then
         return None
     # a registered unit's rows are read through its registration, like the viewer
     traces = StandardTraces(parent, arr if view is None else view)
