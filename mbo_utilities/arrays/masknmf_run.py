@@ -100,7 +100,7 @@ def run_raw_movie(run: Path | str, invert: bool = True):
     frames = movie.get("frames")
     if frames is not None:
         frames = range(*frames)
-    return PlaneMovie(arr, z=int(movie["z"]), c=int(movie["c"])).select(
+    return PlaneMovie(arr, z=int(movie.get("z", 0)), c=int(movie.get("c", 0))).select(
         frames if frames is not None else movie.get("tp_indices")
     )
 
