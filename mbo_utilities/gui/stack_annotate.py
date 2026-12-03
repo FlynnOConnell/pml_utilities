@@ -1202,32 +1202,24 @@ def draw_panel(state: StackAnnotator) -> None:
         if imgui.button("Brush (b)"):
             brush.active = not brush.active
     if imgui.is_item_hovered():
-        imgui.set_tooltip(
-            "Drag on XY to paint. The stroke joins the selected ROI on this plane, or starts a new one.\n"
-            "Drag on XZ or YZ to paint every plane the stroke crosses, in the selected ROI's class. A closed loop\n"
-            "is filled, and the stroke is one brush diameter thick around the crosshair.\n"
-            "Shift + drag erases. Ctrl + click and shift + click still group ROIs, and ctrl + click moves the crosshair."
-        )
+        imgui.set_tooltip("Drag to paint the selected ROI; shift + drag erases (b).")
     imgui.same_line()
     imgui.set_next_item_width(em(8))
     _changed, brush.radius = imgui.slider_int("radius (px)", brush.radius, 0, 30)
     if imgui.button("Fill between planes"):
         fill_between(state=state)
     if imgui.is_item_hovered():
-        imgui.set_tooltip("Ctrl + click two ROIs on different planes, then fill the planes between them.")
+        imgui.set_tooltip("Fill the planes between two picked ROIs.")
     imgui.same_line()
     if imgui.button("Merge"):
         merge_picked(state=state)
     if imgui.is_item_hovered():
-        imgui.set_tooltip(
-            "Merge the ROIs picked in the image or the table (ctrl / shift + click) that share a plane.\n"
-            "The merged ROI keeps the label of the first one picked."
-        )
+        imgui.set_tooltip("Merge the picked ROIs that share a plane.")
     imgui.same_line()
     if imgui.button("Delete"):
         delete_picked(state=state)
     if imgui.is_item_hovered():
-        imgui.set_tooltip("Delete every ROI picked in the image or the table. Ctrl + z brings them back.")
+        imgui.set_tooltip("Delete the picked ROIs.")
 
     changed_volume, state.show_volume = imgui.checkbox("stack in 3D", state.show_volume)
     if changed_volume:
@@ -1247,11 +1239,11 @@ def draw_panel(state: StackAnnotator) -> None:
     if changed_crosshair:
         show_crosshair(state=state, visible=visible)
     if imgui.is_item_hovered():
-        imgui.set_tooltip("Show the lines where XZ and YZ cut XY, and where the slice on screen sits in XZ, YZ and 3D (g)")
+        imgui.set_tooltip("Show the crosshair lines in every view (g).")
     same_line_if_fits(width_box + imgui.calc_text_size("slices").x)
     changed_slices, state.show_slices = imgui.checkbox("slices", state.show_slices)
     if imgui.is_item_hovered():
-        imgui.set_tooltip("The XY, XZ and YZ slices through the crosshair as planes in 3D, outlined in their guide colours.")
+        imgui.set_tooltip("Show the XY, XZ and YZ slices as planes in 3D.")
     if changed_slices:
         for graphic in (*state.graphics_slice.values(), *state.outlines_slice.values()):
             graphic.visible = state.show_slices
@@ -1285,7 +1277,7 @@ def draw_scan_controls(state: StackAnnotator) -> None:
         if imgui.arrow_button(label, imgui.Dir.left if step < 0 else imgui.Dir.right):
             go_to_scan_roi(state=state, index=(state.scan_roi + step) % len(layer.records))
         if imgui.is_item_hovered():
-            imgui.set_tooltip("Move the crosshair and the slice to the scan's previous or next ROI.")
+            imgui.set_tooltip("Go to the previous or next ROI of the scan.")
     record = layer.records[state.scan_roi]
     imgui.same_line()
     imgui.text(f"ROI {record['roi'] + 1}   slice {record['slice'] + 1}")
@@ -1307,10 +1299,7 @@ def draw_trace_controls(state: StackAnnotator) -> None:
         start_trace(state=state)
     imgui.end_disabled()
     if imgui.is_item_hovered(imgui.HoveredFlags_.allow_when_disabled):
-        imgui.set_tooltip(
-            "Ridge filter, two-level threshold and thinning, then paths split at every junction (about 8 s).\n"
-            "Replaces the trace on screen; ctrl + z brings the old one back."
-        )
+        imgui.set_tooltip("Trace the neurites of this channel (about 8 s). Replaces the trace on screen.")
     layer = state.trace
     if layer is None:
         return
@@ -1324,15 +1313,15 @@ def draw_trace_controls(state: StackAnnotator) -> None:
     if changed_paths or changed_links:
         trace_layer.refresh_visibility(layer=layer)
     buttons = (
-        ("Delete paths", "delete", "Delete the picked paths, and the links that end on them."),
-        ("Accept links", "accept", "Turn the picked links into paths that join the two ends."),
+        ("Delete paths", "delete", "Delete the picked paths and the links that end on them."),
+        ("Accept links", "accept", "Turn the picked links into paths."),
         ("Reject links", "reject", "Drop the picked links."),
     )
     for label, action, tooltip in buttons:
         if imgui.button(label):
             edit_trace(state=state, action=action)
         if imgui.is_item_hovered():
-            imgui.set_tooltip(f"{tooltip}\nClick a line in XY or 3D to pick it, shift + click to pick more.")
+            imgui.set_tooltip(tooltip)
         imgui.same_line()
     imgui.new_line()
     trace = layer.trace

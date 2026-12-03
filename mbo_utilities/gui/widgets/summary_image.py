@@ -504,14 +504,12 @@ class SummaryImageViewer(Widget):
             "Pixel values", self._show_pixel_values
         )
         set_tooltip(
-            f"Draw the numeric value of each pixel on top of it.\n"
-            f"Visible only when zoomed past {int(_PIXEL_VALUES_MIN_ZOOM)}x."
+            f"Draws each pixel's value on it when zoomed past {int(_PIXEL_VALUES_MIN_ZOOM)}x."
         )
         imgui.same_line()
         _, self._show_rois = imgui.checkbox("Show ROIs", self._show_rois)
         set_tooltip(
-            "Overlay suite2p cell contours from stat.npy.\n"
-            "Cyan = iscell, red = not-cell. Requires stat.npy in the data dir."
+            "Draws suite2p's ROI contours from stat.npy: cyan for cells, red for the rest."
         )
         if self._show_rois:
             imgui.same_line()

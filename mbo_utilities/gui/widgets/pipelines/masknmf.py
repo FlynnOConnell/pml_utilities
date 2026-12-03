@@ -341,9 +341,7 @@ class MaskNMFPipelineWidget(PipelineWidget):
                 "Invert deflection##masknmf_invert", self._invert_deflection
             )
             set_tooltip(
-                "Flip every frame about the mean image before processing, so an "
-                "indicator that dims on activity (ASAP, Voltron) reads positive. "
-                "Starts as the viewer's Invert Deflection.",
+                "Flip each frame about the mean image, for an indicator that dims on activity (ASAP, Voltron).",
                 show_mark=False,
             )
             # temporal binning lives on the parent so "Apply to dataset" in
@@ -404,16 +402,13 @@ class MaskNMFPipelineWidget(PipelineWidget):
             imgui.begin_disabled()
         view = imgui.button("View results##masknmf_view", imgui.ImVec2(_BTN_W * 1.5, 0))
         set_tooltip(
-            "The last run under the output folder that demixed, in masknmf's own "
-            "viewer: raw, registered and demixed movies with the shifts.",
+            "Open the last run that demixed in masknmf's viewer.",
             show_mark=False,
         )
         imgui.same_line()
         sta = imgui.button("Spike average##masknmf_sta", imgui.ImVec2(_BTN_W * 1.5, 0))
         set_tooltip(
-            "The last run that demixed, averaged around the spikes of one of its "
-            "components: the registered and compressed movies, the component's "
-            "trace, RTMC and masknmf shifts. Its own window.",
+            "Open the spike-triggered average of the last run that demixed in a new window.",
             show_mark=False,
         )
         if not self._outdir:

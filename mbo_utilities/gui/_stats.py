@@ -1064,10 +1064,7 @@ def _draw_combined_zplane_plot(
     """
     imgui.text(f"{stat_label} Signal: Combined")
     set_tooltip(
-        f"Gray = per-ROI {stat_label.lower()} profiles."
-        " Blue shade = across-ROI mean ± std; blue line = mean."
-        " Accent line = current series point."
-        " Hover gray lines for values.",
+        f"Gray: each ROI's {stat_label.lower()}. Blue: mean ± SD across ROIs. Accent line: the slice on screen.",
         True,
     )
 

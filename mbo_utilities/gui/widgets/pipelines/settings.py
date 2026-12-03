@@ -181,17 +181,10 @@ def _parallel_profiles() -> dict[str, tuple[int, int]]:
 
 
 _PROFILE_HELP = (
-    "workers = parallel plane processes\n"
-    "threads/worker = BLAS/OMP threads within one plane\n"
-    "load = workers x threads; green when load <= physical cores\n"
-    "\n"
-    "- Low/Medium/High: cores go to workers, threads=1\n"
-    "  (maximize planes running at once)\n"
-    "- Sequential: 1 worker x all cores (one plane at a time)\n"
-    "- Max: workers = logical cores, so load > physical\n"
-    "\n"
-    "Best when planes >= workers. If planes < workers the extra\n"
-    "workers sit idle - prefer fewer workers, more threads/worker."
+    "workers: planes processed at once\n"
+    "threads/worker: BLAS/OMP threads within one plane\n"
+    "load: workers x threads, green when it fits the physical cores\n"
+    "Sequential: 1 worker on all cores. Max: one worker per logical core."
 )
 
 
@@ -839,8 +832,7 @@ def _draw_s2p_slicing_popup(self):
             imgui.begin_tooltip()
             imgui.push_text_wrap_pos(imgui.get_font_size() * 30.0)
             imgui.text_unformatted(
-                "Format: start:stop or start:stop:step\n"
-                "Exclude: 1:100,50:60 = 1-100 excluding 50-60"
+                "start:stop[:step], 1-based and inclusive; 1:100,50:60 is 1-100 without 50-60."
             )
             imgui.pop_text_wrap_pos()
             imgui.end_tooltip()
@@ -947,9 +939,7 @@ def _draw_data_options_content(self):
                 "Register Z-Planes Axially", self._register_z
             )
             set_tooltip(
-                "Compute per-plane rigid shifts via phase correlation and\n"
-                "apply them on write. Corrects z-drift between adjacent planes.\n"
-                "Uses GPU (cupy) if available, otherwise CPU."
+                "Aligns each z-plane to its neighbor by a rigid phase-correlation shift, applied on write."
             )
             if reg_changed:
                 self._register_z = reg_value
@@ -963,8 +953,7 @@ def _draw_data_options_content(self):
                 if _changed:
                     self._axial_max_frames = max(10, _val)
                 set_tooltip(
-                    "Frames subsampled (evenly spaced) for the time-mean used\n"
-                    "to compute plane shifts. 200 is usually plenty."
+                    "Evenly spaced frames averaged into the image the plane shifts are computed on."
                 )
 
                 imgui.set_next_item_width(80)
@@ -1485,9 +1474,7 @@ def _draw_lsp_settings(self):
             _profile_names[_pidx]
         ]
     set_tooltip(
-        "Sizes workers x threads/worker to this machine. Sequential = "
-        "one plane on all cores; Low/Medium/High/Max = more parallel "
-        "planes. Custom = manual values below."
+        "Planes run in parallel on this machine: Sequential is one plane on all cores, Custom takes the values below."
     )
     if imgui.small_button("Profile help##profile_help_btn"):
         imgui.open_popup("profile_help_popup")
@@ -1560,8 +1547,7 @@ def _draw_lsp_settings(self):
             "Reject negative F0", self.s2p_extras.baseline_reject_negative_F0
         )
     set_tooltip(
-        "Drop cells whose baseline ever goes below zero — strongest "
-        "single predictor of catastrophic dF/F outliers."
+        "Drops cells whose baseline goes below zero at any time."
     )
 
     for _attr, _label, _fmt, _tip in (
@@ -1614,13 +1600,7 @@ def _draw_lsp_settings(self):
         if _nm_changed:
             self.s2p_extras.norm_method = _norm_methods[_nm_idx]
     set_tooltip(
-        "Trace saved to norm_traces.npy.\n\n"
-        "dF/F0 = (F - F0) / F0, F0 = rolling-percentile baseline.\n"
-        "  Relative fluorescence change; default choice for transient "
-        "detection and comparing event sizes within a cell.\n\n"
-        "Z-score = (F - mean) / std, per ROI over time.\n"
-        "  Unitless, centered at 0; use to compare activity patterns "
-        "across cells with different brightness or noise."
+        "Trace saved to norm_traces.npy: dF/F0 on a rolling-percentile baseline, or a per-ROI z-score."
     )
     _is_zscore = self.s2p_extras.norm_method == "zscore"
     with _hi_extras("correct_neuropil", self.s2p_extras.correct_neuropil):
@@ -1628,9 +1608,7 @@ def _draw_lsp_settings(self):
             "Correct neuropil", self.s2p_extras.correct_neuropil
         )
     set_tooltip(
-        "Use F - coef*Fneu in the normalized trace (default on). Off uses "
-        "raw F. Shared with the baseline cell filter so both score the "
-        "same trace."
+        "Normalizes F - coef * Fneu; off normalizes raw F. The baseline cell filter reads the same trace."
     )
     imgui.begin_disabled(_is_zscore)
     imgui.set_next_item_width(_INPUT_WIDTH)
@@ -1689,9 +1667,7 @@ def _draw_lsp_settings(self):
     _rm_active = self.s2p_extras.rastermap_mode > 0
 
     set_tooltip(
-        "Sorts cells so similar activity is adjacent in the figure "
-        "(bands = ensembles, diagonals = sequences). "
-        "Run reuses cached model.npy when params match; Force always recomputes."
+        "Sorts cells by activity for the figure; Run reuses a cached model.npy, Force recomputes."
     )
 
     imgui.begin_disabled(not _rm_active)
@@ -1729,8 +1705,7 @@ def _draw_lsp_settings(self):
                 self.s2p_extras.rastermap_planar_n_pcs,
             )
         set_tooltip(
-            "Principal components for similarity. Default 0 = min(128, "
-            "n_cells - 1). Lower (16-32) for <50 cells; rarely needs tuning."
+            "Principal components for similarity; 0 takes min(128, n_cells - 1)."
         )
         imgui.set_next_item_width(_INPUT_WIDTH)
         with _hi_extras(
@@ -1745,9 +1720,7 @@ def _draw_lsp_settings(self):
                 "%.2f",
             )
         set_tooltip(
-            "How time-local the sort is. 0 = global match anywhere, "
-            "1 = strict same-time match. Range 0.0-1.0; "
-            "default -1 = adaptive (0.0 for >=200 cells, 0.1 otherwise)."
+            "Time locality of the sort: 0 matches activity at any lag, 1 only at the same time, -1 sets it from the cell count."
         )
         imgui.unindent(16)
 
@@ -1817,19 +1790,7 @@ def _draw_main_settings(self):
         self.s2p.torch_device = class_options[new_class_idx]
         set_s2p_torch_device(self.s2p.torch_device)
     set_tooltip(
-        "Compute backend for suite2p.\n"
-        "\n"
-        "cuda:\n"
-        "  - Registration: GPU\n"
-        "  - Detection: GPU only if the algorithm is Cellpose;\n"
-        "    other detection algorithms run on CPU\n"
-        "  - Extraction / deconvolution: CPU\n"
-        "\n"
-        "cpu:\n"
-        "  - All steps run on CPU\n"
-        "\n"
-        "Falls back to CPU if CUDA allocation fails.\n"
-        "GPU device is set in File > Options > Compute GPU."
+        "cuda registers on the GPU and detects on it only with Cellpose; everything else, and cpu, runs on the CPU."
     )
 
     imgui.text_colored(
@@ -1847,8 +1808,7 @@ def _draw_main_settings(self):
     imgui.same_line(0, imgui.get_style().item_inner_spacing.x)
     _emp_label(self, "tau", self.s2p.tau, "Tau (s)")
     set_tooltip(
-        "Calcium indicator decay timescale in seconds.\n"
-        "GCaMP6f=0.7, GCaMP6m=1.0-1.3 (LBM default), GCaMP6s=1.25-1.5"
+        "Indicator decay time in seconds: GCaMP6f 0.7, GCaMP6m 1.0-1.3, GCaMP6s 1.25-1.5."
     )
     imgui.set_next_item_width(_INPUT_WIDTH)
     with _hi("fs", self.s2p.fs):
@@ -1873,9 +1833,7 @@ def _draw_registration_settings(self):
     if _kr_changed:
         self.s2p.delete_bin = not _new_keep_reg
     set_tooltip(
-        "Keep data.bin (registered) after processing. Inverse of "
-        "suite2p io.delete_bin — Keep Registered = True maps to "
-        "delete_bin=False (the upstream default)."
+        "Keeps the registered data.bin after the run (suite2p's delete_bin off)."
     )
 
     imgui.spacing()
@@ -1964,8 +1922,7 @@ def _draw_registration_settings(self):
                 "NR SNR thresh", self.s2p.snr_thresh
             )
         set_tooltip(
-            "If a nonrigid block falls below this, it gets smoothed until above. "
-            "1.0 = no smoothing; 1.5 recommended for 1P."
+            "A nonrigid block with SNR below this is smoothed until above it; 1.0 smooths nothing."
         )
 
         imgui.end_disabled()
@@ -1985,9 +1942,7 @@ def _draw_registration_settings(self):
             "XY smoothing", self.s2p.smooth_sigma
         )
     set_tooltip(
-        "Gaussian smoothing sigma (pixels) in XY before registration.\n"
-        "  ~1.0 — 2-photon recordings (default 1.15)\n"
-        "  3-5  — 1-photon recordings"
+        "Gaussian sigma in pixels applied in XY before registration: about 1 for 2-photon, 3-5 for 1-photon."
     )
     imgui.set_next_item_width(_INPUT_WIDTH)
     with _hi("spatial_taper", self.s2p.spatial_taper):
@@ -1995,9 +1950,7 @@ def _draw_registration_settings(self):
             "Edge taper", self.s2p.spatial_taper
         )
     set_tooltip(
-        "Edge tapering width in pixels (zero out edges before FFT) — "
-        "important for vignetted windows. Bump higher for 1-photon "
-        "recordings. Upstream default: 3.45."
+        "Pixels tapered to zero at the edges before the FFT; raise it for 1-photon recordings."
     )
     imgui.set_next_item_width(_INPUT_WIDTH)
     with _hi("th_badframes", self.s2p.th_badframes):
@@ -2072,9 +2025,7 @@ def _draw_roi_detection_settings(self):
     with _hi("denoise", self.s2p.denoise):
         _, self.s2p.denoise = imgui.checkbox("Denoise", self.s2p.denoise)
     set_tooltip(
-        "Run PCA denoising on the binned movie before cell detection. "
-        "Suite2p detection.denoise — default False. The block size below "
-        "is only used when this is on."
+        "PCA-denoises the binned movie before detection, in blocks of the size below."
     )
     imgui.begin_disabled(not self.s2p.denoise)
     imgui.set_next_item_width(_INPUT_WIDTH)
@@ -2103,8 +2054,7 @@ def _draw_roi_detection_settings(self):
     bin_auto = self.s2p.bin_size is None
     auto_changed, new_bin_auto = imgui.checkbox("Auto bin size (tau*fs)", bin_auto)
     set_tooltip(
-        "When checked, suite2p picks the cell-detection bin size as "
-        "tau*fs at runtime. Uncheck to set an explicit value."
+        "On: suite2p bins detection at tau * fs. Off: the bin size is set by hand."
     )
     if auto_changed:
         if new_bin_auto:
@@ -2136,8 +2086,7 @@ def _draw_roi_detection_settings(self):
             "Min npix norm", self.s2p.npix_norm_min, 0.0, 0.0, "%.2f"
         )
     set_tooltip(
-        "Minimum npix_norm filter for ROIs (per-ROI npix normalized "
-        "by the highest-variance ROIs' mean npix). Default 0.0."
+        "Smallest npix_norm kept: an ROI's pixel count over the mean count of the highest-variance ROIs."
     )
     imgui.set_next_item_width(_INPUT_WIDTH)
     with _hi("npix_norm_max", self.s2p.npix_norm_max):
@@ -2173,10 +2122,7 @@ def _draw_roi_detection_settings(self):
     if algo_changed:
         self.s2p.algorithm = algo_options[new_algo_idx]
     set_tooltip(
-        "Cell-detection algorithm.\n"
-        "  cellpose: anatomical detection via deep learning (LBM default)\n"
-        "  sparsery: functional detection, sparse activity (upstream default)\n"
-        "  sourcery: functional detection, legacy"
+        "cellpose detects from anatomy; sparsery and sourcery detect from activity."
     )
 
     if self.s2p.algorithm == "cellpose" and not _has_gpu_torch():
@@ -2262,25 +2208,20 @@ def _draw_roi_detection_settings(self):
         if img_changed:
             self.s2p.cellpose_img = img_options[new_img_idx]
         set_tooltip(
-            "Image cellpose runs detection on. Upstream allowed values:\n"
-            "  max_proj / meanImg  (default; combined)\n"
-            "  meanImg             (mean image only)\n"
-            "  max_proj            (max projection only)"
+            "Image cellpose detects on: the max projection over the mean image, the mean image, or the max projection."
         )
 
         imgui.set_next_item_width(_INPUT_WIDTH)
         with _hi("diameter_y", self.s2p.diameter_y):
             dy_changed, dy = imgui.input_float("Diameter Y", self.s2p.diameter_y)
         set_tooltip(
-            "Expected cell diameter (Y axis) in pixels. Passed to Cellpose.\n"
-            "Upstream default: 12."
+            "Expected cell diameter along Y in pixels, passed to Cellpose."
         )
         imgui.set_next_item_width(_INPUT_WIDTH)
         with _hi("diameter_x", self.s2p.diameter_x):
             dx_changed, dx = imgui.input_float("Diameter X", self.s2p.diameter_x)
         set_tooltip(
-            "Expected cell diameter (X axis) in pixels. Passed to Cellpose.\n"
-            "Upstream default: 12."
+            "Expected cell diameter along X in pixels, passed to Cellpose."
         )
         _, self._s2p_diameter_lock = imgui.checkbox("Lock Y/X", self._s2p_diameter_lock)
         set_tooltip("Keep diameter_y and diameter_x in sync when editing either.")
@@ -2310,9 +2251,7 @@ def _draw_roi_detection_settings(self):
         imgui.same_line(0, imgui.get_style().item_inner_spacing.x)
         _emp_label(self, "flow_threshold", self.s2p.flow_threshold, "Flow threshold")
         set_tooltip(
-            "Max allowed flow error per mask. LBM default: 0 (flow checking disabled).\n"
-            "INCREASE (suite2p default 0.4) if missing masks.\n"
-            "DECREASE if cellpose returns ill-shaped masks."
+            "Largest flow error a mask may have; 0 turns the check off. Raise it when masks are missing."
         )
         imgui.set_next_item_width(_INPUT_WIDTH)
         with _hi("cellprob_threshold", self.s2p.cellprob_threshold):
@@ -2327,9 +2266,7 @@ def _draw_roi_detection_settings(self):
             "Cellprob threshold",
         )
         set_tooltip(
-            "Cell probability threshold for Cellpose. LBM default: -4.\n\n"
-            "DECREASE if cellpose is missing masks (or masks too small).\n"
-            "INCREASE (suite2p default 0.0) if too many masks / false positives."
+            "Cellpose's cell probability threshold; lower it when masks are missing or too small."
         )
         imgui.set_next_item_width(_INPUT_WIDTH)
         with _mbo():
@@ -2337,10 +2274,7 @@ def _draw_roi_detection_settings(self):
                 "Cellpose niter", self.s2p.cellpose_niter
             )
         set_tooltip(
-            "Cellpose iteration count (model.eval(niter=...)).\n"
-            "0 = let cellpose pick based on diameter (default).\n"
-            "Bump (e.g. 200) for dense or small cells.\n"
-            "MBO-only — composes into cellpose_settings.params at run time."
+            "Cellpose iterations (niter); 0 lets cellpose set it from the diameter."
         )
 
     elif self.s2p.algorithm == "sparsery":
@@ -2471,12 +2405,7 @@ def _draw_signal_extraction_settings(self):
             "Extract Neuropil", self.s2p.neuropil_extract
         )
     set_tooltip(
-        "Compute Fneu from neuropil masks. Default: True.\n\n"
-        "WARNING: setting this to False crashes upstream suite2p — "
-        "create_masks returns neuropil_masks=None but extract_traces "
-        "doesn't handle None and raises 'NoneType is not iterable'. "
-        "Bug is in suite2p/extraction/extract.py:60. Keep this on "
-        "until upstream fixes it."
+        "Computes Fneu from neuropil masks. Leave on: suite2p's extract_traces raises without the masks."
     )
     with _hi("allow_overlap", self.s2p.allow_overlap):
         _, self.s2p.allow_overlap = imgui.checkbox(
@@ -2546,9 +2475,7 @@ def _draw_deconvolution_settings(self):
     if baseline_changed:
         self.s2p.baseline = baseline_options[selected_baseline_idx]
     set_tooltip(
-        "maximin: moving baseline with min/max filters.\n"
-        "constant: minimum of Gaussian-filtered trace.\n"
-        "prctile: percentile of trace (controlled by 'Baseline percentile')."
+        "maximin: moving min/max filter. constant: minimum of the smoothed trace. prctile: the Baseline percentile."
     )
 
     imgui.set_next_item_width(_INPUT_WIDTH)
@@ -2587,11 +2514,7 @@ def _draw_classification_settings(self):
             "Use built-in classifier", self.s2p.use_builtin_classifier
         )
     set_tooltip(
-        "Forces the shipped suite2p classifier. Only takes effect when "
-        "Classifier Path below is empty AND you have a saved "
-        "~/.suite2p/classifiers/classifier_user.npy — otherwise suite2p "
-        "would pick that user file; this forces the shipped one instead. "
-        "Classification runs either way."
+        "Uses suite2p's shipped classifier in place of ~/.suite2p/classifiers/classifier_user.npy."
     )
 
     imgui.spacing()
@@ -2698,9 +2621,7 @@ def _draw_section_suite2p_content(self):
     imgui.spacing()
     imgui.text_colored(_SUBSECTION_COLOR, "Select output data folder")
     set_tooltip(
-        "Where Suite2p output is written. Each run creates a `suite2p` "
-        "subfolder here with one `plane*` directory per z-plane. Type or "
-        "paste a path, or click the folder icon to browse.",
+        "Folder the run writes its suite2p subfolder into, one plane directory per z-plane.",
         align="right",
     )
     imgui.spacing()
@@ -2734,10 +2655,7 @@ def _draw_section_suite2p_content(self):
 
     imgui.text_colored(_SUBSECTION_COLOR, "Data slicing")
     set_tooltip(
-        "Restrict which timepoints, z-planes, and channels feed the run. "
-        "Click Set slice to define ranges using start:stop[:step] syntax — "
-        "e.g. 1:1000:2 selects the first 1000 frames in steps of 2. The "
-        "summary line below the button shows the resulting counts.",
+        "Timepoints, z-planes and channels the run reads, as start:stop[:step].",
         align="right",
     )
     imgui.spacing()
@@ -2756,9 +2674,7 @@ def _draw_section_suite2p_content(self):
     imgui.spacing()
     imgui.text_colored(_SUBSECTION_COLOR, "Data-specific options")
     set_tooltip(
-        "Toggles for raw scan-phase correction (bidirectional alignment, "
-        "FFT sub-pixel) and axial registration. Available only for raw "
-        "MBO scans with multiple z-planes.",
+        "Scan-phase correction and axial registration, for raw scans with several z-planes.",
         align="right",
     )
     imgui.spacing()
@@ -2804,10 +2720,7 @@ def _draw_section_suite2p_content(self):
 
     imgui.text_colored(_SUBSECTION_COLOR, "Parameters and settings")
     set_tooltip(
-        "All Suite2p and LBM-Suite2p-Python knobs in one popup: Main, "
-        "Registration, ROI Detection, Signal Extraction, Deconvolution, "
-        "and Classification. Modified parameters appear below in this "
-        "panel for a quick at-a-glance summary.",
+        "Opens every suite2p and lbm_suite2p_python parameter; changed ones are listed below.",
         align="right",
     )
     imgui.spacing()
@@ -2841,9 +2754,7 @@ def _draw_section_suite2p_content(self):
                 _lines.append("}")
                 imgui.set_clipboard_text("\n".join(_lines))
         set_tooltip(
-            "Copy all modified params as a Python dict. Each line tags its "
-            "source pipeline (s2p = suite2p settings, lsp = lbm_suite2p_python "
-            "kwarg) and the default value, as inline comments.",
+            "Copies the changed parameters as a Python dict, each with its pipeline and default in a comment.",
             align="right",
         )
 
@@ -3171,8 +3082,7 @@ def _draw_section_suite2p_content(self):
                             setattr(self.s2p_extras, _ef.name, _ef.default_factory())
                 imgui.pop_style_color(3)
                 set_tooltip(
-                    "Reset every parameter in this popup to its dataclass "
-                    "default. Both groups are tinted orange when modified.",
+                    "Resets every parameter in this popup to its default.",
                     show_mark=False,
                 )
 

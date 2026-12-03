@@ -952,8 +952,7 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
             if changed:
                 d.method = methods[i]
             imgui.set_item_tooltip(
-                "F0 of dF/F: maxmin is the rolling max of the rolling min of F smoothed by sigma; "
-                "rolling a rolling percentile; gaussian a slow Gaussian; window the mean over a span."
+                "The estimate of F0 in dF/F = (F - F0) / F0."
             )
             for label, name in (
                 ("window (s)", "window_s"),
@@ -985,8 +984,7 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
                 d.noise = noises[i]
         _, v.invert = imgui.checkbox("invert", v.invert)
         imgui.set_item_tooltip(
-            "Turn the measured trace over its mean before dF/F: for an indicator that dims "
-            "with activity (JEDI, ASAP), so events point up."
+            "Flip the trace about its mean before dF/F, for an indicator that dims with activity (JEDI, ASAP)."
         )
         imgui.same_line()
         _, v.flip = imgui.checkbox("flip", v.flip)
@@ -1160,8 +1158,7 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
             )
         imgui.end_disabled()
         imgui.set_item_tooltip(
-            "The panel as shown with the picked ROIs and, with a placed stack, "
-            "every ROI's position as a CSV."
+            "Save the panel as shown and, with a placed stack, the ROI positions as a CSV."
         )
         imgui.same_line()
         if imgui.small_button("Open folder"):

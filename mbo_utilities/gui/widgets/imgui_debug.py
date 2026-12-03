@@ -31,8 +31,7 @@ TOOLS: tuple[tuple[str, str, str], ...] = (
     (
         "id_stack",
         "ID Stack Tool",
-        "Hover a widget to see the id path it was registered under; the tool "
-        "for two widgets that share an id.",
+        "Hover a widget to see its id path, to find two widgets that share an id.",
     ),
     (
         "demo",
@@ -83,8 +82,7 @@ def _draw_window() -> None:
             imgui.debug_start_item_picker()
         if imgui.is_item_hovered():
             imgui.set_tooltip(
-                "Click a widget in the GUI; imgui breaks on it and the "
-                "Metrics window shows which code drew it."
+                "Click a widget; the Metrics window then shows the code that drew it."
             )
     imgui.end()
 

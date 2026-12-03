@@ -89,9 +89,7 @@ class PageAxisWidget(Widget):
         imgui.set_next_item_width(hello_imgui.em_size(10))
         changed, picked = imgui.combo("pages are", current, readings)
         set_tooltip(
-            "A plain TIFF says nothing about what its pages are. ImageJ stacks "
-            "and tifffile's default open as time; pick z-planes for a z-stack "
-            "or channels for a multi-channel image. Reopens the file."
+            "Axis the TIFF's pages go on: time, z-planes or channels. Reopens the file."
         )
         if changed and picked != current:
             reread_pages(self.parent, readings[picked])

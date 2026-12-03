@@ -400,8 +400,7 @@ class ProjectionsViewer(Widget):
             "Pixel values##projections", self._show_pixel_values
         )
         set_tooltip(
-            f"Draw the numeric value of each pixel.\n"
-            f"Visible only when zoomed past {int(_PIXEL_VALUES_MIN_ZOOM)}x."
+            f"Draws each pixel's value when zoomed past {int(_PIXEL_VALUES_MIN_ZOOM)}x."
         )
 
         if self._last_save_msg:

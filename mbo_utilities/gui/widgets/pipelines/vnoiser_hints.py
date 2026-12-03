@@ -70,28 +70,20 @@ HINTS: dict[str, dict[str, Hint]] = {
     "traces": {
         "polarity": Hint(
             "Polarity",
-            "Which way the indicator's events point, and which stage turns them up; exactly one "
-            "inversion is ever applied.\n"
-            "dims: flip z: JEDI and ASAP dim on depolarization; vnoiser negates the z-score, as "
-            "the archive did, and dF/F stays negative-going.\n"
-            "dims: invert F: the trace is turned over about its mean (2 x mean - F) before dF/F, "
-            "the viewer's Invert Deflection on these pixels; dF/F and z both rise.\n"
-            "brightens: an indicator that brightens, left as recorded.",
+            "Direction of the indicator's events: flip z negates the z-score, invert F takes "
+            "2 x mean - F before dF/F, brightens changes nothing.",
             "important",
             choices=POLARITY_LABELS,
         ),
         "convert": Hint(
             "Photon counts",
-            "Apply the file's conversion offset so zero means no photons. MESc's raw counts sit "
-            "about 1000 above it, which makes dF/F several times too small. Off reproduces the archive.",
+            "Applies the file's conversion offset, so zero means no photons; off reproduces the archive.",
             "important",
         ),
         "background": Hint(
             "Background",
-            "Subtracted from each domain's mean before dF/F.\n"
-            "dimmest pixels: a low percentile of the ROI's pixels, frame by frame.\n"
-            "outside the domain: the mean of the ROI's pixels the domain leaves out.\n"
-            "a background domain: the F of one domain of the table, which then gets no trace of its own.",
+            "Subtracted from each domain's mean before dF/F: a low percentile of the ROI's pixels, "
+            "the ROI's pixels outside the domain, or one domain's F.",
             choices=BACKGROUND_LABELS,
         ),
         "background_percentile": Hint(
@@ -110,10 +102,8 @@ HINTS: dict[str, dict[str, Hint]] = {
         ),
         "reference": Hint(
             "Reference",
-            "A structural channel recorded beside the indicator (mScarlet beside ASAP7), read "
-            "through the same pixels.\n"
-            "divide: F / R x mean(R), for brightness changes both channels share.\n"
-            "regress out: removes the least-squares fit of R from F, for motion and hemodynamic artifacts.",
+            "A structural channel R read through the same pixels: divide takes F / R x mean(R), "
+            "regress out removes the least-squares fit of R from F.",
             choices=REFERENCE_LABELS,
         ),
         "reference_channel": Hint(
@@ -121,16 +111,14 @@ HINTS: dict[str, dict[str, Hint]] = {
         ),
         "score_seconds": Hint(
             "Scoring span (s)",
-            "How much of the middle of the recording the brightest, most active and most "
-            "correlated pixel rules rank pixels on.",
+            "Seconds from the middle of the recording that the pixel rules rank pixels on.",
             "advanced",
             fmt="%.0f",
             lo=1.0,
         ),
         "score_highpass_hz": Hint(
             "Scoring high-pass (Hz)",
-            "Fluctuations below this are left out of the active and correlated scores, so slow "
-            "drift and motion shared by every pixel do not count.",
+            "Fluctuations below this are left out of the active and correlated scores.",
             "advanced",
             fmt="%.0f",
             lo=0.0,
@@ -139,12 +127,8 @@ HINTS: dict[str, dict[str, Hint]] = {
     "dfof": {
         "method": Hint(
             "Baseline",
-            "F0 under dF/F = (F - F0) / F0.\n"
-            "Gaussian: a Gaussian low-pass of F, the archive's.\n"
-            "rolling percentile, rolling max-min: a low envelope over a window, robust to spikes.\n"
-            "bleaching fit: a decaying exponential plus a constant.\n"
-            "fixed window: the mean over a stretch you name, as MESc's dF/F does.\n"
-            "none: no division; the z-score is taken of F itself.",
+            "F0 of dF/F = (F - F0) / F0: a Gaussian low-pass (the archive's), a rolling envelope, "
+            "a bleaching fit, the mean of a fixed window, or none.",
             "important",
             choices=BASELINE_LABELS,
         ),
@@ -170,8 +154,8 @@ HINTS: dict[str, dict[str, Hint]] = {
         ),
         "noise": Hint(
             "Noise",
-            "What the z-score divides by: the SD of dF/F, or 1.4826 x the median absolute "
-            "deviation, which spikes do not inflate.",
+            "The z-score divides by the SD of dF/F, or by 1.4826 x its median absolute deviation, "
+            "which spikes do not inflate.",
             "important",
             choices={"sd": "SD", "mad": "robust SD (MAD)"},
         ),
@@ -305,8 +289,7 @@ HINTS: dict[str, dict[str, Hint]] = {
     "runtime": {
         "output_format": Hint(
             "Output format",
-            "zarr: one <input>.<time>.vnoiser.zarr results file beside the input, the shape every "
-            "pipeline's results share. pkl: the archive's PF folder of pickles.",
+            "zarr: one <input>.<time>.vnoiser.zarr results file beside the input. pkl: the archive's PF folder.",
             choices={"zarr": "zarr", "pkl": "pkl"},
         ),
         "save_cwt": Hint(

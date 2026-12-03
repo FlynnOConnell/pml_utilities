@@ -215,8 +215,7 @@ def draw_memory_options(obj: Any, tooltip: Any = None) -> None:
     changed, new_on = imgui.checkbox("Log memory usage", obj._mem_on)
     if imgui.is_item_hovered():
         tip(
-            "Sample RAM (system + this process tree) to logs/mem_<id>.csv "
-            "every tick, and to the task log at the log rate."
+            "Writes system and process RAM to logs/mem_<id>.csv every tick."
         )
     if changed:
         obj._mem_on = new_on
@@ -230,7 +229,7 @@ def draw_memory_options(obj: Any, tooltip: Any = None) -> None:
         "tick (s)##mem_tick", obj._mem_tick, 0.0, 0.0, "%.2f"
     )
     if imgui.is_item_hovered():
-        tip("How often memory is sampled. Every sample is a csv row.")
+        tip("Seconds between memory samples; each sample is a csv row.")
     if changed:
         obj._mem_tick = max(0.25, new_tick)
         set_mem_monitor_interval(obj._mem_tick)
@@ -242,8 +241,7 @@ def draw_memory_options(obj: Any, tooltip: Any = None) -> None:
     )
     if imgui.is_item_hovered():
         tip(
-            "How often a sample is written to the task log. 0 logs every "
-            "tick. New memory peaks and warnings are logged regardless."
+            "Seconds between samples written to the task log; 0 writes every tick."
         )
     if changed:
         obj._mem_log_s = max(0.0, new_log)
@@ -256,8 +254,7 @@ def draw_memory_options(obj: Any, tooltip: Any = None) -> None:
     )
     if imgui.is_item_hovered():
         tip(
-            "Log a WARNING when system memory use reaches this percent. "
-            "0 disables the check. Pair it with a fast tick."
+            "Logs a warning when system memory use reaches this percent; 0 turns it off."
         )
     if changed:
         obj._mem_warn_pct = min(100.0, max(0.0, new_warn))
@@ -277,10 +274,8 @@ def draw_linescan_options(parent: Any, tooltip=None) -> None:
     )
     if imgui.is_item_hovered():
         text = (
-            "When a line-scan unit has no saved traces (no vnoiser run beside "
-            "the file), reduce every ROI to a trace on a background thread "
-            "as the viewer opens. Off on an imaging rig to keep the CPU and the "
-            "file free: the viewer then shows a 'compute traces' button instead."
+            "Computes a line scan's ROI traces on a background thread when it opens; "
+            "off, the viewer shows a 'compute traces' button."
         )
         if tooltip is not None:
             tooltip(text)
@@ -323,8 +318,7 @@ def draw_roi_save_options(parent: Any, tooltip=None) -> None:
     )
     if imgui.is_item_hovered():
         tip(
-            "Write drawn ROIs and loaded runs as they change. Off: nothing is "
-            "written until Save in the ROIs tab."
+            "Save drawn ROIs and loaded runs after every change."
         )
     if changed:
         parent._options_roi_autosave = value
@@ -339,8 +333,7 @@ def draw_roi_save_options(parent: Any, tooltip=None) -> None:
     imgui.text_colored(_COL_DIM, folder or "beside the data")
     if imgui.is_item_hovered():
         tip(
-            "ROIs, the run list and ROI runs go to a folder per dataset "
-            "under this one (<name>_<hash>), or beside the data."
+            "The folder ROIs and runs are saved under, one subfolder per dataset."
         )
     if imgui.button("Browse##roi_folder") and dialog is None:
         start = folder or str(Path.home())
@@ -409,8 +402,7 @@ def draw_options_popup(parent: Any) -> None:
         imgui.text_colored(_COL_DIM, "GPU adapter (render)")
         if imgui.is_item_hovered():
             imgui.set_tooltip(
-                "Pick which GPU to render with. 'auto' lets wgpu choose "
-                "(usually the DiscreteGPU). Takes effect on next launch."
+                "GPU the viewer renders with, from the next launch; 'auto' lets wgpu choose."
             )
         imgui.set_next_item_width(hello_imgui.em_size(20))
         ui_idx = parent._options_gpu_idx + 1  # 0 == "auto"
@@ -436,9 +428,7 @@ def draw_options_popup(parent: Any) -> None:
         imgui.text_colored(_COL_DIM, "Compute GPU (suite2p / cellpose)")
         if imgui.is_item_hovered():
             imgui.set_tooltip(
-                "Which GPU suite2p and cellpose run on. 'auto' uses all "
-                "visible GPUs, 'cpu' forces CPU. Applies to newly started "
-                "jobs; the suite2p Torch Device can still override per run."
+                "GPU that suite2p and cellpose jobs started from now on run on; 'auto' uses every visible GPU."
             )
         devices = getattr(parent, "_options_compute_devices", []) or []
         values, labels = compute_gpu_options(devices)
@@ -455,8 +445,7 @@ def draw_options_popup(parent: Any) -> None:
         changed, new_debug = imgui.checkbox("Debug logging", parent._options_debug)
         if imgui.is_item_hovered():
             imgui.set_tooltip(
-                "Verbose console logs (per-read timings, zarr chunk shapes, "
-                "ms timings). Same effect as launching with MBO_DEBUG=1."
+                "Logs at DEBUG level, as MBO_DEBUG=1 does."
             )
         if changed:
             parent._options_debug = new_debug
@@ -466,8 +455,7 @@ def draw_options_popup(parent: Any) -> None:
         changed, on = imgui.checkbox("Signal Quality", widget_enabled("signal_quality"))
         if imgui.is_item_hovered():
             imgui.set_tooltip(
-                "Per-plane signal-quality stats, read from up to 30 frames per "
-                "plane when a file opens. Off, nothing is read for them."
+                "Reads up to 30 frames per plane for the Signal Quality stats when a file opens."
             )
         if changed:
             set_widget_enabled("signal_quality", on, parent=parent)

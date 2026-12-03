@@ -287,9 +287,7 @@ class FileDialog:
             imgui.text_colored(COL_TEXT_DIM, "GPU adapter")
             if imgui.is_item_hovered():
                 wrapped_tooltip(
-                    "Pick which GPU to render with. 'auto' lets wgpu "
-                    "choose (usually the DiscreteGPU). Takes effect on "
-                    "the next dataset you open."
+                    "GPU the viewer renders with, from the next dataset opened; 'auto' lets wgpu choose."
                 )
             imgui.set_next_item_width(hello_imgui.em_size(20))
             ui_idx = self.selected_gpu_index + 1
@@ -314,9 +312,7 @@ class FileDialog:
             imgui.text_colored(COL_TEXT_DIM, "Compute GPU (suite2p / cellpose)")
             if imgui.is_item_hovered():
                 wrapped_tooltip(
-                    "Which GPU suite2p and cellpose run on. 'auto' uses all "
-                    "visible GPUs, 'cpu' forces CPU. Saved and applied to the "
-                    "next run."
+                    "GPU suite2p and cellpose run on, from the next run; 'auto' uses every visible GPU."
                 )
             values, labels = compute_gpu_options(self._compute_devices)
             sel = compute_gpu_current_index(values)

@@ -1576,9 +1576,7 @@ class EventCurationWidget(SlowFastPanelsMixin):
         imgui.set_next_item_width(em(6))
         changed, idx = imgui.combo("mode", MODES.index(self.mode), list(MODES))
         set_tooltip(
-            "fast: threshold the denoised trace, seed from the top 25% amplitudes.\n"
-            "slow: threshold its low-pass view, seed the same way.\n"
-            "manual: no seed template; Yes events build it.",
+            "fast seeds the template from the top 25% of peaks on the denoised trace, slow on its low-pass; manual builds it from Yes events.",
             show_mark=False,
         )
         if changed:

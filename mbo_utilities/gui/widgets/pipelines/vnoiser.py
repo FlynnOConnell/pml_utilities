@@ -117,7 +117,7 @@ _F0_COLOR = (0.35, 0.65, 1.0)
 SCAN_LABELS = ("New env", "Reward switch")  # what an experiment starts with
 SCAN_COLUMN_HELP = {
     "New block": "the first scan after a condition changed; a run's first scan always is one",
-    "Change": "what changed at this block's first scan; Labels below sets the words",
+    "Change": "the condition that changed at this block's first scan; Labels below sets the words",
 }
 MATRIX_MAX = 32  # one box per ROI up to this many; more take a typed list
 WIDTH_INPUT_EM = 7.5
@@ -145,17 +145,12 @@ PIXEL_LABELS = {
     "mask": "drawn mask",
 }
 PIXEL_HELP = (
-    "Which pixels of each of the domain's ROIs are averaged.\n\n"
-    "every pixel: the whole line or patch (what MESc reports).\n"
-    "brightest: the top fraction by mean brightness (the stained membrane).\n"
-    "most active: the top fraction by fast fluctuation (SD after a high-pass).\n"
-    "most correlated: the top fraction whose fast fluctuation follows the ROI's "
-    "mean best (the pixels that share the cell's signal).\n"
-    "drawn mask: the pixels of an ROI drawn in the ROI tool ('Drawn ROIs')."
+    "Pixels of each ROI averaged into the domain: every pixel, the top fraction by "
+    "brightness, activity or correlation with the ROI's mean, or a drawn mask."
 )
 DOMAIN_COLUMN_HELP = {
     "View": "The domain the preview below reads.",
-    "Run": "Whether this run takes the domain.",
+    "Run": "Ticked domains are in this run.",
     "Name": "The trace's name everywhere: soma, basal1, apical1, bg.",
     "ROIs": "The ROIs averaged into this trace, as 0,1,2 or 0:2.",
     "Pixels": PIXEL_HELP,
@@ -822,8 +817,7 @@ class VnoiserPipelineWidget(PipelineWidget):
                 imgui.pop_style_color()
             if imgui.is_item_hovered():
                 imgui.set_tooltip(
-                    "The window of frames read: one contiguous stretch, since the baselines "
-                    "and the z-score use the whole trace."
+                    "The frames read, as one contiguous stretch."
                 )
             self._draw_slice_popup(max_frames)
 
@@ -869,8 +863,7 @@ class VnoiserPipelineWidget(PipelineWidget):
         imgui.separator_text("Scans")
         if imgui.is_item_hovered():
             imgui.set_tooltip(
-                "The recordings of this file traces come from. Ticked ones are processed "
-                "together with the same domains."
+                "Scans of this file; the ticked ones run together on the same domains."
             )
         if not self._units:
             imgui.text_disabled("No recording with traces in this file.")
@@ -1302,8 +1295,7 @@ class VnoiserPipelineWidget(PipelineWidget):
         imgui.end_disabled()
         if imgui.is_item_hovered(imgui.HoveredFlags_.allow_when_disabled):
             imgui.set_tooltip(
-                "Add every ROI drawn in the ROI tool on the recording on screen as a domain "
-                "of exactly its pixels, named by its note."
+                "Add each ROI drawn in the ROI tool as a domain, named by its note."
             )
 
     def _draw_domains_block(self) -> None:
@@ -1312,8 +1304,7 @@ class VnoiserPipelineWidget(PipelineWidget):
         imgui.separator_text("Domains")
         if imgui.is_item_hovered():
             imgui.set_tooltip(
-                "A domain is one trace: the pixels of one or more ROIs averaged together "
-                "(the lines of a soma, a patch, the part of a patch the cell covers)."
+                "A domain is the pixels of one or more ROIs averaged into one trace."
             )
         flags = imgui.TableFlags_.row_bg | imgui.TableFlags_.sizing_fixed_fit
         if imgui.begin_table("##vnoiser_domains_summary", 3, flags):
@@ -1332,7 +1323,7 @@ class VnoiserPipelineWidget(PipelineWidget):
                 imgui.table_next_column()
                 _, row.run = imgui.checkbox(f"##vnoiser_dom_sum_run_{i}", row.run)
                 if imgui.is_item_hovered():
-                    imgui.set_tooltip("Whether this run takes the domain.")
+                    imgui.set_tooltip("Ticked domains are in this run.")
                 imgui.table_next_column()
                 imgui.align_text_to_frame_padding()
                 if row.run:
@@ -1435,7 +1426,7 @@ class VnoiserPipelineWidget(PipelineWidget):
             self._save_domains_file()
         if imgui.is_item_hovered():
             imgui.set_tooltip(
-                "Save the table, the ticked scans and their blocks to the domain file; a run saves it too."
+                "Save the table and the ticked scans to the domain file."
             )
         if self._domains_path:
             imgui.same_line()
@@ -1573,7 +1564,7 @@ class VnoiserPipelineWidget(PipelineWidget):
         )
 
     def _registered(self) -> bool:
-        """Whether scans with registration files are read through them: the viewer's Registered, which the scan on screen need not have files for."""
+        """True when scans with registration files are read through them: the viewer's Registered, which the scan on screen need not have files for."""
         return bool(getattr(self.parent, "_registered_wanted", False))  # a bare host reads as recorded
 
     def _request_preview(self) -> None:
@@ -1668,7 +1659,7 @@ class VnoiserPipelineWidget(PipelineWidget):
             self._preview_seconds = PREVIEW_SECONDS[current]
         if imgui.is_item_hovered():
             imgui.set_tooltip(
-                "How much of the recording the preview reads, from the start of the frame window."
+                "Seconds of the recording the preview reads, from the start of the frame window."
             )
         result = self._preview.result
         imgui.same_line()
@@ -1763,8 +1754,7 @@ class VnoiserPipelineWidget(PipelineWidget):
         imgui.end_group()
         if imgui.is_item_hovered():
             imgui.set_tooltip(
-                f"ROI {roi}'s mean image ({h} x {w}); the red pixels are {result['name']}'s. "
-                "The traces average every ROI of the domain."
+                f"Mean image of ROI {roi} ({h} x {w}); {result['name']} is the red pixels."
             )
 
     def _draw_preview_traces(self, result: dict) -> None:
@@ -1915,10 +1905,7 @@ class VnoiserPipelineWidget(PipelineWidget):
             imgui.end_disabled()
         if imgui.is_item_hovered(imgui.HoveredFlags_.allow_when_disabled):
             imgui.set_tooltip(
-                "Reset every parameter to the archive's (Noguchi & Terada): raw counts, "
-                "Gaussian dF/F, SD z-score, z flipped."
-                if changed
-                else "Every value is the archive's."
+                "Reset every parameter to the archive's (Noguchi & Terada)." if changed else "Every value is the archive's."
             )
         imgui.same_line()
         if imgui.button("Recommended##vnoiser_recommended"):
@@ -1926,8 +1913,7 @@ class VnoiserPipelineWidget(PipelineWidget):
             self._outdir = self._default_outdir()
         if imgui.is_item_hovered():
             imgui.set_tooltip(
-                "For new recordings: the archive's settings on photon counts, so dF/F has "
-                "its real size, with a robust z-score."
+                "The archive's settings on photon counts, with a robust z-score."
             )
 
     def _draw_parameters(self) -> None:
@@ -2101,8 +2087,7 @@ class VnoiserPipelineWidget(PipelineWidget):
             imgui.pop_style_color()
         if imgui.is_item_hovered():
             imgui.set_tooltip(
-                "Off stops after dF/F and the z-score: no wavelet denoising, no peaks. "
-                "The run then writes the results zarr."
+                "Off: the run stops after dF/F and the z-score, with no denoising or peaks."
             )
         if changed and not rt.denoise:
             rt.output_format = "zarr"
@@ -2345,8 +2330,7 @@ class VnoiserPipelineWidget(PipelineWidget):
                 self._load_traces(results)
             if imgui.is_item_hovered():
                 imgui.set_tooltip(
-                    "Load every scan's domain traces (F, dF/F, z, denoised) and line traces "
-                    "into the Traces tab (Manual ROI Labeling)."
+                    "Load the run's domain and line traces into the Traces panel."
                 )
             imgui.same_line()
             if imgui.button(
@@ -2356,9 +2340,7 @@ class VnoiserPipelineWidget(PipelineWidget):
                 self._spike_average(results)
             if imgui.is_item_hovered():
                 imgui.set_tooltip(
-                    "The ROI on screen averaged around its detected events (or the "
-                    "events its curation accepts, or a threshold): the line's movie, "
-                    "its trace and RTMC. Its own window."
+                    "Open the spike-triggered average of the ROI on screen in a new window."
                 )
         for window in list(self._windows):
             state = window.poll()
@@ -2376,8 +2358,7 @@ class VnoiserPipelineWidget(PipelineWidget):
             self._curate(self._outdir if written else str(mesc))
         if imgui.is_item_hovered():
             imgui.set_tooltip(
-                f"Open {'this run' if written else mesc.name + ', its lines raw for the denoiser,'} "
-                "in the curation window: its own window, what `mbo curate` opens."
+                f"Open {'this run' if written else mesc.name} in the curation window (`mbo curate`)."
             )
 
     def _submit(self, mesc: Path, scans: list[str], domains: dict, window) -> None:
