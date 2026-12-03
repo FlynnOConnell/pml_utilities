@@ -1393,7 +1393,7 @@ MBO_PIPELINE_TIFF=/path/to/raw uv run pytest tests/local/ -v   # needs real Scan
 cd docs && uv run make html
 ```
 
-MyST + Sphinx book theme, not published (the build is `docs/_build/html`).
+MyST + Sphinx book theme, published by the `pages` job on every push to main (https://pml-utilities-7534bc.gitlab.io; a local build is `docs/_build/html`).
 `docs/file_formats.md` (formats and shapes),
 `docs/canonical_metadata.md` (metadata design), `docs/development.md` (internals),
 `docs/usage/` (GUI, CLI, HPC). In-app help pages live in
