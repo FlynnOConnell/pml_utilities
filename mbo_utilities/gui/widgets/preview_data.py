@@ -55,6 +55,7 @@ from mbo_utilities.gui._stats import (
 from mbo_utilities.gui.playhead import Playhead, TimeAxis
 from mbo_utilities.gui.slice import Slice, viewer_positions
 from mbo_utilities.gui.widgets import draw_all_widgets, get_supported_widgets
+from mbo_utilities.gui.widgets.pipelines.registration import draw_registration_popup
 from mbo_utilities.gui.widgets.gui_logger import GuiLogger, GuiLogHandler
 from mbo_utilities.gui.widgets.imgui_debug import draw_imgui_debug_windows
 from mbo_utilities.gui.widgets.menu_bar import draw_keybinds_popup, draw_menu_bar
@@ -541,6 +542,7 @@ class PreviewDataWidget(EdgeWindow):
         self._force_run_tab = False
         self._masknmf_frame_average = 1
         self._show_process_console = False
+        self._registration_open = False
         self._process_console_open = False
         self._process_console_focus = False
         self._process_console_size = imgui.ImVec2(500, 350)
@@ -706,6 +708,10 @@ class PreviewDataWidget(EdgeWindow):
         from mbo_utilities.gui.widgets.widget_toggles import widget_enabled
 
         self.sync_manual_roi(widget_enabled("manual_roi"))
+        if self.manual_roi is None:
+            from mbo_utilities.gui.linescan_viewer import attach_standard_traces
+
+            attach_standard_traces(self)
 
     def sync_manual_roi(self, enabled: bool) -> None:
         """Build or tear down the ROI widget to match the Widgets-menu toggle.
@@ -1018,7 +1024,7 @@ class PreviewDataWidget(EdgeWindow):
 
     @property
     def registered(self) -> bool:
-        """Whether the viewer reads the recording through its registration files.
+        """True when the viewer reads the recording through its registration files.
 
         The array itself is wrapped (``arrays.RegisteredView``, under any frame
         averaging), so the ROI traces, the pipelines and the writers read the
@@ -1164,6 +1170,7 @@ class PreviewDataWidget(EdgeWindow):
         draw_keybinds_popup(self)
         draw_help_popup(self)
         draw_options_popup(self)
+        draw_registration_popup(self)
         draw_imgui_debug_windows()
         try:
             # the isoview windows need immvision, which some imgui_bundle builds leave out
@@ -1203,6 +1210,11 @@ class PreviewDataWidget(EdgeWindow):
             except (ImportError, OSError, KeyError, ValueError) as e:
                 # no masknmf, or a file of another recording under this one's name; the recording stays as recorded
                 self.logger.warning(f"registration files not applied: {e}")
+            if self.linescan_traces is None and self.manual_roi is not None:
+                from mbo_utilities.gui.linescan_viewer import attach_standard_traces
+
+                # a scan's rows waited for its registration files
+                attach_standard_traces(self)
         for pipeline in list(self._pipeline_instances.values()):
             pipeline.poll()
         self._sync_top_panels()

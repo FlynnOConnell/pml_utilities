@@ -1,11 +1,16 @@
-"""Registration pipeline widget.
+"""The Registration window.
 
 Run spawns the "register" worker task, which estimates the rigid shifts of
 each picked z-plane on one channel with masknmf and writes one shifts file per
 plane to the recording's ROI folder (``mbo_utilities.masknmf.registration``).
 When the worker finishes, the host shows the recording through the files
-(``PreviewDataWidget.registered``), so the traces, the other pipelines and
-Save As read the registered frames.
+(``PreviewDataWidget.registered``), so the traces, the pipelines and Save As
+read the registered frames.
+
+The widget is a ``PipelineWidget`` the host polls like any other, drawn in a
+window of the host's (``draw_registration_popup``) and left out of the Process
+tab's list; ``open_registration`` opens it, from File > Registration and the
+MESc tab.
 """
 
 import time
@@ -21,6 +26,7 @@ from mbo_utilities.gui._selection_ui import (
     resolve_dim_labels,
     set_selection,
 )
+from mbo_utilities.gui.widgets.pipelines import pipeline_instance, shown_name
 from mbo_utilities.gui.widgets.pipelines._base import PipelineWidget
 from mbo_utilities.install import MASKNMF_HINT
 from mbo_utilities.lazy_array import base_array, registered_view
@@ -36,6 +42,7 @@ from mbo_utilities.reader import source_reader_kwargs
 
 DEVICES = ("auto", "cuda", "cpu")
 INPUT_WIDTH_EM = 9.0
+WINDOW_WIDTH_EM = 34.0
 _DIM_COLOR = imgui.ImVec4(0.6, 0.6, 0.6, 1.0)
 _ERROR_COLOR = imgui.ImVec4(1.0, 0.4, 0.4, 1.0)
 
@@ -53,7 +60,6 @@ class RegistrationPipelineWidget(PipelineWidget):
     is_available = HAS_MASKNMF
     install_command = MASKNMF_HINT
     axes_consumed = {"T": "all", "Z": "range", "C": "select-one"}
-    seeds_from_view = True
 
     @classmethod
     def applies_to(cls, arr: Any) -> bool:
@@ -112,7 +118,7 @@ class RegistrationPipelineWidget(PipelineWidget):
         set_selection(self, "_reg_c", int(arr.shape[1]), str(channel + 1))
 
     def running(self, arr) -> bool:
-        """Whether a worker this widget started is registering ``arr``'s recording."""
+        """True while a worker this widget started is registering ``arr``'s recording."""
         return recording_id(arr) in self._jobs.values()
 
     def start(self, arr) -> None:
@@ -222,10 +228,7 @@ class RegistrationPipelineWidget(PipelineWidget):
         if imgui.button("Run##register_run"):
             self.start(arr)
         imgui.end_disabled()
-        set_tooltip(
-            "Estimate the shifts of each picked plane on the picked channel; the Process Console shows the progress.",
-            show_mark=False,
-        )
+        set_tooltip("Estimate and save the shifts. Progress is in the Process Console.", show_mark=False)
         if running:
             imgui.same_line()
             imgui.text_colored(_DIM_COLOR, "registering ...")
@@ -236,13 +239,42 @@ class RegistrationPipelineWidget(PipelineWidget):
         imgui.begin_disabled(not files)
         changed, on = imgui.checkbox("Registered##registration_shown", self.parent.registered)
         imgui.end_disabled()
-        set_tooltip(
-            "Read the recording through its registration files: viewer, traces, pipelines and Save As.",
-            show_mark=False,
-        )
+        set_tooltip("Viewer, traces, pipelines and Save As read the registered frames.", show_mark=False)
         if changed:
             self._show(on)
         imgui.same_line()
         imgui.text_colored(_DIM_COLOR, f"{len(files)} of {nz} plane(s) registered")
         if self.note:
             imgui.text_colored(_ERROR_COLOR, self.note)
+
+
+def can_register(parent: Any) -> bool:
+    """True when masknmf is installed and the recording on screen can be registered."""
+    iw = parent.image_widget
+    return HAS_MASKNMF and bool(iw is not None and iw.data) and RegistrationPipelineWidget.applies_to(iw.data[0])
+
+
+def open_registration(parent: Any) -> RegistrationPipelineWidget:
+    """Open the Registration window set to the recording, ROI and channel on screen."""
+    widget = pipeline_instance(parent, RegistrationPipelineWidget)
+    widget.seed_from_view()
+    parent._registration_open = True
+    return widget
+
+
+def draw_registration_popup(parent: Any) -> None:
+    """The Registration window, until its title bar closes it."""
+    if not parent._registration_open:
+        return
+    imgui.set_next_window_pos(
+        imgui.get_main_viewport().get_center(), imgui.Cond_.appearing, imgui.ImVec2(0.5, 0.5)
+    )
+    imgui.set_next_window_size(
+        imgui.ImVec2(imgui.get_font_size() * WINDOW_WIDTH_EM, 0), imgui.Cond_.appearing
+    )
+    visible, parent._registration_open = imgui.begin(
+        f"Registration: {shown_name(parent)}###registration", True
+    )
+    if visible:
+        pipeline_instance(parent, RegistrationPipelineWidget).draw()
+    imgui.end()

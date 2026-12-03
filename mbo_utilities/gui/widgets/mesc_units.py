@@ -15,9 +15,9 @@ RTMC re-scanned every cycle (``MotionCorrectionImagePath``, role
 each column's meaning on its header and :func:`describe_unit` puts a
 recording's on its name.
 
-The ``registered`` cell opens the Registration pipeline set to its unit, shows
-that pipeline's worker while it runs, and then holds the checkbox that reads the
-unit through its registration files (``PreviewDataWidget.registered``).
+The ``registered`` cell opens the Registration window set to its unit, shows
+its worker while it runs, and then holds the checkbox that reads the unit
+through its registration files (``PreviewDataWidget.registered``).
 
 The ``picture`` cell is one button: it opens ``gui.mesc_reference``, the
 picture the scan's lines or patches were drawn on with them drawn, in a popup
@@ -58,6 +58,7 @@ from mbo_utilities.gui.widgets.pipelines import (
     quick_pipelines,
     shown_name,
 )
+from mbo_utilities.gui.widgets.pipelines.registration import open_registration
 from mbo_utilities.lazy_array import base_array
 from mbo_utilities.masknmf.registration import registration_path, unit_tag
 from mbo_utilities.preferences import get_roi_folder
@@ -100,8 +101,7 @@ NAME_WIDTH_EM = 10.0
 COLUMN_HELP = {
     # what each column means, on its header
     "session": (
-        "MSession_0: scans the operator ran. MSession_1: the picture and RTMC "
-        "reference scan MEScan saved for each. Unit numbers restart in each session."
+        "MSession_0 holds the scans; MSession_1 the picture and RTMC reference scan MEScan saved for each."
     ),
     "unit": "One recording. Click the row to show it.",
     "modality": (
@@ -119,8 +119,8 @@ COLUMN_HELP = {
     ),
     "RTMC": "Real-time motion correction: on (yes) or off (no).",
     "registered": (
-        "Rigid registration (masknmf). Register opens the Registration pipeline; the "
-        "checkbox reads the unit with its shifts applied."
+        "Rigid registration (masknmf). Register opens its window; the checkbox reads "
+        "the unit with its shifts applied."
     ),
     "T": "Timepoints.",
     "C": "Detector channels (UG green, UR red).",
@@ -175,7 +175,7 @@ def companions(units: list[dict]) -> dict[str, str]:
 
 
 def registrable(info: dict) -> bool:
-    """Whether a unit is a movie the operator recorded: more than one timepoint, and no picture or RTMC reference scan."""
+    """True for a movie the operator recorded: more than one timepoint, and no picture or RTMC reference scan."""
     return info["shape"][0] > 1 and info["role"] == "measurement"
 
 
@@ -645,6 +645,11 @@ class MescTabWidget(Widget):
                     "ROI and channel on screen.",
                     show_mark=False,
                 )
+            if HAS_MASKNMF and registrable(by_key[mesc.unit_key]):
+                same_line_if_fits(button_width("Registration"))
+                if imgui.button("Registration##mesc_registration") and not split:
+                    open_registration(self.parent)
+                set_tooltip(f"Register {unit_name} with masknmf (rigid shifts).", show_mark=False)
             same_line_if_fits(button_width("Dashboard"))
             if imgui.button("Dashboard##mesc_dashboard"):
                 from mbo_utilities.gui.dashboard_app import launch_dashboard
@@ -877,7 +882,7 @@ class MescTabWidget(Widget):
                             if changed:
                                 show = (info, on)
                             set_tooltip(
-                                "Read this unit registered: viewer, traces, pipelines and Save As.",
+                                "Viewer, traces, pipelines and Save As read the registered frames.",
                                 show_mark=False,
                             )
                         elif HAS_MASKNMF and registrable(info):
@@ -886,10 +891,7 @@ class MescTabWidget(Widget):
                                 and not split
                             ):
                                 register = info
-                            set_tooltip(
-                                "Open the Registration pipeline set to this unit.",
-                                show_mark=False,
-                            )
+                            set_tooltip("Open Registration on this unit.", show_mark=False)
                         else:
                             imgui.text_disabled(cells[i])
                         continue
@@ -931,7 +933,7 @@ class MescTabWidget(Widget):
             if register is not None:
                 if register["key"] != mesc.unit_key:
                     self._switch(register)
-                open_pipeline(self.parent, "Registration", seed=True)
+                open_registration(self.parent)
 
     def cleanup(self) -> None:
         strip = getattr(self.parent, "top_strip", None)

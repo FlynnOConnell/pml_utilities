@@ -522,10 +522,10 @@ def test_the_mesc_tab_lists_the_file_and_reads_the_unit_through_the_host(registe
     assert unit_row(arr.units[0], registered=True)[0][7] == "yes"
 
 
-def test_the_pipeline_registers_the_recording_on_screen_and_then_shows_it(registered, viewer, monkeypatch):
+def test_the_window_registers_the_recording_on_screen_and_then_shows_it(registered, viewer, monkeypatch):
     from mbo_utilities.gui.widgets.mesc_units import MescTabWidget
-    from mbo_utilities.gui.widgets.pipelines import open_pipeline
-    from mbo_utilities.gui.widgets.pipelines.registration import RegistrationPipelineWidget
+    from mbo_utilities.gui.widgets.pipelines import get_available_pipelines
+    from mbo_utilities.gui.widgets.pipelines.registration import RegistrationPipelineWidget, open_registration
 
     arr, path = registered
     iw, gui = viewer
@@ -533,8 +533,10 @@ def test_the_pipeline_registers_the_recording_on_screen_and_then_shows_it(regist
     assert not RegistrationPipelineWidget.applies_to(np.zeros((4, 4)))
     monkeypatch.setattr("mbo_utilities.gui.widgets.process_manager.get_process_manager", running_manager)
     SPAWNED.clear()
-    widget = open_pipeline(gui, "Registration", seed=True)
-    assert gui._selected_pipeline_name == "Registration" and widget.reference_frames == 2
+    assert not gui._registration_open
+    widget = open_registration(gui)
+    assert gui._registration_open and widget.reference_frames == 2
+    assert RegistrationPipelineWidget not in get_available_pipelines()
     widget.start(widget._recorded())
     args = SPAWNED[0]["args"]
     assert SPAWNED[0]["task_type"] == "register" and args["input_path"] == str(arr.source_path)
@@ -547,6 +549,15 @@ def test_the_pipeline_registers_the_recording_on_screen_and_then_shows_it(regist
     monkeypatch.setattr("mbo_utilities.gui.widgets.process_manager.get_process_manager", finished_manager)
     widget.poll()
     assert gui.registered and not widget.running(arr)
+
+
+def test_file_registration_is_offered_for_a_recording_that_can_be_registered(viewer):
+    from mbo_utilities.gui.widgets.pipelines.registration import can_register
+
+    _, gui = viewer
+    assert can_register(gui)
+    assert not can_register(SimpleNamespace(image_widget=None))
+    assert not can_register(SimpleNamespace(image_widget=SimpleNamespace(data=[np.zeros((4, 1, 1, 8, 8))])))
 
 
 def test_a_quick_trace_says_how_it_was_read(registered, viewer):
@@ -610,13 +621,13 @@ def test_signal_quality_stats_of_a_registered_read_stay_out_of_the_recordings_st
 
 
 def test_a_killed_registration_frees_the_run_button(registered, viewer, monkeypatch):
-    from mbo_utilities.gui.widgets.pipelines import open_pipeline
+    from mbo_utilities.gui.widgets.pipelines.registration import open_registration
 
     arr, _ = registered
     _, gui = viewer
     monkeypatch.setattr("mbo_utilities.gui.widgets.process_manager.get_process_manager", running_manager)
     SPAWNED.clear()
-    widget = open_pipeline(gui, "Registration", seed=True)
+    widget = open_registration(gui)
     widget.start(widget._recorded())
     assert widget.running(arr)
     # the Process Console forgets a killed worker at once
