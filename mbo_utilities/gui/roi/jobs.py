@@ -46,7 +46,7 @@ class JobsMixin:
             return None
 
     def _registered_at(self, c, z) -> bool:
-        """Whether the viewer reads channel ``c`` of z-plane ``z`` through a registration file."""
+        """True when the viewer reads channel ``c`` of z-plane ``z`` through a registration file."""
         view = registered_view(self.iw.data[0])
         return view is not None and (int(c or 0), int(z or 0)) in view.registration
 
@@ -63,11 +63,11 @@ class JobsMixin:
         )
 
     def _where_label(self) -> str:
-        """The place a trace reads its pixels from, worded as the tooltips say it."""
+        """The slice and frames a trace is read from, as the tooltips word it."""
         if self.run_where == "screen":
-            where = f"slice on screen ({self._plane_label(self.z)})"
+            where = self._plane_label(self.z)
         else:
-            where = "as drawn"
+            where = "the slice it was drawn on"
         if self.run_tp is not None:
             window = index_window(self.run_tp)
             where += (

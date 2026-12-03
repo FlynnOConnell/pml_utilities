@@ -2303,7 +2303,7 @@ class TestWidgetAttach:
         roi.focus_tab = True
 
         # focus_tab selects the Curate tab on the first frame, so its body
-        # (draw_curation) actually runs; a draw error inside the imgui update is
+        # (draw_curation) runs; a draw error inside the imgui update is
         # swallowed by rendercanvas, so capture it here
         tabs = _Spy(imgui.begin_tab_item)
         guarded = _Guard(roi.draw_curation, reraise=True)

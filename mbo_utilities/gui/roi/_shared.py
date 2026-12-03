@@ -70,7 +70,7 @@ _CAPTIONS = (
     "weighting",
     "color by",
     "traces",
-    "reads",
+    "read from",
     "trace",
     "new label",
     "classes",
@@ -195,7 +195,7 @@ _HELP_STEPS = (
     "Label ROIs with the class buttons or keys 1-9 (0 clears); u jumps to "
     "the next unlabeled one and, with center on (f), labeling steps there on its own.",
     "The Curate tab's TRACE section measures the mean of every listed "
-    "ROI, reading each mask where it was drawn or on the slice on screen. "
+    "ROI, on its drawn slice or on the slice on screen. "
     "Detection and demixing run from the Process tab.",
     "Selecting an ROI plots every measurement of it: on which z-plane and "
     "channel, with which engine. Re-running one replaces it.",

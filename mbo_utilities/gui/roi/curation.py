@@ -183,7 +183,7 @@ class CurationMixin:
         with button_colors(MTHEME.danger, MTHEME.danger_hover):
             if imgui.small_button("unlabel all##_roi"):
                 picked = UNLABEL_ALL
-        tooltip("Clear every label on this plane")
+        tooltip("Clear every label on this plane.")
         return picked
 
     def _status_message(self) -> tuple[tuple, str]:
@@ -200,23 +200,17 @@ class CurationMixin:
         changed, on = imgui.checkbox("autosave##roi_autosave", self.autosave)
         if changed:
             self.set_autosave(on)
-        tooltip(
-            "Write ROIs and loaded runs as they change. Off: nothing is "
-            "written until Save. Applies to every dataset."
-        )
+        tooltip("Save ROIs and loaded runs after every change.")
         imgui.same_line(0, g.gap)
         if imgui.button(f"{fa.ICON_FA_FOLDER_OPEN}##roi_folder"):
             start = str(self.root or roi_folder(self.fpath))
             self._folder_dialog = pfd.select_folder("Save ROIs under", start)
-        tooltip(
-            "Pick a folder to save ROIs and runs under, one folder per dataset "
-            "inside it, instead of beside the data"
-        )
+        tooltip("Pick the folder ROIs and runs are saved under.")
         if self.root is not None:
             imgui.same_line(0, g.gap)
             if imgui.button("beside data##roi_folder"):
                 self.set_folder(None)
-            tooltip("Save beside the data again")
+            tooltip("Save beside the data.")
         imgui.end_disabled()
         self._draw_exchange_buttons(g)
         if self.fpath is None:
@@ -251,9 +245,7 @@ class CurationMixin:
                 "export_traces",
                 pfd.save_file("Export traces", f"{start}/traces.csv", ["CSV", "*.csv"]),
             )
-        tooltip(
-            "The trace table's rows as one CSV: time (or frame), then one column per row"
-        )
+        tooltip("Export the trace table as one CSV, one column per row.")
         imgui.end_disabled()
 
     def _poll_folder_dialog(self):
@@ -371,24 +363,24 @@ class CurationMixin:
     def _draw_overlay(self, g, slider_w: float):
         section("OVERLAY")
         rows = (
-            ("masks", "show_masks", "opacity", "every ROI's mask at this opacity (m)"),
+            ("masks", "show_masks", "opacity", "Mask opacity (m)."),
             (
                 "sel masks",
                 "show_selected_masks",
                 "selected_opacity",
-                "the selected and grouped masks at this opacity, with a white rim",
+                "Opacity of the selected masks.",
             ),
             (
                 "contours",
                 "show_contours",
                 "contour_opacity",
-                "every other ROI's contour at this opacity (c; o rings them)",
+                "Contour opacity (c). o switches outlines and circles.",
             ),
             (
                 "sel contours",
                 "show_selected_contours",
                 "selected_contour_opacity",
-                "the selected and grouped contours, in their mask's color at this opacity",
+                "Opacity of the selected contours.",
             ),
         )
         for caption, show, opacity, tip in rows:
@@ -425,7 +417,7 @@ class CurationMixin:
                 if flipped:
                     self.refresh_overlay()
                 help_mark(
-                    "own peak: every mask solid; signal peak: faint where the ROI's trace is weak",
+                    "own peak draws every mask solid. signal peak fades the masks with weak traces.",
                     g.cell_x[0] + slider_w + em(0.3),
                 )
         g.row("color by")
@@ -444,38 +436,32 @@ class CurationMixin:
         if changed:
             self.set_color_by(self.color_by, COLORMAPS[index])
         imgui.end_disabled()
-        help_mark(
-            "color the drawn ROIs by their class, z-plane or channel (a color per level), their area or the peak of "
-            "their traces (a gradient); roi id: class / hue colors"
-        )
+        help_mark("Color the drawn ROIs by this column, through this colormap.")
         g.row("traces")
         buttons = (
             (
                 fa.ICON_FA_ARROWS_LEFT_RIGHT_TO_LINE,
                 self.trace_plot is not None and self.trace_plot.follow,
                 "trace_follow",
-                "Center: keep the current frame in the middle of the traces as the movie plays or the slider moves, "
-                "the zoom kept; near either end of the recording the view stops at that end (t)",
+                "Keep the current frame centered in the traces (t).",
             ),
             (
                 fa.ICON_FA_EYE_DROPPER,
                 self.pixel_traces,
                 "pixel_traces",
-                "Quick pixel trace: click an empty pixel to add the movie's 5x5 average there to the plot, grouped "
-                "with whatever is shown, and to the top of the ROIs table; delete drops it (p)",
+                "Click a pixel to plot the mean of the 5 x 5 px around it (p).",
             ),
             (
                 fa.ICON_FA_CHART_LINE,
                 self.show_traces,
                 "show_traces",
-                "Show selected traces: plot whatever is selected, every trace of one ROI, or one line per group "
-                "member. Off, selecting only highlights, however big the selection",
+                "Plot the traces of the selected ROIs.",
             ),
             (
                 fa.ICON_FA_PENCIL,
                 self.auto_trace,
                 "auto_trace",
-                "Trace on draw: trace every ROI the moment it is added, its mean where the RUN section points it",
+                "Trace each ROI when it is added.",
             ),
         )
         for i, (icon, on, action, tip) in enumerate(buttons):
@@ -527,9 +513,7 @@ class CurationMixin:
         ):
             if imgui.button(f"{fa.ICON_FA_LOCATION_CROSSHAIRS}##roi_center", size):
                 self.toggle_follow()
-        tooltip(
-            "Center: the image on the selected ROI, following it as the selection moves; labeling then advances (f)"
-        )
+        tooltip("Keep the image centered on the selected ROI (f).")
         imgui.same_line(0, gap)
         with button_colors(
             MTHEME.emphasis, MTHEME.emphasis_hover, (0.05, 0.05, 0.05), on=drawing
@@ -537,20 +521,16 @@ class CurationMixin:
             if imgui.button(f"{fa.ICON_FA_DRAW_POLYGON}##roi_draw", size):
                 self._start_region()
         tooltip(
-            "Draw is on: click again or esc to drop the region, the selection stays (a)"
+            "Stop drawing (a or esc)."
             if drawing
-            else "Draw: a polygon on the image selects every ROI in view whose center is on the switch's side of it, "
-            "live as it is drawn and dragged; Add ROI keeps it (a)"
+            else "Draw a polygon. It selects the ROIs inside it (a)."
         )
         imgui.same_line(0, gap)
         imgui.begin_disabled(not settled)
         if imgui.button(f"{fa.ICON_FA_PLUS}##roi_add", size):
             self._commit_region()
         imgui.end_disabled()
-        tooltip(
-            "Add ROI: keep the drawn region as a drawn ROI on the slice on screen (r)"
-            + ("" if settled else "; draw one first")
-        )
+        tooltip("Add the drawn polygon as an ROI (r).")
         imgui.same_line(0, gap)
         imgui.begin_disabled(nothing)
         with button_colors(MTHEME.danger, MTHEME.danger_hover, on=not unmark):
@@ -559,10 +539,9 @@ class CurationMixin:
         imgui.end_disabled()
         key = ROI_KEYS["delete"].label
         tooltip(
-            f"Unmark: the {len(derived)} selected algo ROI(s) stay ({key})"
+            f"Unmark the selected algo ROIs ({key})."
             if unmark
-            else f"Delete: the selected drawn ROI, or mark the {len(derived)} selected algo ROI(s) for deletion; a "
-            f"pixel average is dropped ({key})"
+            else f"Delete the selected ROI. An algo ROI is marked for deletion ({key})."
         )
         imgui.same_line(0, gap)
         promotable = (
@@ -573,23 +552,20 @@ class CurationMixin:
         if imgui.button(f"{fa.ICON_FA_ARROW_UP}##roi_promote", size):
             self.promote_derived(*self.selected_derived)
         imgui.end_disabled()
-        tooltip(
-            "Promote: copy the selected algo ROI into the drawn ROIs, then step to the next (y)"
-        )
+        tooltip("Copy the selected algo ROI into the drawn ROIs (y).")
         imgui.same_line(0, gap)
         imgui.begin_disabled(self.selected_derived is None)
         if imgui.button(f"{fa.ICON_FA_CHECK}##roi_accept", size):
             self.set_accepted(*self.selected_derived)
         imgui.end_disabled()
-        tooltip("Accept / reject the selected algo ROI, kept with the ROIs (x)")
+        tooltip("Accept or reject the selected algo ROI (x).")
         imgui.same_line(0, gap)
         if imgui.button(f"{fa.ICON_FA_FLOPPY_DISK}##roi_save", size):
             self.save()
         tooltip(
-            "Save: the drawn ROIs are kept in memory only; there is no data path to save beside"
+            "ROIs stay in memory: this data has no path."
             if self.fpath is None
-            else f"Save: the drawn ROIs and loaded runs to {self.folder} now"
-            + ("; they autosave there after every change" if self.autosave else "")
+            else f"Save the ROIs and loaded runs to {self.folder}."
         )
         imgui.dummy(imgui.ImVec2(0, em(0.4)))
         row_w = (
@@ -604,9 +580,7 @@ class CurationMixin:
         )
         if flipped:
             self._region_key = None
-        help_mark(
-            "which side of the region is selected, lit while it drives the selection"
-        )
+        help_mark("The side of the drawn polygon that is selected.")
         if self.selected >= 0 and len(self.buffer) <= 1:
             imgui.set_next_item_width(-1)
             changed, self._note_buf = imgui.input_text_with_hint(
@@ -618,16 +592,16 @@ class CurationMixin:
                 self._autosave()
 
     def _draw_run(self, g):
-        """TRACE: where a mean trace reads its pixels, and tracing every listed ROI."""
+        """TRACE: the slice a mean trace is read from, and tracing every listed ROI."""
         section("TRACE")
-        g.row("reads")
+        g.row("read from")
         imgui.set_next_item_width(g.w)
         changed, index = imgui.combo(
-            "##roi_where", RUN_WHERE.index(self.run_where), ["as drawn", "on screen"]
+            "##roi_where", RUN_WHERE.index(self.run_where), ["drawn slice", "slice on screen"]
         )
         if changed:
             self.run_where = RUN_WHERE[index]
-        help_mark(f"Each mask's mean is read {self._where_label()}.")
+        help_mark("The channel and z-plane a trace is read from.")
         g.row("trace")
         listed = self.listed_drawn()
         w = imgui.get_frame_height() * 1.6
@@ -636,10 +610,7 @@ class CurationMixin:
         if imgui.button(f"{fa.ICON_FA_CHART_LINE}##roi_trace_all", imgui.ImVec2(w, 0)):
             self.trace_in_view()
         imgui.end_disabled()
-        tooltip(
-            why
-            or f"Quick trace all {len(listed)} listed ROIs: their means ({self._where_label()})"
-        )
+        tooltip(why or f"Trace the {len(listed)} listed ROIs, each on {self._where_label()}.")
         imgui.same_line(0, g.gap)
         marked = sum(len(s.discarded) for s in self.derived)
         right_aligned_text(f"{self.n_rois} drawn, {marked} marked")
@@ -709,9 +680,7 @@ class CurationMixin:
             order.set_range_column(picked)
             changed = True
             self.filter_select = False
-        tooltip(
-            "Filter column: the range below spans it (del is 0 or 1); picking one puts the range back at its full span"
-        )
+        tooltip("The column the range filters.")
         imgui.same_line(0, g.gap)
         inner = imgui.get_style().item_inner_spacing.x
         need = (
@@ -731,24 +700,17 @@ class CurationMixin:
         toggled, self.filter_select = imgui.checkbox("apply", self.filter_select)
         if toggled and self.filter_select:
             self._drop_region()
-        tooltip(
-            "Apply to selection: the rows on the switch's side of the range become the group, as ctrl+a does for "
-            "the table, and follow the lines as they move; editing the selection by hand switches this off"
-        )
+        tooltip("Select the rows the range keeps.")
         imgui.same_line(0, g.gap)
         flipped, self.filter_outside = draw_switch(
             "roi_filter", self.filter_outside, "inside", "outside", self.filter_select
         )
-        help_mark(
-            "which side of the range the filter selects, lit while it drives the selection"
-        )
+        help_mark("The side of the range that is selected.")
         imgui.same_line(0, g.gap)
         right_aligned_text(f"{len(order.order)} / {order.n_items}")
         g.row("range")
         moved = draw_range_filter(order, "_roi", slider_w)
-        tooltip(
-            "Range: drag a line to move it, double-click for the full span; the table shows what is inside"
-        )
+        tooltip("Drag a line to set the range. Double-click resets it.")
         changed |= moved
         g.row("label")
         names = ["all", "unlabeled", *self.classes.names]
@@ -767,9 +729,7 @@ class CurationMixin:
         if picked:
             order.source = None if index == 0 else index - 1
             changed = True
-        help_mark(
-            "only the rows with this label, and from this source: drawn by hand, or a loaded run"
-        )
+        help_mark("List only the rows with this label and from this source.")
         if self.store.nz > 1:
             g.row("slice")
             on = order.plane is not None
