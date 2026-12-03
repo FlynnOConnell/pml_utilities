@@ -153,7 +153,6 @@ Features:
 | `m` | toggle metadata viewer |
 | `p` | toggle side panel |
 | `v` | reset contrast (vmin/vmax) |
-| `c` | toggle auto-contrast on z-change |
 | **Help** | |
 | `h` / `F1` | open help |
 | `k` | keybinds cheatsheet |
@@ -242,7 +241,7 @@ Femtonics MESc files only. A `.mesc` holds one measurement unit per scan the ope
 
 **From a scan to its traces.** Pick the scan in the MESc tab. The Traces tab plots the line or patch the ROI slider is on (a single-patch scan's whole frame): its mean in photon counts, computed in the background. The kind combo shows it as **dff**, **zscore** or **raw**; **Trace** beside it sets the mean subtraction and the inversion (each as the viewer's, or on or off here) and the dF/F baseline: suite2p's rolling max-min, a rolling percentile, a Gaussian low-pass, a bleaching fit, a fixed window (MESc's F0) or one percentile for the whole trace, with the z-score's noise and slow drift. **flip** turns whatever is shown over, and **MC** puts the RTMC shifts above it on the same time axis.
 
-**Traces of a vnoiser run.** When vnoiser has run on it (a `*.vnoiser.zarr` made from this file beside it, or a `PF` folder), the run's domains load by themselves, one row each in the trace table, and the domain holding the line on screen plots in a **vnoiser** panel of its own under the scan's trace, never in its place. Its combo shows the run's **denoised**, **dff**, **zscore** or **raw** trace as the run wrote it; the **vnoiser** switch hides the panel. A line no domain holds leaves the panel empty. A finished run started from the Studio loads the same way.
+**Traces of a vnoiser run.** When vnoiser has run on it (a `*.vnoiser.zarr` made from this file beside it, or a `PF` folder), the run's domains load by themselves, one row each in the ROIs table, and the domain holding the line on screen plots in a **vnoiser** panel of its own under the scan's trace, never in its place. Its combo shows the run's **denoised**, **dff**, **zscore** or **raw** trace as the run wrote it; the **vnoiser** switch hides the panel. A line no domain holds leaves the panel empty. A finished run started from the Studio loads the same way.
 
 **Figures for slides.** **Dashboard** in the MESc tab's header opens the dashboard on the unit on screen, in a window and process of its own; `mbo dashboard file.mesc [--unit MUnit_28]` and the launcher's **Dashboard (.mesc ROI traces)** mode open it from a file, and without a unit it lists the units with ROIs to pick from. It reads each line's or patch's mean in photon counts, plus every ROI drawn on the unit in the ROI tool and saved (its pixels' mean on the line it was drawn on), from channel 0 unless **channel** says otherwise. The first read of a unit takes about 14 s for 10 lines over 300 s at 2.8 kHz; it is cached under `~/.mbo/cache/dashboard`, so a second open takes about 2 s, and nothing is written beside the data. Tick ROIs on the left; each plots in its own row, all on one time axis, under an overview of the whole recording (drag the box to pan, click to jump). **Processing** sets the kind (**raw**, **dF/F**, **z-score**), the dF/F baseline, invert and flip, and one filter: low-, high- or band-pass (Butterworth, run forwards and backwards), a notch, a Gaussian or a moving mean, sized in Hz and ms; **unfiltered in grey** draws the trace before the filter beneath it. Processing runs in the background, so the plots keep the last result until the new one lands. **Windows**: `w` adds the span on screen as a named window, `f` shows the whole recording, the radio button jumps to a window, and its start and stop are editable. **Export** sets the figure (size in inches, font, line width, bar lengths with 0 for a round one, coloured or black traces, a white or black background, **scale** row or shared, a time axis or a time bar, labels, transparency, dpi). **Preview** shows the PNG, and **Export view**, **Export window** and **All windows** write `<file>_<unit>_<kind>_<window>` as `.png`, `.svg` and `.pdf` with editable text (the SVG names Arial), `.csv` and `.json` (settings and rows) into `figures/` in the ROI folder. A filtered figure carries a one-line caption naming the filter.
 
@@ -380,12 +379,12 @@ The save dialog includes a metadata editor:
 ## Manual ROIs
 
 **Widgets > Manual ROI Labeling** (or `mbo <path> --widget manualroi`) adds the
-**ROIs** and **Traces** tabs to the right bar and the **Traces** panel to the strip
+**Curate** and **ROIs** tabs to the right bar and the **Traces** panel to the strip
 over the image. The tool works like masknmf's curation viewer, with its buttons,
-keys and look: the ROIs tab has the **ROI Guide** (`h`) and
-**Keybinds** (`k`) buttons, then a **Curation** tab (OVERLAY, SELECTION, LABELS,
-RUN) and an **ROIs** tab (the filter over the table of drawn and algo ROIs); the
-Traces tab lists every trace, and the panel plots them on masknmf's trace plot.
+keys and look: the **Curate** tab has the **ROI Guide** (`h`) and
+**Keybinds** (`k`) buttons over OVERLAY, SELECTION, LABELS and TRACE, and the
+**ROIs** tab is the one table (the filter over drawn and algo ROIs, pixel averages
+and a scan's lines); the panel plots the rows selected there on masknmf's trace plot.
 Nothing switches tabs or panels for you. While the tool is on its keys win over the
 viewer's own: `m`, `c`, `p`, `h`, `k`, `o` and the arrows are the tool's.
 
@@ -407,16 +406,16 @@ the ROIs and traces on screen are always the shown unit's. The **exchange** row
 under it talks to Fiji: **export RoiSet** writes every drawn ROI as a polygon
 into a `RoiSet.zip` the ROI Manager opens (on its z-plane and channel),
 **import RoiSet** adds the ROIs of one (or a single `.roi`) on the plane each
-names, as one undo step, and **export traces** writes the Traces tab's rows as
+names, as one undo step, and **export traces** writes every trace as
 one CSV (a time or frame column, then one column per trace).
 
-The Curation tab's **TRACE** section computes the mean trace of every drawn ROI (or every marked one) in the background, read **as drawn** (on the z-plane and channel each mask was drawn on) or on the **slice on screen**. To run a pipeline, use the **Process** tab and curate its results in `mbo curate`.
+The Curate tab's **TRACE** section computes the mean trace of every drawn ROI (or every marked one) in the background, read **as drawn** (on the z-plane and channel each mask was drawn on) or on the **slice on screen**. To run a pipeline, use the **Process** tab and curate its results in `mbo curate`.
 
 The sliders are the array's axes whatever they are called: a MESc AOD unit's
 **ROI** slider or an IsoView **View** slider keys masks and runs like any z-plane
-or channel, and the trace table and legends name the axis the same way (`ROI 3`,
+or channel, and the ROIs table and legends name the axis the same way (`ROI 3`,
 not `z3`). An AOD unit's ROIs, a line scan's lines or a chessboard or ribbon scan's
-patches, land on the Traces tab as their mean traces (computed in the background
+patches, land in the ROIs table as their mean traces (computed in the background
 when no vnoiser run holds them; **Options** can turn that off) with their index
 and channel. Every row read on an AOD unit knows its line, whether a quick trace of
 a drawn ROI, a line-scan trace or a pipeline's denoised row: hovering the row lists
@@ -425,7 +424,7 @@ the line's ends, length and sample spacing, from the scan's own geometry.
 drawn on, with them drawn and the slider's one thick; click a line there to select
 its ROI.
 
-The Curation tab's **color by** tints every drawn ROI by a value through a
+The Curate tab's **color by** tints every drawn ROI by a value through a
 colormap: its class, z-plane or channel (one color per level), its area, or the peak
 of its traces (a gradient). The overlay, the ROI table and the trace plot all follow;
 **roi id** restores the class / hue colors. The trace plot stacks the recording's
@@ -557,6 +556,16 @@ The GUI can launch external tools when installed:
 - **Run MaskNMF** writes each plane's run folder, masknmf's own (`results.hdf5`, `config.json`, the log), under `<output>/zplaneNN/`, plus a results zarr beside it that `mbo curate` and the Studio read. Progress is in the Process Console.
 - Opening a run folder or the output folder fills the parameters and the output folder from the newest run.
 - **View results** opens the last run that demixed in masknmf's viewer; **Spike average** opens it in the spike-triggered average window.
+
+## Registration
+
+**Process > Registration** estimates the rigid shifts of the recording on screen with masknmf, one z-plane at a time, on the channel you pick. It writes one shifts file per plane to the ROI folder (`<stem>_zplane01.registration.hdf5`; `<stem>_MSession_0_MUnit_3_zplane01.registration.hdf5` for a `.mesc` unit) and no movie. It applies to any recording with a path, more than one timepoint and two-dimensional frames; on a `.mesc` the MESc tab's **registered** cell and the header's **Registration on MUnit_3** open it on that unit.
+
+- **reference frames** is the number of frames averaged before a shift is estimated (20 ms of frames by default, one frame below 75 Hz); **max shift** bounds the search on each axis.
+- **Registered** reads the recording through its files, every channel of a plane moved by that plane's shifts and a plane with no file left as recorded. The viewer, the ROI traces, a scan's line and patch rows, a pipeline started from the Process tab, Save As and the dashboard opened from the MESc tab then read the registered frames, and the Traces tab's **MC** plot shows the files' shifts in pixels. The frames become float32.
+- A recording that has files comes on screen registered; clear **Registered** to see it as recorded, which then holds for every recording opened in the session.
+- A drawn ROI's or a pixel's trace taken the other way than the viewer now reads carries `registered` or `as recorded` after its name until it is traced again.
+- In a script `imread(path, registration=True)` reads the same frames (a list of files takes those); from a terminal, `mbo convert --registered`, `mbo vnoiser --registered` and `mbo dashboard --registered`.
 
 ## Voltage traces (vnoiser)
 

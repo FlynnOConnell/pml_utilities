@@ -88,9 +88,9 @@ WIDGET_REGISTRY: tuple[WidgetEntry, ...] = (
     WidgetEntry(
         key="manual_roi",
         label="Manual ROI Labeling",
-        tooltip="Freehand ROI drawing and labelling: the ROIs tab holds the "
-        "controls over the ROI table, the trace plot is a panel over the "
-        "image and the Traces tab lists every trace. Running ROIs is the "
+        tooltip="Freehand ROI drawing and labelling: the Curate tab holds the "
+        "controls, the ROIs tab the table, and the trace plot is a panel over "
+        "the image. Running ROIs is the "
         "Process tab's ROIs pipeline.",
         default=False,
         on_toggle=_toggle_manual_roi,

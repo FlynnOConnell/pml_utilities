@@ -301,6 +301,15 @@ class LazyArray:
         self._results = value
 
     @property
+    def registration(self) -> dict | None:
+        """The registrations this array is read through, ``{(c, z): array}``
+        0-based, or None for an array as recorded. Each array reads its
+        slice's frames as ``(T, Y, X)`` with stored shifts applied (masknmf's
+        ``RigidRegistrationArray``); ``arrays.RegisteredView`` answers them.
+        """
+        return None
+
+    @property
     def source_path(self) -> Path | None:
         """Canonical path `imread()` uses to reconstruct this array.
 
@@ -391,22 +400,39 @@ def _dispatch(path) -> type[LazyArray] | None:
     return None
 
 
-def base_array(arr):
-    """The array ``imread`` returned under the viewer's display wrappers and
-    read-time views (timing proxy, squeezed singletons, frame averaging,
-    scan-phase correction, axial shifts), for ``isinstance`` checks.
-    """
+def _unwrapped(arr):
+    """The array one display wrapper or read-time view under ``arr``, or None for the array ``imread`` returned."""
     from mbo_utilities.arrays._average_view import FrameAveragedView
     from mbo_utilities.arrays._phasecorr_view import PhaseCorrectedView
+    from mbo_utilities.arrays._registered_view import RegisteredView
     from mbo_utilities.arrays._registration import AxialShiftView
     from mbo_utilities.squeeze import SqueezedView
 
-    while True:
-        if isinstance(arr, (FrameAveragedView, PhaseCorrectedView, AxialShiftView)):
-            arr = arr._source
-        elif isinstance(arr, SqueezedView):
-            arr = arr.base
-        elif type(arr).__name__ in ("_ScrubTimingProxy", "_SqueezeSingletonDims"):
-            arr = arr._arr
-        else:
-            return arr
+    if isinstance(arr, (FrameAveragedView, PhaseCorrectedView, AxialShiftView, RegisteredView)):
+        return arr._source
+    if isinstance(arr, SqueezedView):
+        return arr.base
+    if type(arr).__name__ == "_ScrubTimingProxy":
+        return arr._wrapped
+    if type(arr).__name__ == "_SqueezeSingletonDims":
+        return arr._arr
+    return None
+
+
+def base_array(arr):
+    """The array ``imread`` returned under the viewer's display wrappers and
+    read-time views (timing proxy, squeezed singletons, frame averaging,
+    registration, scan-phase correction, axial shifts), for ``isinstance`` checks.
+    """
+    while (inner := _unwrapped(arr)) is not None:
+        arr = inner
+    return arr
+
+
+def registered_view(arr):
+    """The ``RegisteredView`` among the display wrappers and read-time views over an array, or None when it is read as recorded."""
+    from mbo_utilities.arrays._registered_view import RegisteredView
+
+    while arr is not None and not isinstance(arr, RegisteredView):
+        arr = _unwrapped(arr)
+    return arr

@@ -68,6 +68,8 @@ from mbo_utilities.annotation.domains import (
     trim_seconds,
     trimmed_window,
 )
+from mbo_utilities.arrays._registered_view import with_registration
+from mbo_utilities.masknmf.registration import registration_files
 from mbo_utilities.preferences import get_roi_folder
 from mbo_utilities.vnoiser.params import (
     OUTPUT_FORMATS,
@@ -519,6 +521,7 @@ def run_vnoiser_pipeline(
     convert: bool | None = None,
     frames=None,
     planes=None,
+    registered: bool = False,
     save_cwt: bool = False,
     spike_cfg: SpikeDetectConfig | None = None,
     detect: bool = True,
@@ -560,6 +563,10 @@ def run_vnoiser_pipeline(
         unit Z is the ROI index, so these are the ROIs (lines, patches) to
         process: only they are read, every domain is cut down to them and a
         domain left with no ROI is dropped. Default every ROI the domains use.
+    registered : bool
+        Read each scan that has registration files in its ROI folder
+        through them (``arrays.RegisteredView``); a scan with none is read
+        as recorded. The source block names the files per scan.
     settings : VnoiserSettings, optional
         The Run tab's settings (default :class:`VnoiserSettings`), scaled to
         the scans' frame rate with ``at_fs``: ``traces`` (pixels in,
@@ -705,7 +712,7 @@ def run_vnoiser_pipeline(
         f"z noise {settings.dfof.noise}{'' if denoise else ', no denoising'}"
     )
     try:
-        scans, extracted = [], {}
+        scans, extracted, registration = [], {}, {}
         roi_root = get_roi_folder() or None
         for k, u in enumerate(chosen):
             sid = _munit_number(u["key"])
@@ -714,6 +721,11 @@ def run_vnoiser_pipeline(
             )
             usage.begin("read", scan=sid, unit=u["key"])
             arr = MescArray(mesc_path, unit=u["key"])
+            files = registration_files(arr, roi_root) if registered else []
+            if files:
+                arr = with_registration(arr, files)
+                registration[sid] = [str(file) for file in files]
+                logger.info(f"scan {sid}: read through {len(files)} registration file(s)")
             trim = trim_frames(mesc_path, u["key"], arr.metadata["fs"], roi_root)
             ex = extract_traces(
                 arr,
@@ -777,6 +789,8 @@ def run_vnoiser_pipeline(
                 "convert": bool(settings.traces.convert),
                 "frames": None if frames is None else [int(frames[0]), int(frames[1])],
                 **trim_record,
+                # only a registered run names its files, like the trim
+                **({"registration": registration} if registration else {}),
                 "planes": None if planes is None else [int(p) for p in planes],
                 # the table as given; `planes` cuts the one the run works on
                 "domains": given,
@@ -1120,6 +1134,7 @@ def preview_domain(
     *,
     channel: int = 0,
     frames=None,
+    registered: bool = False,
 ) -> dict:
     """One domain's traces on one scan over ``frames``, as a run would make them.
 
@@ -1138,6 +1153,8 @@ def preview_domain(
     if name not in found:
         raise KeyError(f"no domain {name!r}")
     arr = MescArray(mesc_path, unit=unit)
+    if registered:
+        arr = with_registration(arr, registration_files(arr, get_roi_folder() or None))
     fs = float(arr.metadata["fs"])
     frames = trimmed_window(
         frames, arr.nt, trim_frames(mesc_path, unit, fs, get_roi_folder() or None)

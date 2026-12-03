@@ -656,6 +656,11 @@ def view(
     help="Average every N consecutive timepoints into one (temporal binning).",
 )
 @click.option(
+    "--registered",
+    is_flag=True,
+    help="Read the input through the masknmf registration files in its ROI folder.",
+)
+@click.option(
     "--reg-max-frames",
     type=int,
     default=None,
@@ -710,6 +715,7 @@ def convert(
     max_offset,
     use_fft,
     frame_average,
+    registered,
     reg_max_frames,
     reg_chunk_frames,
     reg_max_xy,
@@ -778,6 +784,8 @@ def convert(
         imread_kwargs["use_fft"] = use_fft
     if frame_average is not None and frame_average > 1:
         imread_kwargs["frame_average"] = frame_average
+    if registered:
+        imread_kwargs["registration"] = True
     if parsed_roi is not None and parsed_roi != 0:
         imread_kwargs["roi"] = parsed_roi
 
@@ -1679,7 +1687,12 @@ def curate(path, serve, host, port, channel):
     show_default=True,
     help="Channel the ROIs are read from.",
 )
-def dashboard(path, unit, channel):
+@click.option(
+    "--registered",
+    is_flag=True,
+    help="Read the unit through the registration files in its ROI folder.",
+)
+def dashboard(path, unit, channel, registered):
     r"""Trace figures of a .mesc unit's ROIs, for slides: each line's or
     patch's mean and every ROI drawn on it, as raw, dF/F or z-score through
     a filter, over windows you mark, exported as PNG, SVG, PDF and CSV.
@@ -1690,7 +1703,7 @@ def dashboard(path, unit, channel):
     """
     from mbo_utilities.gui.dashboard_app import open_dashboard
 
-    open_dashboard(path, unit=unit, channel=channel)
+    open_dashboard(path, unit=unit, channel=channel, registered=registered)
 
 
 @main.command("serve")
@@ -2080,6 +2093,11 @@ def spike_average(
     metavar="START:STOP",
     help="Frames to read, 1-based and inclusive, one contiguous window. Default every frame.",
 )
+@click.option(
+    "--registered",
+    is_flag=True,
+    help="Read each scan that has masknmf registration files in its ROI folder through them.",
+)
 def vnoiser(
     mesc_path,
     domains_path,
@@ -2108,6 +2126,7 @@ def vnoiser(
     noise,
     no_denoise,
     timepoints,
+    registered,
 ):
     r"""The vnoiser pipeline on a .mesc: domain traces, dF/F and z-score,
     wavelet denoising, peaks, written as one
@@ -2292,6 +2311,7 @@ def vnoiser(
             channel=channel,
             frames=frames,
             planes=list(planes) or None,
+            registered=registered,
             save_cwt=save_cwt,
             settings=settings,
             overwrite=overwrite,
@@ -2375,7 +2395,18 @@ def results(path, out, overwrite):
     metavar="DZ DY DX",
     help="Voxel size in microns, for a file that stores none.",
 )
-def stack_annotate(path, unit, voxel):
+@click.option(
+    "--scan",
+    default=None,
+    help="A .mesc scan unit, e.g. MUnit_29: it is placed on the stack and its lines or patches are drawn in every view.",
+)
+@click.option(
+    "--scan-file",
+    type=click.Path(exists=True),
+    default=None,
+    help="The .mesc that holds --scan, when it is not the stack's.",
+)
+def stack_annotate(path, unit, voxel, scan, scan_file):
     """Annotate dendrites, spines and other structures through a Z-stack, in 3D.
 
     XY, XZ, YZ and 3D views of the stack with the ROI tool's panel; a brush
@@ -2388,6 +2419,7 @@ def stack_annotate(path, unit, voxel):
       mbo stack-annotate stack.mesc                  # list the Z-stacks, or open the only one
       mbo stack-annotate stack.mesc --unit MUnit_1
       mbo stack-annotate stack.zarr --voxel 2 0.5 0.5
+      mbo stack-annotate stack.mesc --unit MUnit_37 --scan MUnit_29   # the scan's ROIs drawn on the stack
     """
     if unit is None and Path(path).suffix.lower() == ".mesc":
         from mbo_utilities.arrays.mesc import list_mesc_units
@@ -2404,7 +2436,12 @@ def stack_annotate(path, unit, voxel):
 
     from mbo_utilities.gui.stack_annotate import build
 
-    build(filepath_stack=path, unit=unit, voxel_um=voxel)
+    build(
+        filepath_stack=path,
+        unit=unit,
+        voxel_um=voxel,
+        scan=None if scan is None else (scan_file or path, scan),
+    )
     fpl.loop.run()
 
 

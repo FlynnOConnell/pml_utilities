@@ -1564,14 +1564,43 @@ class TestTracesTab:
         assert not errors, errors[0]
         assert len(set(lines.seen)) == 2, lines.seen
 
-    def test_trace_table_renders(self, widget):
+    def test_line_rows_are_rows_of_the_roi_table(self, widget):
+        """A row that stands for no ROI (a scanned line, a domain) is listed and picked in the one table."""
+        from mbo_utilities.annotation import RoiTrace
+
+        for k in range(3):
+            widget.traces.add(
+                RoiTrace(
+                    uid=0,
+                    source="MUnit_0 lines",
+                    member=k,
+                    F=np.arange(6, dtype=np.float32) + k,
+                    label=f"ROI {k}",
+                    extra={"line": k},
+                )
+            )
         widget.add_roi(square(10, 10, 9))
         widget.quick_trace(0)
         pump(widget)
-        body = _Guard(widget.draw_trace_table)
-        widget.strip._update_calls[:] = [body]
-        widget.iw.figure.canvas.draw()
-        assert not body.errors, body.errors[0]
+        rows = widget._line_rows()
+        assert rows == [("member", "MUnit_0 lines", k) for k in range(3)]
+        assert draw_tab_frames(widget) == []
+        widget._table_select(("trace", rows[1]))
+        assert widget.trace_sel == {rows[1]} and widget._selection_pair() is None
+        assert widget._row_grouped(("trace", rows[1]))
+        assert widget._plot_lines()[1][0][1] == rows[1]
+        widget._table_ctrl(("trace", rows[2]))
+        assert widget.trace_sel == {rows[1], rows[2]}
+        widget._table_shift(("trace", rows[0]))
+        assert widget.trace_sel == set(rows)
+        assert widget._format_cell("source", ("trace", rows[0])) == "MUnit_0 lines"
+        # a click on the one picked row unpicks it, and a mask click takes the plot back
+        widget._table_select(("trace", rows[1]))
+        widget._table_select(("trace", rows[1]))
+        assert not widget.trace_picked
+        widget._table_select(("trace", rows[1]))
+        widget.select_roi(0)
+        assert not widget.trace_picked and widget._selection_pair() == (-1, 0)
 
     def test_arrows_step_the_roi_table_and_the_traces_follow(self, widget):
         """Masknmf's up / down walk the ROIs table; the plot shows the row landed on."""
@@ -1579,7 +1608,7 @@ class TestTracesTab:
             widget.add_roi(square(4 + 12 * i, 4, 9))
             widget.quick_trace(i)
         pump(widget)
-        rows = widget._sorted_trace_rows()
+        rows = widget._trace_rows()
         assert len(rows) == 3
         widget.select_roi(0)
         widget.step(1)
@@ -1587,9 +1616,6 @@ class TestTracesTab:
         assert widget.trace_sel == {rows[1]}
         widget.step(-10)  # clamps at the top
         assert widget.selected == 0 and widget.trace_sel == {rows[0]}
-        # the trace table steps on its own
-        assert widget.step_trace(1)
-        assert widget.trace_sel == {rows[1]} and widget.selected == 1
 
     def test_selecting_an_roi_shows_its_trace(self, widget):
         for i in range(2):
@@ -1620,7 +1646,7 @@ class TestTracesTab:
             widget.add_roi(square(4 + 20 * i, 4, 9))
             widget.quick_trace(i)
         pump(widget)
-        rows = widget._sorted_trace_rows()
+        rows = widget._trace_rows()
         widget.select_trace(rows[0])
         widget.toggle_trace(rows[1])
         assert widget.trace_sel == set(rows)
@@ -1629,41 +1655,15 @@ class TestTracesTab:
         widget.select_roi(0)
         assert widget.trace_sel == {rows[0]}
 
-    def test_trace_columns_fit_the_narrow_tab(self, widget):
-        """The tab is a ~250px column: after masknmf's id column, the least
-        useful columns start hidden instead of running off the right edge.
-        """
-        from mbo_utilities.gui.manual_roi import TRACE_COLUMNS
-
-        assert [c[0] for c in TRACE_COLUMNS] == [
-            "z",
-            "c",
-            "source",
-            "engine",
-            "frames",
-            "peak",
-        ]
-        assert [c[0] for c in TRACE_COLUMNS if c[2]] == ["source", "engine", "frames"]
-
-    def test_trace_sort_keys_line_up_with_the_columns(self, widget):
-        """Every sortable column sorts by its own name, under the data's own axis words."""
-        from mbo_utilities.gui.manual_roi import TRACE_COLUMNS
-
+    def test_trace_cells_name_the_slice_and_engine(self, widget):
         widget.add_roi(square(10, 10, 9))
         widget.add_roi(square(35, 35, 9))
         widget.quick_trace(0)
         widget.quick_trace(1)
         pump(widget)
-        key = widget._trace_rows()[0]
+        key = widget.traces.for_roi(widget.store.rois[0].uid)[0].key
         # the channel cell is the channel index itself, z is 1-based
         assert widget._trace_cells(key) == ("0", "1", "0", "mean", "quick")
-        keys = widget._sorted_trace_rows()
-        for name, sortable, _hidden in TRACE_COLUMNS:
-            if not sortable:
-                continue
-            widget.trace_order.sort_by = widget._trace_header(name)
-            widget.trace_order.rebuild()
-            assert set(widget._sorted_trace_rows()) == set(keys)
 
     def test_curating_a_results_file_writes_where_it_reloads_from(
         self, widget, tmp_path
@@ -2302,13 +2302,13 @@ class TestWidgetAttach:
         roi.add_roi(square(10, 10, 20))
         roi.focus_tab = True
 
-        # focus_tab selects the ROI tab on the first frame, so its body
-        # (draw_rois) actually runs; a draw error inside the imgui update is
+        # focus_tab selects the Curate tab on the first frame, so its body
+        # (draw_curation) actually runs; a draw error inside the imgui update is
         # swallowed by rendercanvas, so capture it here
         tabs = _Spy(imgui.begin_tab_item)
-        guarded = _Guard(roi.draw_rois, reraise=True)
+        guarded = _Guard(roi.draw_curation, reraise=True)
         ts.imgui.begin_tab_item = tabs
-        roi.draw_rois = guarded
+        roi.draw_curation = guarded
         try:
             panel_errors = draw_frames(roi, 4, tabs=False)
         finally:
@@ -2317,8 +2317,8 @@ class TestWidgetAttach:
 
         seen = tabs.seen
         assert not panel_errors, f"ROI panel raised: {panel_errors[0]}"
-        assert "ROIs" in seen, f"ROIs tab missing from tab bar: {seen}"
-        assert "Traces" in seen, f"Traces tab missing from tab bar: {seen}"
+        assert "Curate" in seen and "ROIs" in seen, f"ROI tabs missing from tab bar: {seen}"
+        assert "Traces" not in seen, "the trace table is the ROIs tab's"
         assert "Runs" not in seen, "the Runs tab was removed"
         assert "Image" in seen and "Process" in seen, "the other tabs must survive"
         assert guarded.calls, "ROI tab body never drew"
@@ -2502,7 +2502,7 @@ class TestTracePlotView:
         widget.quick_trace(0)
         widget.quick_trace(1)
         pump(widget)
-        return widget._sorted_trace_rows()
+        return widget._trace_rows()
 
     def test_the_selection_plots_on_masknmfs_trace_plot(self, widget):
         from masknmf.visualization.imgui import TracePlot
@@ -2574,7 +2574,7 @@ class TestTracePlotView:
         widget.add_roi(square(10, 10, 9))
         widget.quick_trace(0)
         pump(widget)
-        key = widget._sorted_trace_rows()[0]
+        key = widget._trace_rows()[0]
         trace = widget.traces.get(key)
         y = np.arange(6, dtype=np.float32)
         np.testing.assert_array_equal(widget._on_frames(key, y, 6), y)

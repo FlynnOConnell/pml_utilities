@@ -48,11 +48,15 @@ OPACITY_WHEEL_STEP = 0.05
 
 
 class CurationMixin:
-    """The ROIs tab: labels, on-disk and exchange rows, the Curation and ROIs sub-tabs."""
+    """The Curate and ROIs tabs: overlay, selection, labels, on-disk and exchange rows, and the table."""
 
-    def draw_rois(self):
-        """The ROIs tab, masknmf's Tools panel: guide and keybinds buttons, then the Curation and ROIs tabs, each scrolling on its own."""
+    def draw_curation(self):
+        """The Curate tab: guide and keybinds buttons, then masknmf's Curation sections."""
         self._note_hover()
+        self._draw_help_buttons()
+        self._draw_curation()
+
+    def _draw_help_buttons(self):
         buttons_w = help_buttons_width("ROI Guide")
         imgui.set_cursor_pos_x(
             imgui.get_cursor_pos_x() + imgui.get_content_region_avail().x - buttons_w
@@ -62,6 +66,11 @@ class CurationMixin:
         )
         if guide:
             self.open_guide()
+
+    def draw_rois(self):
+        """Masknmf's Tools panel for a window with no tab bar of its own: guide and keybinds buttons, then the Curation and ROIs tabs, each scrolling on its own."""
+        self._note_hover()
+        self._draw_help_buttons()
         if imgui.begin_tab_bar("##roi_tools"):
             if imgui.begin_tab_item("Curation")[0]:
                 imgui.begin_child("##roi_curation_tab")
@@ -269,7 +278,7 @@ class CurationMixin:
         path = Path(path)
         try:
             if kind == "export_traces":
-                rows = [self.traces.get(k) for k in self._sorted_trace_rows()]
+                rows = [self.traces.get(k) for k in self._trace_rows()]
                 export_traces([t for t in rows if t is not None], path, fs=self.fs())
                 self.status = f"exported {len(rows)} traces to {path}"
             else:
@@ -278,12 +287,14 @@ class CurationMixin:
             self._run_error = f"{kind.replace('_', ' ')} failed: {e}"
 
     def draw_tab(self):
-        """Masknmf's Signals tab for ROIs: the filter, one sortable table of drawn, algo and pixel-average rows, the selection under it."""
+        """Masknmf's Signals tab for ROIs: the filter, one table of pixel-average, line and domain rows over the sortable drawn and algo rows, the selection under it."""
+        self._note_hover()
         if self.order.range_column is not None:
             self._draw_filter()
         footer = imgui.get_frame_height_with_spacing() * 2.5
+        lines = self._line_rows()
         if imgui.begin_child("##roi_table", imgui.ImVec2(0, -footer)):
-            if self.rows or self.pixels:
+            if self.rows or self.pixels or lines:
                 columns = self.columns
                 formatters = {
                     name: partial(self._format_cell, name) for name in columns[1:]
@@ -302,7 +313,8 @@ class CurationMixin:
                     on_shift_select=self._table_shift,
                     row_color=self._table_color,
                     prefix_rows=[
-                        (("px", *pid), f"px {pid[1]},{pid[2]}") for pid in self.pixels
+                        *((("px", *pid), f"px {pid[1]},{pid[2]}") for pid in self.pixels),
+                        *((("trace", key), self.traces.get(key).name) for key in lines),
                     ],
                 )
             else:
@@ -311,6 +323,14 @@ class CurationMixin:
         imgui.separator()
         imgui.push_text_wrap_pos(0)
         imgui.text_disabled(self._selection_status())
+        picked = [key for key in lines if key in self.trace_sel]
+        pos = self._line_position(self.traces.get(picked[0])) if len(picked) == 1 else {}
+        if pos.get("start_um") is not None:
+            (x0, y0), (x1, y1) = pos["start_um"][:2], pos["end_um"][:2]
+            imgui.text_disabled(
+                f"stored line ({x0:.0f}, {y0:.0f}) -> ({x1:.0f}, {y1:.0f}) um, {pos['length_um']:.1f} um long"
+                + (f", {pos['sample_um']:.2f} um per sample" if pos.get("sample_um") else "")
+            )
         imgui.pop_text_wrap_pos()
 
     def open_guide(self):
@@ -644,6 +664,8 @@ class CurationMixin:
 
     def _table_color(self, item):
         if isinstance(item, tuple):
+            if item[0] == "trace":
+                return None
             return self._group_colors().get(item[1:], MARKED_COLOR)
         return self._row_rgb(item)
 

@@ -37,14 +37,6 @@ NOISE_LABELS = {
     "mad": "robust SD (MAD)",
 }  # panel names for NOISE_ESTIMATES
 
-TRACE_COLUMNS = (  # (name, sortable, hidden by default), after the id column
-    ("z", True, False),
-    ("c", True, False),
-    ("source", False, True),
-    ("engine", False, True),
-    ("frames", True, True),
-    ("peak", True, False),
-)
 
 # a row's ``extra`` keys from ``mesc_geometry.line_positions``; the row's own record wins over the recording's
 POSITION_KEYS = (
@@ -202,11 +194,11 @@ _HELP_STEPS = (
     "plots at once. Ctrl+Z undoes, d deletes the selection.",
     "Label ROIs with the class buttons or keys 1-9 (0 clears); u jumps to "
     "the next unlabeled one and, with center on (f), labeling steps there on its own.",
-    "The Curation tab's TRACE section measures the mean of every listed "
+    "The Curate tab's TRACE section measures the mean of every listed "
     "ROI, reading each mask where it was drawn or on the slice on screen. "
     "Detection and demixing run from the Process tab.",
-    "Every measurement is a row of the Traces tab: which ROI, on which "
-    "z-plane and channel, with which engine. Re-running one replaces it.",
+    "Selecting an ROI plots every measurement of it: on which z-plane and "
+    "channel, with which engine. Re-running one replaces it.",
     "Detected components arrive as rows of the ROIs table: promote one into "
     "the drawn set (y) or mark it for deletion (d / n). Deleting a promoted "
     "ROI makes its row promotable again.",

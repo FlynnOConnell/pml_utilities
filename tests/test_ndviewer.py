@@ -1058,8 +1058,8 @@ class TestFindSliderNameAliases:
         from mbo_utilities.arrays.features._dim_labels import find_slider_name
 
         # MescArray emits "Z-plane" (depth) and "Cube-slice" (multicube);
-        # without these aliases arrow-key Z navigation, mean-sub z=0,
-        # auto-contrast-on-z and settings' current_z all miss the Z axis
+        # without these aliases arrow-key Z navigation, mean-sub z=0
+        # and settings' current_z all miss the Z axis
         assert find_slider_name(("Timepoint", "Z-plane"), "z") == "Z-plane"
         assert find_slider_name(("Timepoint", "Cube-slice"), "z") == "Cube-slice"
         # existing aliases keep working, original case is returned

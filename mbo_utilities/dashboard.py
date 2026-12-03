@@ -260,10 +260,13 @@ def trace_units(path) -> list[dict]:
     ]
 
 
-def _cache_path(path: Path, unit: str, channel: int, rois: Path | None) -> Path:
+def _cache_path(
+    path: Path, unit: str, channel: int, rois: Path | None, registration=()
+) -> Path:
     """The cache file of one unit's traces: named for the recording, keyed
-    by its size and mtime, the unit, the channel and the rois zarr's mtime,
-    so an edited file or new ROIs read again.
+    by its size and mtime, the unit, the channel, the rois zarr's mtime and
+    the registration files read through, so an edited file, new ROIs or a
+    new registration read again.
     """
     from mbo_utilities.preferences import get_mbo_dirs
 
@@ -278,6 +281,8 @@ def _cache_path(path: Path, unit: str, channel: int, rois: Path | None) -> Path:
     ]
     if rois is not None:
         parts += [str(rois), max(p.stat().st_mtime_ns for p in rois.rglob("*"))]
+    for file in registration:
+        parts += [str(file), Path(file).stat().st_mtime_ns]
     digest = hashlib.sha1("|".join(map(str, parts)).encode()).hexdigest()[:12]
     return get_mbo_dirs()["cache"] / "dashboard" / f"{path.stem}_{digest}.npz"
 
@@ -310,7 +315,12 @@ def _drawn_store(path: Path, arr):
 
 
 def load_rows(
-    path, unit: str, channel: int = 0, progress=None, trim_s: float | None = None
+    path,
+    unit: str,
+    channel: int = 0,
+    progress=None,
+    trim_s: float | None = None,
+    registered: bool = False,
 ) -> list[RoiTrace]:
     """One ``RoiTrace`` per ROI of a ``.mesc`` unit: each line's or patch's
     raw mean in photon counts, then each whole-ROI domain of the unit's layout
@@ -319,7 +329,8 @@ def load_rows(
     ROI drawn on it in the ROI tool (the mean of its pixels on its ROI), all
     read from ``channel``. Every row starts ``trim_s`` into the recording (None:
     the unit's trim in the domain file) and says so in ``frames``, so it stays
-    on the recording's clock.
+    on the recording's clock. ``registered`` reads the unit through the
+    registration files in its ROI folder, when it has any.
 
     The traces are cached under ``~/.mbo/cache/dashboard``; nothing is
     written beside the data. ``progress(i, k, seconds)`` follows each ROI of
@@ -335,7 +346,9 @@ def load_rows(
         trim_seconds,
         trimmed_window,
     )
+    from mbo_utilities.arrays import with_registration
     from mbo_utilities.lazy_array import base_array
+    from mbo_utilities.masknmf.registration import registration_files
     from mbo_utilities.preferences import get_roi_folder
     from mbo_utilities.reader import imread
     from mbo_utilities.analysis.linescan import unit_roi_means
@@ -345,7 +358,9 @@ def load_rows(
     path = Path(path)
     arr = imread(path, unit=unit)
     store, rois = _drawn_store(path, arr)
-    cache = _cache_path(path, unit, channel, rois)
+    files = registration_files(arr, get_roi_folder() or None) if registered else []
+    arr = with_registration(arr, files)
+    cache = _cache_path(path, unit, channel, rois, files)
     if cache.exists():
         with np.load(cache, allow_pickle=False) as data:
             lines, drawn = data["lines"], data["drawn"]

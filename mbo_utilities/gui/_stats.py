@@ -29,6 +29,7 @@ from mbo_utilities.gui._imgui_helpers import (
 )
 from mbo_utilities.gui.widgets.progress_bar import reset_progress_state
 from mbo_utilities.gui.widgets.widget_toggles import widget_enabled
+from mbo_utilities.lazy_array import registered_view
 
 _ACTIVE_Z_COLOR = (0.13, 0.55, 0.13, 1.00)  # the idle Run button's green
 
@@ -207,7 +208,12 @@ def _base_array(arr: Any) -> Any:
     These wrappers hold the source on ``_base`` (SqueezedView) or ``_source``
     (AxialShiftView / PhaseCorrectedView) and do not forward underscore
     attributes, so reach the innermost array to call its persistence hooks.
+    A recording read registered answers its ``RegisteredView``: its frames
+    are not the store's, so their stats stay in memory.
     """
+    view = registered_view(arr)
+    if view is not None:
+        return view
     cur = arr
     for _ in range(8):
         nxt = getattr(cur, "_base", None) or getattr(cur, "_source", None)

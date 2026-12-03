@@ -5,12 +5,12 @@ in the Widgets menu. The bodies live where the work lives — the Preview and
 Signal Quality tabs delegate to ``PreviewDataWidget``, Process to the pipelines
 package — so these classes are only the seam between a tab and its panel.
 
-Manual ROI labelling is split: its control sections sit over the ROI table
-in the ROIs tab here and the trace table is the Traces tab, beside Image and
-Signal Quality, while its trace plot and the plot's controls are a panel on
-the figure's top strip (``gui/manual_roi.py``), which has the width for it.
-Nothing selects a tab or a panel for the user; the one exception is the ROIs
-tab the moment Manual ROI Labeling is switched on. Runs report through the
+Manual ROI labelling is masknmf's two tabs, side by side here: its control
+sections are the Curate tab and its one table the ROIs tab, while its trace
+plot and the plot's controls are a panel on the figure's top strip
+(``gui/manual_roi.py``), which has the width for it. Nothing selects a tab or
+a panel for the user; the one exception is the Curate tab the moment Manual
+ROI Labeling is switched on. Runs report through the
 process manager (the status button and its console), not a tab of their own.
 
 Tab order is ``priority``; the viewer draws them in that order.
@@ -26,8 +26,8 @@ from mbo_utilities.gui.widgets._base import Widget
 
 __all__ = [
     "PreviewTabWidget",
+    "RoiCurateTabWidget",
     "RoiTableTabWidget",
-    "TraceTableTabWidget",
     "RunTabWidget",
     "SignalQualityTabWidget",
 ]
@@ -134,17 +134,16 @@ class RunTabWidget(Widget):
             draw_run_tab(self.parent)
 
 
-class RoiTableTabWidget(Widget):
-    """The ROIs tab: the manual-ROI control sections (NAVIGATE, DRAW, VIEW,
-    LABELS), the status row and the ROI table with its per-row trace actions.
+class RoiCurateTabWidget(Widget):
+    """The Curate tab, masknmf's Curation tab: OVERLAY, SELECTION, LABELS and RUN, under the guide and keybinds buttons.
 
     The panel itself is built by ``PreviewDataWidget.sync_manual_roi`` when
     the menu entry is switched on; switching it on is the one time this tab
     selects itself.
     """
 
-    name = "ROIs"
-    tab_label = "ROIs"
+    name = "Curate"
+    tab_label = "Curate"
     placement = "tab"
     toggle_key = "manual_roi"
     priority = 45
@@ -174,18 +173,16 @@ class RoiTableTabWidget(Widget):
             imgui.text_disabled("Manual ROI Labeling is off.")
             return
         with imgui_ctx.begin_child(
-            "##RoiTableContent", imgui.ImVec2(0, 0), imgui.ChildFlags_.none
+            "##RoiCurateContent", imgui.ImVec2(0, 0), imgui.ChildFlags_.none
         ):
-            roi.draw_rois()
+            roi.draw_curation()
 
 
-class TraceTableTabWidget(Widget):
-    """The Traces tab: every collected trace with stats; the rows selected
-    here are what the top strip's Traces panel plots.
-    """
+class RoiTableTabWidget(Widget):
+    """The ROIs tab, masknmf's Signals tab: the filter and the one table of everything selectable; the rows selected here are what the top strip's Traces panel plots."""
 
-    name = "Traces"
-    tab_label = "Traces"
+    name = "ROIs"
+    tab_label = "ROIs"
     placement = "tab"
     toggle_key = "manual_roi"
     priority = 46
@@ -195,11 +192,8 @@ class TraceTableTabWidget(Widget):
         return True
 
     def tab_disabled(self) -> str | None:
-        roi = getattr(self.parent, "manual_roi", None)
-        if roi is None:
+        if getattr(self.parent, "manual_roi", None) is None:
             return "Enable Widgets > Manual ROI Labeling to draw ROIs."
-        if not roi.has_traces():
-            return "No traces yet: draw an ROI and use the trace button on a row of the ROIs tab, or run extract / demix."
         return None
 
     def draw(self) -> None:
@@ -208,6 +202,6 @@ class TraceTableTabWidget(Widget):
             imgui.text_disabled("Manual ROI Labeling is off.")
             return
         with imgui_ctx.begin_child(
-            "##TraceTableContent", imgui.ImVec2(0, 0), imgui.ChildFlags_.none
+            "##RoiTableContent", imgui.ImVec2(0, 0), imgui.ChildFlags_.none
         ):
-            roi.draw_trace_table()
+            roi.draw_tab()

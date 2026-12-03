@@ -158,6 +158,13 @@ def imread(
         frame``), so an indicator that dims on activity reads positive-going.
         The returned array is an ``InvertedDeflectionView``; round-trips
         through ``source_reader_kwargs(arr)``.
+    registration : bool or sequence of path, optional
+        Shift the frames of every registered z-plane by its masknmf
+        registration file (``mbo_utilities.masknmf.register_plane``): True
+        takes the files in the recording's ROI folder and raises when it has
+        none, a list names them. The returned array is a float32
+        ``RegisteredView``, under any frame averaging; round-trips through
+        ``source_reader_kwargs(arr)`` as the list of files.
     dataset : str, optional
         HDF5 dataset to open (``.h5`` inputs only), nested paths accepted
         (e.g. ``"imaging/data"``). When omitted, common names are probed
@@ -190,7 +197,21 @@ def imread(
     squeeze = kwargs.pop("squeeze", False)
     frame_average = kwargs.pop("frame_average", None)
     inverted = kwargs.pop("invert_deflection", False)
+    registration = kwargs.pop("registration", None)
     arr = _imread_impl(inputs, **kwargs)
+    if registration:
+        from mbo_utilities.arrays._registered_view import with_registration
+
+        if registration is True:
+            from mbo_utilities.masknmf.registration import registration_files
+            from mbo_utilities.preferences import get_roi_folder
+
+            registration = registration_files(arr, get_roi_folder() or None)
+            if not registration:
+                raise FileNotFoundError(
+                    f"{arr.source_path} has no registration file in its ROI folder"
+                )
+        arr = with_registration(arr, registration)
     if frame_average is not None and int(frame_average) > 1:
         from mbo_utilities.arrays._average_view import average_frames
 

@@ -1,8 +1,7 @@
 """
 Contrast-reset and slider-count contracts for the viewer.
 
-Both reset paths (the playback bar's buttons, the ``v`` shortcut, and
-auto-contrast-on-z) must actually move vmin/vmax onto the data, and the
+Both reset paths (the playback bar's buttons and the ``v`` shortcut) must actually move vmin/vmax onto the data, and the
 value sample they derive them from must stay bounded on a movie too large
 to read whole.
 

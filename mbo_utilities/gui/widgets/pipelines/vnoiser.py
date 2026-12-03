@@ -56,6 +56,7 @@ from mbo_utilities.gui._imgui_helpers import (
     button_width,
     draw_boxed_label,
     fit_width,
+    same_line_if_fits,
     selected_button_style,
     set_tooltip,
     settings_row,
@@ -178,14 +179,6 @@ def draw_divider() -> None:
     imgui.separator()
     imgui.spacing()
     imgui.spacing()
-
-
-def same_line_if_fits(width: float) -> None:
-    """Keep the next item on the line when ``width`` fits in what is left of it."""
-    spacing = imgui.get_style().item_inner_spacing.x
-    right = imgui.get_cursor_screen_pos().x + imgui.get_content_region_avail().x
-    if imgui.get_item_rect_max().x + spacing + width <= right:
-        imgui.same_line(0, spacing)
 
 
 def roi_ranges(rois) -> str:
@@ -1579,6 +1572,10 @@ class VnoiserPipelineWidget(PipelineWidget):
             (u for u in ticked if u["key"] == shown), ticked[0] if ticked else None
         )
 
+    def _registered(self) -> bool:
+        """Whether scans with registration files are read through them: the viewer's Registered, which the scan on screen need not have files for."""
+        return bool(getattr(self.parent, "_registered_wanted", False))  # a bare host reads as recorded
+
     def _request_preview(self) -> None:
         mesc = self._mesc_path()
         unit = self._preview_unit()
@@ -1601,6 +1598,7 @@ class VnoiserPipelineWidget(PipelineWidget):
                 stop, start + int(round(self._preview_seconds * float(unit["fs"])))
             )
         settings = self.settings.to_dict()
+        registered = self._registered()
         key = json.dumps(
             [
                 str(mesc),
@@ -1611,6 +1609,7 @@ class VnoiserPipelineWidget(PipelineWidget):
                 self._channel_index,
                 start,
                 stop,
+                registered,
             ],
             sort_keys=True,
             default=str,
@@ -1627,6 +1626,7 @@ class VnoiserPipelineWidget(PipelineWidget):
                 "settings": VnoiserSettings.from_dict(settings),
                 "channel": self._channel_index,
                 "frames": (start, stop),
+                "registered": registered,
             },
         )
 
@@ -2206,7 +2206,10 @@ class VnoiserPipelineWidget(PipelineWidget):
         clicked = imgui.small_button(f"{fa.ICON_FA_ARROW_ROTATE_LEFT}##reset_{path}")
         if imgui.is_item_hovered():
             imgui.set_tooltip(f"Reset to {text_default}")
-        same_line_if_fits(imgui.calc_text_size(f"default {text_default}").x)
+        same_line_if_fits(
+            width=imgui.calc_text_size(f"default {text_default}").x,
+            spacing=imgui.get_style().item_inner_spacing.x,
+        )
         imgui.text_disabled(f"default {text_default}")
         return clicked
 
@@ -2391,6 +2394,7 @@ class VnoiserPipelineWidget(PipelineWidget):
             "domains": domains,
             "channel": self._channel(),
             "frames": None if window is None else [window[0], window[1]],
+            "registered": self._registered(),
             "invert_deflection": bool(self.parent.invert_deflection),
             "settings": self.settings.to_dict(),
             "custom_metadata": dict(self.parent._custom_metadata),

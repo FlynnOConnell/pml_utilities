@@ -86,11 +86,17 @@ class TracesPanelMixin:
         self._plot_lines_key = None
 
     def _binning_tag(self, key) -> str:
-        """`` x10`` when a trace was taken at another frame averaging than the data now shows (another time base)."""
+        """`` x10`` when a trace was taken at another frame averaging than the data now shows (another time base), `` registered`` or `` as recorded`` when it was read the other way than the data now is."""
         trace = self.traces.get(key)
         taken = int(trace.frame_average if trace is not None else 1) or 1
         now = int(getattr(self.host, "frame_average", 1) or 1)
-        return f" x{taken}" if taken != now and taken > 1 else ""
+        tag = f" x{taken}" if taken != now and taken > 1 else ""
+        if trace is None or trace.source not in ("quick", "pixel"):
+            return tag
+        registered = bool(trace.extra.get("registered"))
+        if registered != self._registered_at(trace.c, trace.z):
+            tag += " registered" if registered else " as recorded"
+        return tag
 
     def fs(self) -> float | None:
         """The recording's raw sampling rate in Hz, or None; read once under any frame averaging, since every ``TimeAxis`` bins itself."""

@@ -40,6 +40,9 @@ def _register_pipelines_sync() -> None:
         from mbo_utilities.gui.widgets.pipelines import settings as _  # noqa: F401
         from mbo_utilities.gui.widgets.pipelines.isoview import IsoviewPipelineWidget
         from mbo_utilities.gui.widgets.pipelines.masknmf import MaskNMFPipelineWidget
+        from mbo_utilities.gui.widgets.pipelines.registration import (
+            RegistrationPipelineWidget,
+        )
         from mbo_utilities.gui.widgets.pipelines.suite2p import Suite2pPipelineWidget
         from mbo_utilities.gui.widgets.pipelines.vnoiser import VnoiserPipelineWidget
         from mbo_utilities.pipeline_registry import load_entry_point_pipelines
@@ -50,6 +53,7 @@ def _register_pipelines_sync() -> None:
                 IsoviewPipelineWidget,
                 MaskNMFPipelineWidget,
                 VnoiserPipelineWidget,
+                RegistrationPipelineWidget,
             )
         )
         # plugins load last so one never shadows a built-in in the selector order

@@ -16,12 +16,13 @@ from mbo_utilities.gui.widgets.pipelines.vnoiser import DomainRow
 pytest.importorskip("vnoiser")
 
 BUTTONS = []
+REAL_BUTTON = imgui.button
 REAL_SMALL_BUTTON = imgui.small_button
 
 
-def spy_small_button(label, *a, **k):
+def spy_button(label, *a, **k):
     BUTTONS.append(label.split("##")[0])
-    return REAL_SMALL_BUTTON(label, *a, **k)
+    return REAL_BUTTON(label, *a, **k)
 
 
 SPAWNED = []
@@ -384,10 +385,10 @@ def test_the_mesc_tab_offers_the_button(roi_mesc):
     )
     widget = MescTabWidget(host)
     BUTTONS.clear()
-    imgui.small_button = spy_small_button
+    imgui.button = spy_button
     try:
         frames(lambda: (imgui.begin("host"), widget.draw(), imgui.end()))
     finally:
-        imgui.small_button = REAL_SMALL_BUTTON
+        imgui.button = REAL_BUTTON
         arr.close()
     assert "vnoiser on MUnit_5" in BUTTONS

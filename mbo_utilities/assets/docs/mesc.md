@@ -47,6 +47,7 @@ viewer's ROI slider.
 | ROIs | lines or patches the operator drew; click the count to name them (`soma`, `apical1`), and ROIs sharing a name form one domain in vnoiser, the dashboard and the curation window |
 | picture | the picture they were drawn on; click to see them on it |
 | RTMC | real-time motion correction was on (`yes`) or off (`no`) |
+| registered | a masknmf registration file exists (`yes`); **Register** opens the Registration pipeline on the unit, and the box reads the unit through its shifts |
 | T C Z Y X | the 5D shape: timepoints, colors, slices or ROIs, rows, columns |
 | fs, duration | timepoints per second; recorded length, short if stopped early |
 | start, comment | acquisition time (UTC-05:00) and the comment typed in MESc |
@@ -77,10 +78,13 @@ The ROI slider's line is drawn thicker; click a line to move the slider to it.
 
 ## Annotating a Z-stack
 
-With a Z-stack on screen, **Annotate in 3D** opens it in the stack annotator
-(`mbo stack-annotate`, the `annotate` extra) in its own window: XY, XZ, YZ and
-3D views, a brush on all three, and a trace of one channel. Its ROIs are this
-unit's rois zarr, so they show here too; edit them in one window at a time.
+**Annotate in 3D** opens a Z-stack in the stack annotator (`mbo stack-annotate`,
+the `annotate` extra) in its own window: XY, XZ, YZ and 3D views, a brush on
+all three, and a trace of one channel. With a Z-stack on screen it opens that
+one. With a scan on screen it opens a Z-stack of the file (it asks which when
+there are several) and draws the scan's lines or patches on it, placed as on the
+reference image. Its ROIs are the stack's rois zarr, so they show here too; edit
+them in one window at a time.
 
 ## Mouse actions
 

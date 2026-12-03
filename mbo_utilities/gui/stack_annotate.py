@@ -7,10 +7,12 @@ two ROIs, XZ and YZ views that take the brush too, and a 3D view of the stack wi
 surface. XZ, YZ and the 3D view are images of the same stack in the viewer's ``NDWidget``, each with
 its own display dims, so the sliders move all four. A trace of one channel (``analysis/neurite_tracing.py``) is drawn
 over XY and 3D as paths and link proposals to pick, delete, accept or reject (``stack_trace_layer.py``),
-and is saved beside the rois zarr as ``<stem>.trace.zarr``.
+and is saved beside the rois zarr as ``<stem>.trace.zarr``. A MESc scan given with ``--scan`` is placed on
+the stack (``analysis.mesc_placement``) and its lines or patches are drawn in all four views
+(``stack_scan_layer.py``).
 
     mbo stack-annotate <stack.mesc or any file imread opens>
-        [--unit MSession_0/MUnit_1] [--voxel dz dy dx]
+        [--unit MSession_0/MUnit_1] [--voxel dz dy dx] [--scan MUnit_29 [--scan-file recording.mesc]]
 """
 
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -19,25 +21,28 @@ from functools import partial
 from pathlib import Path
 from typing import Any, Optional
 
-import cv2
 import fastplotlib as fpl
 import numpy as np
 import scipy.ndimage
 import skimage.measure
 from imgui_bundle import imgui
+from masknmf.visualization.pixel_mask import apply_brush, paint_disk
 
 import mbo_utilities
 from mbo_utilities.analysis import neurite_tracing as tracing
+from mbo_utilities.analysis.mesc_placement import StackPlacement
 from mbo_utilities.annotation import UNLABELED
 from mbo_utilities.annotation.neurite_trace import TRACE_SUFFIX, Trace, read_trace, write_trace
 from mbo_utilities.annotation.store import class_color
 from mbo_utilities.arrays.mesc import MescArray, list_mesc_units
 from mbo_utilities.arrays.mesc_geometry import viewport_geometry, zstack_depth_info
+from mbo_utilities.gui import stack_scan_layer as scan_layer
 from mbo_utilities.gui import stack_trace_layer as trace_layer
-from mbo_utilities.gui._imgui_helpers import selected_button_style
+from mbo_utilities.gui._imgui_helpers import same_line_if_fits, selected_button_style
 from mbo_utilities.gui._ndviewer import MboNDViewer, _ref_to_index, sliders_height
 from mbo_utilities.gui._theme import em
 from mbo_utilities.gui.manual_roi import ManualRoiWidget
+from mbo_utilities.gui.mesc_reference import place_rois, placement_summary
 from mbo_utilities.annotation.paths import ROIS_SUFFIX
 
 WINDOW_SIZE = (1700, 1000)
@@ -53,6 +58,9 @@ CLICK_SLOP_PX = 4
 VIEW_DIRECTION_3D = (0.5, 0.7, 0.6)
 SUBPLOT_XY, SUBPLOT_YZ, SUBPLOT_XZ, SUBPLOT_3D = (0, 0), (0, 1), (1, 0), (1, 1)
 SUBPLOTS_BRUSH = {"xy": SUBPLOT_XY, "xz": SUBPLOT_XZ, "yz": SUBPLOT_YZ}
+SUBPLOTS = {**SUBPLOTS_BRUSH, "3d": SUBPLOT_3D}
+## masknmf's brush layer (visualization.pixel_mask): 1 takes a pixel out of a mask, 2 puts it in
+BRUSH_ERASE, BRUSH_PAINT = 1, 2
 DIM_Z, DIM_Y, DIM_X, DIM_RGBA = "z", "y", "x", "rgba"
 DISPLAY_DIMS = {"xz": (DIM_Z, DIM_X), "yz": (DIM_Y, DIM_Z), "volume": (DIM_Z, DIM_Y, DIM_X)}
 
@@ -67,7 +75,7 @@ class Brush:
     erasing: bool = False
     view: str = "xy"
     ## NOTE: the side views' strokes are in screen-square pixels, so their depth axis is n_z * z_scale long
-    strokes: dict = field(default_factory=dict)  ## view -> uint8: xy (Y, X), xz (depth, X), yz (Y, depth)
+    strokes: dict = field(default_factory=dict)  ## view -> uint8 brush layer: xy (Y, X), xz (depth, X), yz (Y, depth)
     previews: dict = field(default_factory=dict)
     last: Optional[tuple] = None
 
@@ -105,6 +113,11 @@ class StackAnnotator:
     limits: list = field(default_factory=list)  ## per channel, (vmin, vmax) of XZ, YZ and the 3D view
     trace: Optional[trace_layer.TraceLayer] = None
     trace_job: Optional[Future] = None
+    scan_source: Optional[MescArray] = None  ## the MESc scan placed on the stack
+    scan_job: Optional[Future] = None
+    placement: Optional[StackPlacement] = None
+    scan: Optional[scan_layer.ScanLayer] = None
+    scan_roi: int = 0  ## the ROI of ``scan.records`` the panel's arrows are on
     executor: ThreadPoolExecutor = field(default_factory=partial(ThreadPoolExecutor, max_workers=1))
     edit_order: list = field(default_factory=list)  ## "rois", "trace" or "retrace" per undo step, oldest first
     traces_replaced: list = field(default_factory=list)  ## (trace, its undo steps) per "retrace", oldest first
@@ -346,7 +359,7 @@ def move_crosshair(state: StackAnnotator, y: int, x: int, z: Optional[int] = Non
 def move_guides(state: StackAnnotator, indices: dict) -> None:
     """Put the crosshair on XY, the guide lines of XZ and YZ and the slices in the 3D view on the NDWidget's indices."""
     z, y, x = (_ref_to_index(indices[dim]) for dim in (DIM_Z, DIM_Y, DIM_X))
-    depth = (z + 0.5) * state.z_scale
+    depth = z * state.z_scale
     state.guides["xy_y"].data[:, 1] = y
     state.guides["xy_x"].data[:, 0] = x
     state.guides["xz_z"].data[:, 1] = depth
@@ -371,7 +384,9 @@ def show_crosshair(state: StackAnnotator, visible: bool) -> None:
         graphic.visible = visible
 
 
-def build(filepath_stack: str, unit: Optional[str] = None, voxel_um: Optional[tuple] = None) -> StackAnnotator:
+def build(
+    filepath_stack: str, unit: Optional[str] = None, voxel_um: Optional[tuple] = None, scan: Optional[tuple] = None
+) -> StackAnnotator:
     """
     Open the window on a stack.
 
@@ -383,17 +398,28 @@ def build(filepath_stack: str, unit: Optional[str] = None, voxel_um: Optional[tu
         MESc unit key.
     voxel_um : tuple, optional
         ``(dz, dy, dx)`` in microns, overriding the file's.
+    scan : tuple, optional
+        ``(file, unit)`` of a MESc scan to place on the stack and draw in it.
 
     Returns
     -------
     StackAnnotator
         The state, with the figure shown.
+
+    Raises
+    ------
+    ValueError
+        If the stack has one z-plane, or ``scan`` is given for a stack that is not a MESc unit.
     """
     arr, scale_um = open_stack(filepath_stack=filepath_stack, unit=unit, voxel_um=voxel_um)
     state = StackAnnotator(filepath_stack=str(filepath_stack), arr=arr, scale_um=scale_um)
     n_channels, n_z, n_y, n_x = arr.shape[1:]
     if n_z < 2:
         raise ValueError(f"{filepath_stack} has one z-plane; the side views and the 3D view need a stack")
+    if scan is not None:
+        if not isinstance(arr, MescArray):
+            raise ValueError(f"a scan is placed on a MESc Z-stack, and {filepath_stack} is not one")
+        state.scan_source = MescArray(scan[0], unit=scan[1])
 
     state.viewer = MboNDViewer(
         arr.squeeze(),
@@ -458,6 +484,8 @@ def build(filepath_stack: str, unit: Optional[str] = None, voxel_um: Optional[tu
 
     depth = n_z * z_scale
     subplot_xy, subplot_xz, subplot_yz, subplot_3d = (figure[s] for s in (SUBPLOT_XY, SUBPLOT_XZ, SUBPLOT_YZ, SUBPLOT_3D))
+    ## NOTE: fastplotlib's tooltip for a volume is a placeholder text that stays after the pointer leaves the view
+    subplot_3d.tooltip.enabled = False
     state.guides = {
         "xy_x": guide_line(subplot=subplot_xy, points=[[0, 0, 2], [0, n_y, 2]], colors=COLORS_AXIS["x"]),
         "xy_y": guide_line(subplot=subplot_xy, points=[[0, 0, 2], [n_x, 0, 2]], colors=COLORS_AXIS["y"]),
@@ -486,10 +514,16 @@ def build(filepath_stack: str, unit: Optional[str] = None, voxel_um: Optional[tu
             thickness=2.0,
         )
     n_depth = int(np.ceil(depth))
-    for view, shape in (("xy", (n_y, n_x)), ("xz", (n_depth, n_x)), ("yz", (n_y, n_depth))):
+    ## NOTE: a side view draws plane k around k * z_scale, so its first stroke row starts half a plane above 0
+    top = 0.5 - z_scale / 2
+    for view, shape, offset in (
+        ("xy", (n_y, n_x), (0, 0, 3)),
+        ("xz", (n_depth, n_x), (0, top, 3)),
+        ("yz", (n_y, n_depth), (top, 0, 3)),
+    ):
         state.brush.strokes[view] = np.zeros(shape, np.uint8)
         preview = figure[SUBPLOTS_BRUSH[view]].add_image(
-            np.zeros((*shape, 4), np.uint8), vmin=0, vmax=255, alpha_mode="blend", offset=(0, 0, 3)
+            np.zeros((*shape, 4), np.uint8), vmin=0, vmax=255, alpha_mode="blend", offset=offset
         )
         hide_from_pointer(graphic=preview)
         state.brush.previews[view] = preview
@@ -498,6 +532,7 @@ def build(filepath_stack: str, unit: Optional[str] = None, voxel_um: Optional[tu
     state.widget.strip.add_hook(partial(draw_frame, state))
     ndw.indices.add_event_handler(partial(move_guides, state))
     ndw.indices.add_event_handler(partial(show_trace_plane, state))
+    ndw.indices.add_event_handler(partial(show_scan_position, state))
     figure.renderer.add_event_handler(partial(on_pointer, state), "pointer_down", "pointer_move", "pointer_up")
     ## NOTE: the next two handlers work around wgpu's imgui backend and go when it is fixed upstream
     figure.canvas.add_event_handler(on_key_ctrl_letter, "key_down", "key_up")
@@ -513,6 +548,10 @@ def build(filepath_stack: str, unit: Optional[str] = None, voxel_um: Optional[tu
     move_crosshair(state=state, y=n_y // 2, x=n_x // 2)
     if Path(filepath_trace(state=state)).exists():
         show_trace(state=state, trace=read_trace(filepath_trace(state=state)))
+    if state.scan_source is not None:
+        state.scan_job = state.executor.submit(
+            place_rois, mesc=state.scan_source, stack_path=state.filepath_stack, stack_key=arr.unit_key
+        )
     for subplot in (subplot_xz, subplot_yz):
         subplot.auto_scale()
     subplot_3d.camera.show_object(subplot_3d.scene, view_dir=VIEW_DIRECTION_3D, up=(0, 0, -1))
@@ -591,6 +630,33 @@ def undo_trace(state: StackAnnotator, kind: str) -> None:
     state.trace.undo_steps = undo_steps
     state.trace.unsaved = True
     state.widget.status = "previous trace back"
+
+
+def show_scan(state: StackAnnotator, records: list) -> None:
+    """Draw the scan's ROIs over the four views and go to the first."""
+    figure = state.viewer.figure
+    state.scan = scan_layer.build_layer(
+        records=records, subplots={view: figure[subplot] for view, subplot in SUBPLOTS.items()}, z_scale=state.z_scale
+    )
+    for collection in state.scan.lines.values():
+        hide_from_pointer(graphic=collection)
+    go_to_scan_roi(state=state, index=0)
+
+
+def show_scan_position(state: StackAnnotator, indices: dict) -> None:
+    """Show the scan's ROIs where the slice and the crosshair in ``indices`` cut them."""
+    if state.scan is not None:
+        z, y, x = (_ref_to_index(indices[dim]) for dim in (DIM_Z, DIM_Y, DIM_X))
+        scan_layer.show_position(layer=state.scan, z=z, y=y, x=x)
+
+
+def go_to_scan_roi(state: StackAnnotator, index: int) -> None:
+    """Move the crosshair and the slice to the middle of the scan's ROI ``index`` of those drawn."""
+    state.scan_roi = index
+    z, y, x = scan_layer.roi_position(layer=state.scan, index=index)
+    _n_z, n_y, n_x = state.arr.shape[-3:]
+    move_crosshair(state=state, y=int(np.clip(y, 0, n_y - 1)), x=int(np.clip(x, 0, n_x - 1)), z=z)
+    show_scan_position(state=state, indices=state.viewer.ndwidget.indices)
 
 
 def add_view(nd_subplot, data: np.ndarray, dims: tuple, display_dims: tuple, name: str, graphic_kwargs: dict):
@@ -734,6 +800,11 @@ def draw_frame(state: StackAnnotator) -> None:
         show_trace(state=state, trace=trace)
         state.trace.unsaved = True
         state.widget.status = f"traced: {len(trace.paths)} paths, {len(trace.links)} links"
+    if state.scan_job is not None and state.scan_job.done():
+        state.placement, records = state.scan_job.result()
+        state.scan_job = None
+        if records:
+            show_scan(state=state, records=records)
 
 
 def stamp(state: StackAnnotator, point: tuple) -> None:
@@ -741,7 +812,16 @@ def stamp(state: StackAnnotator, point: tuple) -> None:
     brush = state.brush
     stroke = brush.strokes[brush.view]
     start = brush.last if brush.last is not None else point
-    cv2.line(stroke, start, point, 1, thickness=2 * brush.radius + 1)
+    value, radius = BRUSH_ERASE if brush.erasing else BRUSH_PAINT, brush.radius
+    ## NOTE: a fast drag's pointer events come further apart than the brush is wide, so every pixel between them gets a disk
+    n_disks = int(np.hypot(point[0] - start[0], point[1] - start[1])) + 1
+    for column, row in np.rint(np.linspace(start, point, n_disks + 1)[1:]).astype(int):
+        ## NOTE: paint_disk tests every pixel it is given, so it gets the brush's window of the stroke
+        rows = slice(max(row - radius, 0), max(row + radius + 1, 0))
+        columns = slice(max(column - radius, 0), max(column + radius + 1, 0))
+        paint_disk(
+            target=stroke[rows, columns], row=row - rows.start, col=column - columns.start, radius=radius, value=value
+        )
     brush.last = point
     colour = (255, 80, 80) if brush.erasing else (255, 255, 255)
     preview = np.zeros((*stroke.shape, 4), np.uint8)
@@ -782,20 +862,19 @@ def commit_stroke(state: StackAnnotator) -> None:
     starts a new one. Erasing takes the stroke out of the selected ROI.
     """
     widget, brush = state.widget, state.brush
-    stroke = brush.strokes["xy"].astype(bool)
+    stroke = brush.strokes["xy"]
     store = widget.store
     selected = widget.selected
     on_plane = 0 <= selected < len(store.rois) and store.rois[selected].plane == widget.z
     if brush.erasing and not on_plane:
         widget.status = "select an ROI on this plane to erase from"
     elif brush.erasing or on_plane:
-        mask = store.mask(selected)
-        mask = mask & ~stroke if brush.erasing else mask | stroke
         widget._push_undo()
+        mask = apply_brush(keep=store.mask(selected), brush=stroke)
         widget.select_roi(replace_pixels(widget=widget, index=selected, mask=mask))
     else:
         widget._push_undo()
-        widget.select_roi(store.add_roi(widget.z, stroke))
+        widget.select_roi(store.add_roi(widget.z, stroke == BRUSH_PAINT))
     clear_stroke(brush=brush)
 
 
@@ -888,6 +967,7 @@ def commit_stroke_side(state: StackAnnotator) -> None:
     class_index = store.rois[widget.selected].class_index if is_selected else UNLABELED
     uid_select = store.rois[widget.selected].uid if is_selected else None
     uids_replaced = {}
+    value = BRUSH_ERASE if brush.erasing else BRUSH_PAINT
     widget._push_undo()
     for z, mask in masks.items():
         plane = store.plane_of({**channel_pos, widget.zdim: z}) if widget.zdim is not None else widget.z
@@ -902,7 +982,7 @@ def commit_stroke_side(state: StackAnnotator) -> None:
                 store.set_class(index_new, class_index)
         for uid in uids_touched if brush.erasing else uids_touched[:1]:
             index = store.uid_index(uid)
-            mask_new = store.mask(index) & ~mask if brush.erasing else store.mask(index) | mask
+            mask_new = apply_brush(keep=store.mask(index), brush=mask * np.uint8(value))
             index_new = replace_pixels(widget=widget, index=index, mask=mask_new)
             uids_replaced[uid] = None if index_new is None else store.rois[index_new].uid
         if uid_select is None and plane == widget.z and index_new is not None:
@@ -1010,13 +1090,22 @@ def over_imgui() -> bool:
     return imgui.get_current_context() is not None and imgui.get_io().want_capture_mouse
 
 
+def stroke_point(state: StackAnnotator, view: str, event) -> Optional[tuple]:
+    """The pointer as ``(column, row)`` on ``view``'s stroke image, pixel centres at whole numbers; ``None`` off the subplot."""
+    pos = state.widget.figure[SUBPLOTS_BRUSH[view]].map_screen_to_world((event.x, event.y))
+    if pos is None:
+        return None
+    offset = state.brush.previews[view].offset
+    return float(pos[0] - offset[0]), float(pos[1] - offset[1])
+
+
 def view_under(state: StackAnnotator, event) -> tuple:
-    """``(view, (column, row))`` of the brush view under the pointer, in that view's stroke pixels, else ``(None, None)``."""
-    for view, subplot in SUBPLOTS_BRUSH.items():
-        pos = state.widget.figure[subplot].map_screen_to_world((event.x, event.y))
+    """``(view, (column, row))`` of the brush view under the pointer, on that view's stroke image, else ``(None, None)``."""
+    for view in SUBPLOTS_BRUSH:
+        point = stroke_point(state=state, view=view, event=event)
         n_rows, n_columns = state.brush.strokes[view].shape
-        if pos is not None and 0 <= pos[0] < n_columns and 0 <= pos[1] < n_rows:
-            return view, (int(pos[0]), int(pos[1]))
+        if point is not None and -0.5 <= point[0] < n_columns - 0.5 and -0.5 <= point[1] < n_rows - 0.5:
+            return view, point
     return None, None
 
 
@@ -1028,9 +1117,9 @@ def on_pointer(state: StackAnnotator, event) -> None:
     figure = widget.figure
     if event.type == "pointer_move":
         if brush.painting:
-            pos = figure[SUBPLOTS_BRUSH[brush.view]].map_screen_to_world((event.x, event.y))
-            if pos is not None:
-                stamp(state=state, point=(int(pos[0]), int(pos[1])))
+            point = stroke_point(state=state, view=brush.view, event=event)
+            if point is not None:
+                stamp(state=state, point=point)
         return
     if event.type == "pointer_down":
         state.press = (event.x, event.y)
@@ -1065,12 +1154,13 @@ def on_pointer(state: StackAnnotator, event) -> None:
         return
     y, x = state.crosshair
     z = None
+    ## NOTE: stroke row r of a side view holds the depths r to r + 1 from the top of plane 0, and its centre is at r
     if view == "xy":
-        x, y = point
+        x, y = (int(round(value)) for value in point)
     elif view == "xz":
-        x, z = point[0], int(point[1] / state.z_scale)
+        x, z = int(round(point[0])), int((point[1] + 0.5) / state.z_scale)
     else:
-        y, z = point[1], int(point[0] / state.z_scale)
+        y, z = int(round(point[1])), int((point[0] + 0.5) / state.z_scale)
     move_crosshair(state=state, y=y, x=x, z=None if z is None else min(z, state.arr.shape[-3] - 1))
 
 
@@ -1147,26 +1237,65 @@ def draw_panel(state: StackAnnotator) -> None:
     changed_alpha, state.alpha_volume = imgui.slider_float("##stack_opacity", state.alpha_volume, 0.0, 1.0, "opacity %.2f")
     if changed_alpha:
         state.nd_images["volume"].graphic.alpha = state.alpha_volume
-    imgui.same_line()
+    width_box = imgui.get_frame_height() + imgui.get_style().item_inner_spacing.x
+    same_line_if_fits(width_box + imgui.calc_text_size("surfaces").x)
     changed_surfaces, state.show_surfaces = imgui.checkbox("surfaces", state.show_surfaces)
     if changed_surfaces:
         apply_class_display(state=state)
-    imgui.same_line()
+    same_line_if_fits(width_box + imgui.calc_text_size("crosshair (g)").x)
     changed_crosshair, visible = imgui.checkbox("crosshair (g)", state.show_crosshair)
     if changed_crosshair:
         show_crosshair(state=state, visible=visible)
     if imgui.is_item_hovered():
         imgui.set_tooltip("Show the lines where XZ and YZ cut XY, and where the slice on screen sits in XZ, YZ and 3D (g)")
-    imgui.same_line()
+    same_line_if_fits(width_box + imgui.calc_text_size("slices").x)
     changed_slices, state.show_slices = imgui.checkbox("slices", state.show_slices)
     if imgui.is_item_hovered():
         imgui.set_tooltip("The XY, XZ and YZ slices through the crosshair as planes in 3D, outlined in their guide colours.")
     if changed_slices:
         for graphic in (*state.graphics_slice.values(), *state.outlines_slice.values()):
             graphic.visible = state.show_slices
+    draw_scan_controls(state=state)
     draw_trace_controls(state=state)
     imgui.separator()
     widget.draw_rois()
+
+
+def draw_scan_controls(state: StackAnnotator) -> None:
+    """The scan placed on the stack: show or hide its ROIs, step from one to the next, and its match."""
+    if state.scan_source is None:
+        return
+    imgui.separator_text(f"Scan {state.scan_source.unit_key.rsplit('/', 1)[-1]}")
+    placement, layer = state.placement, state.scan
+    if layer is None:
+        if state.scan_job is not None:
+            imgui.text_disabled("placing on the stack ...")
+        elif placement is None:
+            imgui.text_disabled("not placed on this stack")
+        elif not placement.placed:
+            imgui.text_disabled(f"not placed (match {placement.score:.2f})")
+        else:
+            imgui.text_disabled(f"no ROI inside the stack (match {placement.score:.2f})")
+        return
+    changed, layer.visible = imgui.checkbox("ROIs", layer.visible)
+    if changed:
+        show_scan_position(state=state, indices=state.viewer.ndwidget.indices)
+    for label, step in (("##scan_previous", -1), ("##scan_next", 1)):
+        imgui.same_line()
+        if imgui.arrow_button(label, imgui.Dir.left if step < 0 else imgui.Dir.right):
+            go_to_scan_roi(state=state, index=(state.scan_roi + step) % len(layer.records))
+        if imgui.is_item_hovered():
+            imgui.set_tooltip("Move the crosshair and the slice to the scan's previous or next ROI.")
+    record = layer.records[state.scan_roi]
+    imgui.same_line()
+    imgui.text(f"ROI {record['roi'] + 1}   slice {record['slice'] + 1}")
+    n_rois = len(layer.records)
+    imgui.text_disabled(
+        f"{n_rois} ROI{'s' if n_rois != 1 else ''}, match {placement.score:.2f},"
+        f" {'confirmed' if placement.confirmed else 'unconfirmed'}"
+    )
+    if imgui.is_item_hovered():
+        imgui.set_tooltip(placement_summary(placement))
 
 
 def draw_trace_controls(state: StackAnnotator) -> None:
