@@ -32,7 +32,6 @@ from mbo_utilities.gui.imgui.motion import MOTION_COLORS
 from mbo_utilities.gui.roi._shared import (
     _TRACE_MODES,
     BEHAVIOR_PLOT_HEIGHT,
-    DEFLECTION_MODES,
     NOISE_LABELS,
     traces_panel_height,
 )
@@ -399,9 +398,9 @@ class TracesPanelMixin:
             self.show_motion = on
         imgui.end_disabled()
         tooltip(
-            f"{motion.y_label}: the motion correction the whole recording went through, as a panel over the traces"
+            f"Plot the motion correction ({motion.y_label}) over the traces."
             if motion is not None
-            else "This recording carries no motion correction."
+            else "This recording has no motion correction."
         )
         imgui.same_line(0, em(0.8))
         imgui.begin_disabled(behavior is None)
@@ -412,12 +411,9 @@ class TracesPanelMixin:
             self.show_behavior = on
         imgui.end_disabled()
         tooltip(
-            f"{behavior.source}: what the animal did during the recording "
-            f"({', '.join([*behavior.signals, *behavior.events, *behavior.epochs])}), over the traces, its epochs "
-            "shaded behind them"
+            f"Plot the behavior log ({behavior.source}) over the traces."
             if behavior is not None
-            else "No behavior log was found for this recording: a file named after its subject and day, beside it or "
-            "in a behavior folder."
+            else "No behavior log was found beside this recording."
         )
         rows = (
             []
@@ -433,33 +429,20 @@ class TracesPanelMixin:
             changed, sel = imgui.combo(
                 "##trace_kind", kinds.index(current), list(kinds)
             )
-            tooltip(
-                "What each row shows, one line per row: dff (its pipeline's dF/F, or one computed here), raw (F "
-                "alone), neuropil (Fneu alone), raw - neuropil (F minus the pipeline's share of Fneu), spikes, "
-                "denoised, z-score. A row without that kind shows its pipeline's default."
-            )
+            tooltip("The trace kind plotted. A row without it shows its pipeline's default.")
             if changed:
                 self.kind = kinds[sel]
             imgui.same_line(0, em(0.4))
             changed, on = imgui.checkbox("flip##trace_flip", self.flip)
             if changed:
                 self.flip = on
-            tooltip(
-                "Turn every row over: raw and neuropil about their mean (undoing the viewer's Invert Deflection "
-                "when that is on), dF/F, z-score, denoised and spikes negated"
-            )
+            tooltip("Plot every row upside down.")
             imgui.same_line(0, em(0.4))
             if imgui.small_button("Trace##trace_settings"):
-                imgui.open_popup("##trace_settings")
-            subtract, invert = self.deflection()
-            tooltip(
-                "How the rows' measured traces are shown: mean subtraction "
-                f"({'on' if subtract else 'off'}) and inversion ({'on' if invert else 'off'}), each the viewer's or "
-                "set here, and the baseline, noise and slow drift of a dF/F or z-score computed here (from raw - "
-                "neuropil when the row has a neuropil, from the raw trace otherwise). A pipeline's own dF/F, "
-                "z-score and denoised trace are shown as it wrote them."
-            )
-            self._draw_trace_settings(rows)
+                self._trace_settings_open = not self._trace_settings_open
+            tooltip("Mean subtraction, inversion, and the dF/F and z-score settings.")
+            below = imgui.get_item_rect_max().y + imgui.get_style().item_spacing.y
+            self._draw_trace_settings(rows, imgui.ImVec2(imgui.get_item_rect_min().x, below))
         vholding, vevery, vrun = self._vnoiser_rows()
         show_vnoiser = vrun is not None and self.show_vnoiser
         if vrun is not None or self._shows_trace_unit():
@@ -471,20 +454,13 @@ class TracesPanelMixin:
             imgui.end_disabled()
             unit = self.unit or "this recording"
             if vrun is None:
-                tooltip(
-                    f"No vnoiser run of {unit} is loaded. When one is, its domains show here in a panel of their "
-                    "own, under the recording's trace."
-                )
+                tooltip(f"No vnoiser run of {unit} is loaded.")
             elif vholding:
                 tooltip(
-                    f"vnoiser's {', '.join(t.label for t in vholding)} (the domain holding ROI {self.slice.z}) from "
-                    f"{Path(vrun).name}, in a panel of its own under the recording's trace"
+                    f"Plot {', '.join(t.label for t in vholding)} from {Path(vrun).name} under the trace."
                 )
             else:
-                tooltip(
-                    f"No domain of {Path(vrun).name} holds ROI {self.slice.z}; its panel stays empty here. "
-                    f"Domains: {', '.join(t.label for t in vevery)}"
-                )
+                tooltip(f"No domain of {Path(vrun).name} holds ROI {self.slice.z}.")
             if show_vnoiser:
                 vkinds = self.kind_options(vevery)
                 current = (
@@ -497,30 +473,20 @@ class TracesPanelMixin:
                 changed, sel = imgui.combo(
                     "##vnoiser_kind", vkinds.index(current), list(vkinds)
                 )
-                tooltip(
-                    "What the vnoiser panel shows of the run's domain, as the run wrote it: denoised (the trace "
-                    "its curation and peaks use), dff, zscore, raw (the domain's F)"
-                )
+                tooltip("The trace kind the vnoiser panel plots.")
                 if changed:
                     self._vnoiser_kind = vkinds[sel]
         if callable(getattr(self.host, "reference_view", None)):
             imgui.same_line(0, em(0.8))
             if imgui.small_button("Reference image##traces"):
                 self.host.reference_view()
-            tooltip(
-                "The picture this recording's lines or patches were drawn on, with them drawn and the slider's ROI "
-                "thick. Click one there to select it."
-            )
+            tooltip("Show the ROIs on the image they were drawn on.")
         spike_target = self._spike_target(rows)
         if spike_target is not None:
             imgui.same_line(0, em(0.8))
             if imgui.small_button("Spike average##traces"):
                 self._open_spike_average(*spike_target)
-            tooltip(
-                "This ROI averaged around its spikes (its run's detected events, the events its curation accepts, "
-                "or its trace over a threshold): the movie, the trace and every motion correction, in a window "
-                "of its own"
-            )
+            tooltip("Open this ROI's spike-triggered average in a new window.")
         for window in list(self._windows):
             state = window.poll()
             if state is not None:
@@ -536,8 +502,7 @@ class TracesPanelMixin:
                 + f"{target[0]}, frame {self.current_frame()}{window}"
             )
             tooltip(
-                "drag pans, scroll zooms, double-click fits, right-click for autofit and the x unit · shift+scroll "
-                "zooms x only, alt+scroll zooms y only"
+                "Drag pans, scroll zooms (shift: x only, alt: y only), double-click fits, right-click sets the x unit."
             )
         elif self.pending_traces is not None:
             self.pending_traces()
@@ -633,40 +598,46 @@ class TracesPanelMixin:
             self._trace_unit = (src, row is not None and is_trace_unit(row))
         return self._trace_unit[1]
 
-    def _draw_trace_settings(self, rows) -> None:
-        """The popup setting how the rows' measured traces are shown: mean
-        subtraction and inversion (the viewer's, or set here), the baseline
-        of a dF/F computed here and the z-score's slow drift and noise. The
-        dF/F starts from the first plotted row's pipeline settings and can go
-        back to them.
+    def _draw_trace_settings(self, rows, pos) -> None:
+        """The Trace settings window, opened at ``pos``: mean subtraction and
+        inversion of the measured rows (the viewer's until set here), the
+        baseline of a dF/F computed here and the z-score's slow drift and
+        noise. The dF/F starts from the first plotted row's pipeline settings
+        and can go back to them.
         """
-        if not imgui.begin_popup("##trace_settings"):
+        if not self._trace_settings_open:
+            return
+        imgui.set_next_window_pos(pos, imgui.Cond_.appearing)
+        visible, self._trace_settings_open = imgui.begin(
+            "Trace settings###trace_settings",
+            True,
+            imgui.WindowFlags_.always_auto_resize
+            | imgui.WindowFlags_.no_collapse
+            | imgui.WindowFlags_.no_saved_settings,
+        )
+        if not visible:
+            imgui.end()
             return
         changed = False
-        viewer = self.viewer_deflection()
-        for label, attr, seen, about in (
+        applied = self.deflection()
+        for label, attr, on, about in (
             (
-                "mean subtraction",
+                "subtract mean",
                 "trace_subtract",
-                viewer[0],
-                "F - mean over time: the viewer's Mean Subtraction on the image, or set here",
+                applied[0],
+                "Plot F minus its mean. Follows the image's Mean Subtraction until set here.",
             ),
             (
                 "invert",
                 "trace_invert",
-                viewer[1],
-                "2 mean - F, before any dF/F or z-score: a dimming indicator's events point up. The viewer's "
-                "Invert Deflection on the image, or set here",
+                applied[1],
+                "Plot 2 x mean - F. Follows the image's Invert Deflection until set here.",
             ),
         ):
-            names = [f"as the viewer ({'on' if seen else 'off'})", "off", "on"]
-            imgui.set_next_item_width(em(10))
-            moved, idx = imgui.combo(
-                f"{label}##{attr}", DEFLECTION_MODES.index(getattr(self, attr)), names
-            )
+            moved, on = imgui.checkbox(f"{label}##{attr}", on)
             tooltip(about)
             if moved:
-                setattr(self, attr, DEFLECTION_MODES[idx])
+                setattr(self, attr, "on" if on else "off")
                 changed = True
         if self.dff is None:
             self.dff = replace(
@@ -679,12 +650,7 @@ class TracesPanelMixin:
         moved, idx = imgui.combo(
             "baseline##dff_method", methods.index(d.method), list(DFF_METHODS.values())
         )
-        tooltip(
-            "F0 under dF/F = (F - F0) / F0. rolling max-min: suite2p's, the rolling max of the rolling min of "
-            "a smoothed F. rolling percentile: that percentile of F in a moving window. Gaussian low-pass: the "
-            "voltage archive's. bleaching fit: an exponential decay fitted to F. fixed window: the mean over "
-            "a stretch of the recording, MESc's F0. static percentile: one value for the whole row."
-        )
+        tooltip("The estimate of F0 in dF/F = (F - F0) / F0.")
         if moved:
             d.method = methods[idx]
             changed = True
@@ -724,10 +690,7 @@ class TracesPanelMixin:
             noises.index(d.noise),
             [NOISE_LABELS[n] for n in noises],
         )
-        tooltip(
-            "What the z-score divides by: the SD of what is left after the slow drift, or 1.4826 x its median "
-            "absolute deviation, which spikes do not inflate"
-        )
+        tooltip("The noise the z-score divides by: the SD, or 1.4826 x the median absolute deviation.")
         if moved:
             d.noise = noises[idx]
             changed = True
@@ -735,9 +698,7 @@ class TracesPanelMixin:
         moved, value = imgui.input_float(
             "slow drift (s)##z_slow", d.slow_s, 0.5, 5.0, "%.2f"
         )
-        tooltip(
-            "A Gaussian of this many seconds taken off the dF/F first; 0 takes off its mean"
-        )
+        tooltip("Width of the Gaussian baseline taken off dF/F before the z-score. 0 takes off the mean.")
         if moved:
             d.slow_s = max(0.0, value)
             changed = True
@@ -748,7 +709,7 @@ class TracesPanelMixin:
             changed = True
         if changed:
             self._redisplay()
-        imgui.end_popup()
+        imgui.end()
 
     def _member_line(self, member) -> tuple | None:
         """The one trace key a group member plots: a pixel average's row,

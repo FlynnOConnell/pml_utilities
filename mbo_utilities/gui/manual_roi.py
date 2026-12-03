@@ -315,6 +315,7 @@ class ManualRoiWidget(
         self.dff: DffSettings | None = None  # None keeps each pipeline's
         self.trace_subtract = "viewer"  # DEFLECTION_MODES
         self.trace_invert = "viewer"
+        self._trace_settings_open = False
         self.show_vnoiser = (
             True  # the vnoiser run of the recording on screen, a panel under the traces
         )
@@ -356,7 +357,7 @@ class ManualRoiWidget(
         self.strip = TopStrip(iw.figure) if self._own_strip else strip
         self.strip.add_hook(self._frame)
         self._traces_panel = TopPanel(
-            "traces", "Traces", self.draw_traces, PANEL_HEIGHT, 11, occupied=self.has_traces
+            "traces", "Traces", self.draw_traces, PANEL_HEIGHT, 11, occupied=self.shows_traces
         )
         self.strip.register(self._traces_panel)
 
@@ -447,8 +448,12 @@ class ManualRoiWidget(
         return self.model.traces
 
     def has_traces(self) -> bool:
-        """True once any trace is measured or loaded; until then the Traces tab takes no room."""
+        """True once any trace is measured or loaded."""
         return len(self.traces) > 0
+
+    def shows_traces(self) -> bool:
+        """True with a trace measured or loaded, or a scan's rows on their way; until then the Traces tab takes no room."""
+        return len(self.traces) > 0 or self.pending_traces is not None
 
     @property
     def z(self) -> int:
