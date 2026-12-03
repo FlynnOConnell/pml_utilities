@@ -130,7 +130,10 @@ def _cpu_temp() -> float | None:
     """
     if not hasattr(psutil, "sensors_temperatures"):  # NOTE: linux and freebsd only
         return None
-    temps = psutil.sensors_temperatures() or {}
+    try:
+        temps = psutil.sensors_temperatures() or {}
+    except TypeError:  # NOTE: psutil 7.2 raises on a sensor that reads EAGAIN (ath12k_hwmon with the wifi down)
+        return None
     for key in ("coretemp", "k10temp", "cpu_thermal", "acpitz"):
         entries = temps.get(key)
         if entries:
