@@ -155,9 +155,7 @@ def draw_saveas_popup(parent: Any):
                 )
                 if imgui.is_item_hovered():
                     imgui.set_tooltip(
-                        "Path to the dataset inside the .h5 file. "
-                        "'mov' is the H5Array auto-detect default; "
-                        "use whatever your downstream tool expects."
+                        "Path of the dataset inside the .h5 file; the reader finds 'mov' on its own."
                     )
 
             imgui.spacing()
@@ -204,8 +202,7 @@ def _draw_options_popup(parent: Any):
             "Run in background", parent._saveas_background
         )
         set_tooltip(
-            "Run save operation as a separate process that continues after closing the GUI. "
-            "Progress will be logged to a file in the output directory."
+            "Saves in a separate process that keeps running after the window closes."
         )
 
         parent._overwrite = checkbox_with_tooltip(
@@ -231,9 +228,7 @@ def _draw_options_popup(parent: Any):
                 )
             else:
                 imgui.text_unformatted(
-                    "Compute per-plane rigid shifts via phase correlation and "
-                    "apply them on write. GPU (cupy) is used automatically if "
-                    "available, otherwise CPU."
+                    "Aligns each z-plane to its neighbor by a rigid phase-correlation shift, applied on write."
                 )
             imgui.pop_text_wrap_pos()
             imgui.end_tooltip()
@@ -249,8 +244,7 @@ def _draw_options_popup(parent: Any):
             if _changed:
                 parent._axial_max_frames = max(10, _val)
             set_tooltip(
-                "Frames subsampled (evenly spaced) for the time-mean used to\n"
-                "compute plane shifts. 200 is usually plenty."
+                "Evenly spaced frames averaged into the image the plane shifts are computed on."
             )
 
             imgui.set_next_item_width(80)
@@ -311,7 +305,7 @@ def _draw_options_popup(parent: Any):
         imgui.spacing()
         imgui.text("Chunk Size (MB)")
         set_tooltip(
-            "The size of the chunk, in MB, to read and write at a time. Larger chunks may be faster but use more memory.",
+            "Megabytes read and written at a time; larger is faster and uses more memory.",
         )
 
         imgui.set_next_item_width(hello_imgui.em_size(15))
@@ -331,20 +325,17 @@ def _draw_options_popup(parent: Any):
 
             _, parent._zarr_sharded = imgui.checkbox("Sharded", parent._zarr_sharded)
             set_tooltip(
-                "Use sharding to group multiple chunks into single files (100 frames/shard). "
-                "Improves read/write performance for large datasets by reducing filesystem overhead.",
+                "Groups chunks into shard files of 100 frames, so the store has fewer files.",
             )
 
             _, parent._zarr_ome = imgui.checkbox("OME-Zarr", parent._zarr_ome)
             set_tooltip(
-                "Write OME-NGFF v0.5 metadata for compatibility with OME-Zarr viewers "
-                "(napari, vizarr, etc). Includes multiscales, axes, and coordinate transforms.",
+                "Writes OME-NGFF 0.5 metadata, read by napari and vizarr.",
             )
 
             imgui.text("Compression Level")
             set_tooltip(
-                "GZip compression level (0-9). Higher = smaller files, slower write. "
-                "Level 1 is fast with decent compression. Level 0 disables compression.",
+                "GZip level 0-9: higher writes smaller files more slowly, 0 turns compression off.",
             )
             imgui.set_next_item_width(hello_imgui.em_size(10))
             _, parent._zarr_compression_level = imgui.slider_int(
@@ -497,9 +488,7 @@ def _draw_video_options(parent: Any):
     if imgui.button("Sync from preview"):
         _sync_video_options_from_preview(parent)
     set_tooltip(
-        "Pull current values from the preview widget: fps (metadata.fs), "
-        "vmin/vmax (histogram), colormap, mean-subtract toggle, "
-        "temporal projection mode, window size, and gaussian sigma."
+        "Copies the viewer's frame rate, contrast, colormap, mean subtraction, projection window and blur."
     )
     imgui.dummy(imgui.ImVec2(0, 5))
 
@@ -586,27 +575,21 @@ def _draw_video_options(parent: Any):
     if changed and parent._saveas_video_mean_subtract:
         parent._mean_image(0)
     set_tooltip(
-        "Subtract each pixel's mean over the recording from every frame before "
-        "contrast scaling (the viewer's Mean Subtraction image)."
+        "Subtracts each pixel's mean over the recording from every frame, as the viewer's Mean Subtraction does."
     )
 
     _, parent._saveas_video_time_overlay = imgui.checkbox(
         "Time overlay", parent._saveas_video_time_overlay
     )
     set_tooltip(
-        "Draw a clock in the top-left of every frame showing recording time "
-        "(frame_index / fps). The clock always reflects real recording seconds, "
-        "so a sped-up clip ticks faster on screen — useful for showing how fast "
-        "playback is relative to the source."
+        "Draws the recording time (frame / fps) in the top left of every frame."
     )
 
     _, parent._saveas_video_scalebar = imgui.checkbox(
         "Scalebar", parent._saveas_video_scalebar
     )
     set_tooltip(
-        "Draw a scalebar at exactly 10% of frame width in the bottom-left, "
-        "labeled with the matching micron length. Multiply the label by 10 "
-        "to read the full-frame width. Pixel size is taken from arr.dx."
+        "Draws a scale bar 10% of the frame wide in the bottom left, labeled in microns."
     )
 
     imgui.set_next_item_width(hello_imgui.em_size(8))
@@ -615,15 +598,7 @@ def _draw_video_options(parent: Any):
     )
     parent._saveas_video_upscale = max(0, parent._saveas_video_upscale)
     set_tooltip(
-        "Integer magnification of every frame, applied before the scalebar and\n"
-        "clock are drawn so their text is rasterised at the output size instead\n"
-        "of being smeared across a handful of pixels.\n"
-        "\n"
-        "Each source pixel becomes an NxN block (nearest-neighbour): nothing is\n"
-        "interpolated and no detail is invented, so 'lossless' stays exact.\n"
-        "\n"
-        "0 = auto: lifts the short side to 480px (long side capped at 2048px).\n"
-        "Frames already that big are left alone. Set 1 to disable."
+        "Integer magnification by pixel repetition; 0 lifts the short side to 480 px, 1 turns it off."
     )
 
     imgui.set_next_item_width(hello_imgui.em_size(8))
@@ -676,8 +651,7 @@ def _draw_video_options(parent: Any):
         "Colormap", parent._saveas_video_cmap_idx, parent._saveas_video_cmaps
     )
     set_tooltip(
-        "Colormap (cmap-library / fastplotlib names). 'gray' writes grayscale. "
-        "Click 'Sync from preview' to adopt the active fpl cmap if it's not in this list."
+        "Colormap of the movie; 'gray' writes grayscale."
     )
 
     imgui.set_next_item_width(hello_imgui.em_size(14))
@@ -685,18 +659,7 @@ def _draw_video_options(parent: Any):
         "Quality", parent._saveas_video_quality_idx, _VIDEO_QUALITY_PRESETS
     )
     set_tooltip(
-        "Quality preset (libx264), fastest/smallest at the top:\n"
-        "  preview            crf 23, veryfast, yuvj420p  (rough check)\n"
-        "  high               crf 17, medium,   yuvj420p  (slides, talks)\n"
-        "  visually lossless  crf  1, slow,     yuvj420p  (max error 8/255)\n"
-        "  lossless           qp   0, veryslow, yuvj444p  (bit-exact)\n"
-        "\n"
-        "The top three are standard High profile and open anywhere.\n"
-        "'lossless' is High 4:4:4 Predictive: VLC, mpv, ImageJ and ffmpeg\n"
-        "play it, but Chrome, Windows Photos and PowerPoint do not. Pick\n"
-        "'visually lossless' if it has to open in a browser or a deck.\n"
-        "Colormapped movies keep exact color only at 'lossless' (4:4:4).\n"
-        "mpeg4 maps these to -qscale:v 8/4/2/1."
+        "libx264 preset, smallest file first; 'lossless' is bit-exact and does not play in browsers or PowerPoint."
     )
 
     imgui.set_next_item_width(hello_imgui.em_size(12))
@@ -715,18 +678,7 @@ def _draw_selection_section(parent: Any):
         imgui.begin_tooltip()
         imgui.push_text_wrap_pos(imgui.get_font_size() * 35.0)
         imgui.text_unformatted(
-            "Every row takes start:stop:step notation.\n\n"
-            "Format: start:stop or start:stop:step\n"
-            "  start = first index (1-based; empty = 1)\n"
-            "  stop = last index (inclusive; empty = the end)\n"
-            "  step = interval (default 1)\n\n"
-            "To exclude indices, add comma + exclude range:\n"
-            "  1:100,50:60 = 1-100 excluding 50-60\n\n"
-            "Examples:\n"
-            "  1:100 = frames 1-100\n"
-            "  20: = frame 20 to the end\n"
-            "  1:100:2 = every other frame (1,3,5...99)\n"
-            "  1:1000,200:300 = 1-1000 excluding 200-300"
+            "Every row takes start:stop[:step], 1-based and inclusive; 1:100,50:60 is 1-100 without 50-60."
         )
         imgui.pop_text_wrap_pos()
         imgui.end_tooltip()
@@ -904,8 +856,7 @@ def _draw_save_button(parent: Any):
             f"Frame average: {averaged} frames per saved frame",
         )
         set_tooltip(
-            "The output is temporally binned by this factor (change it under"
-            " Options). Timepoints above are counted in averaged frames."
+            "Frames averaged into each saved frame, set under Options; the timepoints above count averaged frames."
         )
 
     if invalid:

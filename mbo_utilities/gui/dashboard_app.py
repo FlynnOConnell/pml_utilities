@@ -195,12 +195,19 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
     shown, the windows and the export settings.
     """
 
-    def __init__(self, path=None, unit: str | None = None, channel: int = 0):
+    def __init__(
+        self,
+        path=None,
+        unit: str | None = None,
+        channel: int = 0,
+        registered: bool = False,
+    ):
         _setup.setup_imgui()
         self.path: Path | None = None
         self.units: list[dict] = []
         self.unit = unit
         self.channel = int(channel)
+        self.registered = bool(registered)
         self.rows: list = []
         self.picked: set[tuple] = set()
         self.view = TraceView()
@@ -287,7 +294,12 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         self.progress = (0, 0)
         self.status = f"loading {unit.rsplit('/', 1)[-1]}"
         self._loading = self._loader.submit(
-            load_rows, self.path, unit, self.channel, self._on_progress
+            load_rows,
+            self.path,
+            unit,
+            self.channel,
+            self._on_progress,
+            registered=self.registered,
         )
 
     def _on_progress(self, i, k, seconds) -> None:
@@ -542,6 +554,12 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
             )
             if changed:
                 self.choose(self.unit, c)
+            imgui.same_line()
+            changed, self.registered = imgui.checkbox("registered", self.registered)
+            if imgui.is_item_hovered():
+                imgui.set_tooltip("Read the unit through its registration files, when it has any.")
+            if changed:
+                self.choose(self.unit)
 
     def _draw_status(self) -> None:
         if self.error:
@@ -934,8 +952,7 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
             if changed:
                 d.method = methods[i]
             imgui.set_item_tooltip(
-                "F0 of dF/F: maxmin is the rolling max of the rolling min of F smoothed by sigma; "
-                "rolling a rolling percentile; gaussian a slow Gaussian; window the mean over a span."
+                "The estimate of F0 in dF/F = (F - F0) / F0."
             )
             for label, name in (
                 ("window (s)", "window_s"),
@@ -967,8 +984,7 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
                 d.noise = noises[i]
         _, v.invert = imgui.checkbox("invert", v.invert)
         imgui.set_item_tooltip(
-            "Turn the measured trace over its mean before dF/F: for an indicator that dims "
-            "with activity (JEDI, ASAP), so events point up."
+            "Flip the trace about its mean before dF/F, for an indicator that dims with activity (JEDI, ASAP)."
         )
         imgui.same_line()
         _, v.flip = imgui.checkbox("flip", v.flip)
@@ -1142,8 +1158,7 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
             )
         imgui.end_disabled()
         imgui.set_item_tooltip(
-            "The panel as shown with the picked ROIs and, with a placed stack, "
-            "every ROI's position as a CSV."
+            "Save the panel as shown and, with a placed stack, the ROI positions as a CSV."
         )
         imgui.same_line()
         if imgui.small_button("Open folder"):
@@ -1325,22 +1340,27 @@ def open_dashboard(
     channel: int = 0,
     frames: int | None = None,
     screenshot=None,
+    registered: bool = False,
 ) -> DashboardApp:
     """Run the dashboard on ``path`` (a ``.mesc``; None opens empty), on
     ``unit`` when given, until its window is closed.
     """
-    app = DashboardApp(path, unit=unit, channel=channel)
+    app = DashboardApp(path, unit=unit, channel=channel, registered=registered)
     app.run(frames=frames, screenshot=screenshot)
     return app
 
 
-def launch_dashboard(path=None, unit: str | None = None) -> tuple[int, str]:
+def launch_dashboard(
+    path=None, unit: str | None = None, registered: bool = False
+) -> tuple[int, str]:
     """Open the dashboard in its own process; returns its pid and the log
     name :class:`~mbo_utilities.gui.launch.LaunchedWindow` watches.
     """
     args = [] if path is None else [str(path)]
     if unit:
         args += ["--unit", str(unit)]
+    if registered:
+        args += ["--registered"]
     log_name = f"dashboard_{Path(str(path)).stem if path else 'empty'}"
     return launch_window("mbo_utilities.gui.dashboard_app", args, log_name), log_name
 
@@ -1357,6 +1377,11 @@ def main(argv: list[str] | None = None) -> None:
         "--channel", type=int, default=0, help="the channel ROIs are read from"
     )
     ap.add_argument(
+        "--registered",
+        action="store_true",
+        help="read the unit through its registration files",
+    )
+    ap.add_argument(
         "--frames", type=int, default=None, help="exit after this many frames"
     )
     ap.add_argument(
@@ -1366,7 +1391,14 @@ def main(argv: list[str] | None = None) -> None:
         help="with --frames: save the last frame",
     )
     args = ap.parse_args(argv)
-    open_dashboard(args.path, args.unit, args.channel, args.frames, args.screenshot)
+    open_dashboard(
+        args.path,
+        args.unit,
+        args.channel,
+        args.frames,
+        args.screenshot,
+        registered=args.registered,
+    )
 
 
 if __name__ == "__main__":

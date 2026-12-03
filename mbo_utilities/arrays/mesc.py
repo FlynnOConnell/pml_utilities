@@ -1338,6 +1338,11 @@ class MescArray(RoiFeatureMixin, ReductionMixin, PhaseCorrectionMixin, Shape5DMi
         """Kwargs `imread` needs to re-open this exact unit in another process."""
         return {"unit": self.unit_key}
 
+    @property
+    def planes(self) -> list[int]:
+        """The unit's Z entries on this array's Z axis, 1-based: every one, or the one ``roi=N`` picked."""
+        return [z + 1 for z in self._z_indices(slice(None))]
+
     def _shape5d(self) -> tuple[int, int, int, int, int]:
         layout = self._layout
         nz = layout.nz

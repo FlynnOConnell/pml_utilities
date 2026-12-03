@@ -379,13 +379,7 @@ class PollenCalibrationViewer(BaseViewer):
         imgui.set_cursor_pos_x(imgui.get_cursor_pos_x() + (avail_w - text_w - 20) / 2)
         imgui.text_colored(imgui.ImVec4(0.8, 0.6, 0.2, 1.0), text)
         set_tooltip(
-            "Manual pollen calibration mode.\n\n"
-            "Click on the same pollen bead in each beamlet.\n"
-            "The viewer will show one beamlet at a time.\n\n"
-            "Navigation:\n"
-            "  - Drag to pan the view\n"
-            "  - Scroll wheel to zoom\n"
-            "  - Single click (no drag) to mark bead position"
+            "Click the same pollen bead in each beamlet; drag pans, scroll zooms."
         )
 
         imgui.spacing()

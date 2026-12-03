@@ -13,6 +13,7 @@ from imgui_bundle import icons_fontawesome as fa
 from imgui_bundle import imgui, imgui_ctx
 
 from mbo_utilities.gui._dialogs import start_open_prompt
+from mbo_utilities.gui.widgets.pipelines.registration import can_register, open_registration
 from mbo_utilities.gui.widgets.process_manager import get_process_manager
 from mbo_utilities.gui.widgets.widget_toggles import draw_widgets_menu
 
@@ -55,6 +56,10 @@ def draw_menu_bar(parent: Any):
                     0
                 ]:
                     parent._saveas_popup_open = True
+                if imgui.menu_item(
+                    "Registration", "", p_selected=False, enabled=can_register(parent)
+                )[0]:
+                    open_registration(parent)
                 imgui.separator()
                 if imgui.menu_item("Options", "", p_selected=False, enabled=True)[0]:
                     parent._show_options_popup = True
@@ -284,7 +289,6 @@ def draw_keybinds_popup(parent: Any):
             ("p / Enter", "Toggle side panel"),
             ("Space", "Play / pause"),
             ("v", "Reset vmin/vmax"),
-            ("Shift + V", "Toggle auto-contrast on Z"),
             ("c", "Toggle fix scan-phase"),
             ("Shift + C", "Toggle sub-pixel scan-phase"),
             ("", ""),

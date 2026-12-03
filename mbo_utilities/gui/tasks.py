@@ -1086,6 +1086,7 @@ def task_vnoiser(args: dict, logger: logging.Logger) -> None:
             channel=int(args.get("channel") or 0),
             frames=None if frames is None else (int(frames[0]), int(frames[1])),
             planes=args.get("planes"),
+            registered=bool(args.get("registered")),
             save_cwt=settings.runtime.save_cwt,
             settings=settings,
             detect=settings.events.detect,
@@ -1109,10 +1110,45 @@ def task_vnoiser(args: dict, logger: logging.Logger) -> None:
         raise
 
 
+def task_register(args: dict, logger: logging.Logger) -> None:
+    """Estimate the rigid shifts of each z-plane in ``outputs`` (1-based plane to its file) with ``mbo_utilities.masknmf.register_plane``."""
+    outputs = {int(plane): Path(path) for plane, path in args["outputs"].items()}
+    monitor = TaskMonitor(next(iter(outputs.values())).parent, uuid=args.get("_uuid"))
+    monitor.update(0.01, "Opening the recording...")
+    try:
+        from mbo_utilities.masknmf import register_plane
+
+        arr = imread(args["input_path"], **(args.get("reader_kwargs") or {}))
+        logger.info(f"Input: {args['input_path']} {args.get('reader_kwargs') or {}}")
+        for n, (plane, path) in enumerate(sorted(outputs.items())):
+            logger.info(f"Output: {path}")
+            register_plane(
+                arr,
+                path,
+                channel=int(args.get("channel") or 1),
+                plane=plane,
+                reference_frames=args.get("reference_frames"),
+                max_shifts=tuple(args["max_shifts"]),
+                device=args.get("device", "auto"),
+                progress_callback=functools.partial(_plane_progress, monitor, n, len(outputs), plane),
+            )
+        monitor.finish(f"{len(outputs)} registration file(s) written.")
+    except Exception as e:
+        monitor.fail(str(e), details={"traceback": traceback.format_exc()})
+        logger.exception(f"registration failed: {e}")
+        raise
+
+
+def _plane_progress(monitor, n: int, n_planes: int, plane: int, fraction: float, message: str) -> None:
+    """One plane's progress as its share of a task over ``n_planes``."""
+    monitor.update((n + fraction) / n_planes, f"plane {plane}: {message}")
+
+
 TASKS = {
     "save_as": task_save_as,
     "suite2p": task_suite2p,
     "masknmf": task_masknmf,
+    "register": task_register,
     "vnoiser": task_vnoiser,
     "isoview": task_isoview,
     "isoview_correct": task_correct_stack,

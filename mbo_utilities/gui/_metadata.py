@@ -28,7 +28,7 @@ _DISABLED_COLOR = imgui.ImVec4(0.9, 0.4, 0.4, 1.0)
 
 METADATA_TOOLTIPS: dict[str, str] = {
     "roi_groups": "ROI scan regions defined in ScanImage. Each group contains position, size, and scan parameters for a multi-ROI acquisition.",
-    "roi_mode": "How multi-ROI data is handled: concat_y stitches ROIs horizontally, separate keeps them as individual files.",
+    "roi_mode": "concat_y stitches the ROIs side by side; separate keeps one file per ROI.",
 }
 
 _metadata_search_filter = ""
@@ -420,11 +420,8 @@ def draw_metadata_inspector(metadata: dict, data_array=None):
                 imgui.begin_tooltip()
                 imgui.push_text_wrap_pos(imgui.get_font_size() * 30.0)
                 imgui.text_unformatted(
-                    "Hover parameter names to see aliases.\n\n"
-                    "Imaging parameters (green) have standardized aliases for "
-                    "compatibility with ImageJ, OME-TIFF, OME-Zarr, and other systems.\n\n"
-                    "Acquisition parameters (orange) describe the recording mode.\n\n"
-                    "imread/imwrite handles all alias conversions automatically."
+                    "Hover a parameter name to see its aliases; imaging parameters are green, "
+                    "acquisition parameters orange."
                 )
                 imgui.pop_text_wrap_pos()
                 imgui.end_tooltip()

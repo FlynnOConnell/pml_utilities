@@ -26,7 +26,7 @@ pml_utilities/
 │   ├── metadata/             # canonical vocabulary, alias resolution, OutputMetadata
 │   ├── pipeline_registry.py  # PipelineInfo + entry-point loading
 │   ├── results.py            # the results zarr every pipeline molds into + ResultsArray (§7.5)
-│   ├── masknmf/              # plane_view + run_planes: masknmf's own pipelines per plane, then the results zarr
+│   ├── masknmf/              # plane_view + run_planes: masknmf's own pipelines per plane, then the results zarr; registration.py: one rigid shifts file per z-plane
 │   ├── vnoiser/              # pipeline package: params / runner / outputs
 │   ├── annotation/           # drawn ROIs: store, OME-NGFF rois zarr, paths, mean traces (measure.py)
 │   ├── dashboard.py          # a .mesc unit's line and drawn-ROI traces (cached), processed, as stacked figures with scale bars; gui/dashboard_app.py is its hello_imgui window (`mbo dashboard`)
@@ -35,7 +35,7 @@ pml_utilities/
 │   │   ├── gateway.py        # `mbo serve`: launcher + one studio_server process per browser session
 │   │   ├── studio_server.py  # one Studio on a BrowserCanvas (canvas_server.py), served over http
 │   │   ├── playhead.py       # one time in seconds shared by every view (§7.6)
-│   │   ├── stack_annotate.py # `mbo stack-annotate`: XY, XZ, YZ and 3D views of a Z-stack over the ROI tool, a brush on all three planes, the trace (stack_trace_layer.py)
+│   │   ├── stack_annotate.py # `mbo stack-annotate`: XY, XZ, YZ and 3D views of a Z-stack over the ROI tool, a brush on all three planes (masknmf's `paint_disk` / `apply_brush`), the trace (stack_trace_layer.py), a MESc scan's ROIs placed on it (stack_scan_layer.py)
 │   │   ├── widgets/pipelines # Run tab: one PipelineWidget per pipeline
 │   │   ├── tasks.py          # worker task table: task_<name>(args, logger)
 │   │   └── _worker.py        # python -m mbo_utilities.gui._worker <task_type> <args_json>
@@ -186,8 +186,18 @@ Read-time views wrap a 5D array and stay 5D: `FrameAveragedView` (temporal binni
 T // N), `PhaseCorrectedView` (bidirectional scan phase), `AxialShiftView` (per-plane
 shifts; changes Y/X when enabled), `InvertedDeflectionView` (float32, `2 * mean -
 frame` about the whole source's temporal mean; the `invert_deflection` read feature,
-the viewer's Invert Deflection as data). `base_array(arr)` unwraps them for
-`isinstance` checks.
+the viewer's Invert Deflection as data), `RegisteredView` (float32; each z-plane's
+frames moved by the shifts of its masknmf registration file, every channel of the
+plane alike, a plane with no file as recorded; `imread(path, registration=True)`
+takes the files in the ROI folder, a list takes those; the innermost view, under any
+frame averaging). `base_array(arr)` unwraps them for `isinstance` checks;
+`registered_view(arr)` is the `RegisteredView` in the chain or None. A registration
+file names the plane of the recording it was estimated on, so a reader whose
+selection moves planes along Z says which it holds (`MescArray.planes`, 1-based,
+under `roi=N`; `recording_planes(arr)` reads it) and the shifts follow the plane; a
+file of another frame count, of a plane not on the Z axis, or of another recording
+of the same file (a `reader_kwargs` entry both name with different values) is
+refused.
 
 Four objects deliberately report a different rank:
 
@@ -225,8 +235,8 @@ never branch on rank.
 `can_open` must be cheap (suffix, header, sidecar presence) and never raise. Add a
 class by listing it in `pyproject.toml` under `[project.entry-points."mbo_utilities.lazy_arrays"]`.
 
-Read-time kwargs `channel`, `frame_average`, `squeeze` are consumed by `imread`
-itself; `unit` (MESc), `dataset` (H5), `dims` (TIFF/NumPy/Zarr) reach the class and
+Read-time kwargs `channel`, `frame_average`, `registration`, `squeeze` are consumed
+by `imread` itself; `unit` (MESc), `dataset` (H5), `dims` (TIFF/NumPy/Zarr) reach the class and
 round-trip through `arr.reader_kwargs`.
 
 ### 5.6 Writers: what goes on disk
@@ -283,7 +293,7 @@ source):
 
 | Field | Meaning |
 |-------|---------|
-| `source` | the stage, as a plot labels it: `RTMC` for an AOD scan, `suite2p` for a suite2p run, `masknmf` when its per-frame offsets land |
+| `source` | the stage, as a plot labels it: `RTMC` for an AOD scan, `suite2p` for a suite2p run, `masknmf` for a `RegisteredView`'s registration files |
 | `unit` | `um` for the AOD's real-time correction, `px` for a registration's offsets |
 | `traces` | `{label: (t, shift)}`, `t` in seconds on the recording's T axis, one trace per axis; a label starts with its axis letter (`X`, `Z layer 3`) |
 | `planes` | `{label: z}` for a stage that ran per z-plane; a label left out applies to every plane |
@@ -595,7 +605,7 @@ at:
 | Key | Meaning |
 |-----|---------|
 | `input_path` | `arr.source_path` |
-| `reader_kwargs` | `source_reader_kwargs(arr)`: `unit`, `dataset`, `dims`, `frame_average`, `channel` |
+| `reader_kwargs` | `source_reader_kwargs(arr)`: `unit`, `dataset`, `dims`, `frame_average`, `channel`, `registration` (the files the viewer read through) |
 | `timepoints`, `planes`, `channels` | 1-based selection from `to_lsp_kwargs` |
 | `fix_phase`, `use_fft`, `phasecorr_method`, `mean_subtraction`, `invert_deflection` | read features, applied by `apply_read_features` |
 | `output_path` | output directory |
@@ -655,7 +665,12 @@ scan leaves it whole), never as a shorter
 array, so what is kept stays on the recording's clock: `load_rows` stamps
 `RoiTrace.frames`, the vnoiser run and preview start each scan there and a
 trimmed run records `trim_s` and `scan_frames` per scan in its source block
-(`results.unit_frames` reads a unit's window back). The vnoiser tab seeds
+(`results.unit_frames` reads a unit's window back). A run with `registered` (the
+task's `registered`, the viewer's Registered whatever scan is on screen; `mbo
+vnoiser --registered`) reads
+each scan through its registration files (§5.4) and names them per scan under
+`registration` in the source block; a run's line means stand in for a unit's rows
+only when both were read through the same files. The vnoiser tab seeds
 from the shown scan's layout before the newest run, Save and Run write the ticked
 scans' layout (`put`; block ticks as given, a layout's first scan is not a file
 block start), and showing a scan of another layout brings its table; `mbo vnoiser`
@@ -881,7 +896,9 @@ layer.
   one door that takes a file, a folder holding one, or a pipeline's native folder.
   `imread` returns a `ResultsArray` (`results.py`, `PRIORITY` 70) for a results file,
   a vnoiser `PF` folder, or a folder holding one (`results_dir_of(path)`); its image
-  is the recording when `results.source` names a reachable file, else a trace raster.
+  is the recording when `results.source` names a reachable file (read through the
+  scan's `registration` files when the block names them, found at their path or by
+  name in the ROI folder; as recorded when one is gone), else a trace raster.
   No pipeline gets an array class of its own: a run's units, traces, ROIs, events and
   images are on `arr.results` (`LazyArray.results`, settable, None by default).
   `ResultsArray` sets it to what it opened; `Suite2pArray` answers
@@ -933,8 +950,8 @@ promotion, rois zarr persistence) over one mixin per concern in `gui/roi/`:
 | `selection` | `SelectionMixin` | selection, the group buffer, labeling, marks, delete, undo |
 | `jobs` | `JobsMixin` | quick and pixel traces (`measure_mean`) on background threads |
 | `traces_panel` | `TracesPanelMixin` | `draw_traces`, `_sync_plot`, the motion and behavior rows, kind and dF/F settings |
-| `trace_table` | `TraceTableMixin` | `draw_trace_table` and its rows, cells, sorting |
-| `curation` | `CurationMixin` | `draw_rois`, `draw_tab`, the labels, on-disk and exchange rows, the filter, `exchange` |
+| `trace_table` | `TraceTableMixin` | the trace rows behind the ROIs table: `_line_rows`, cells, stats |
+| `curation` | `CurationMixin` | `draw_curation`, `draw_tab`, `draw_rois`, the labels, on-disk and exchange rows, the filter, `exchange` |
 
 A mixin has no state of its own and no `__init__`; every attribute is the widget's. A
 test that patches a module global (`measure_mean`) patches the mixin's
@@ -984,7 +1001,7 @@ re-exported from `gui/manual_roi` and listed in its `__all__`.
   `displayed_kind` and `y_label` (the row's `extra["unit"]`, else the profile's)
   report what was drawn. Deflection (`deflect`, about the row's own mean over T) is
   the viewer's Mean Subtraction and Invert Deflection unless the panel's **Trace**
-  popup overrides them (`trace_subtract`, `trace_invert`: `viewer`, `off`, `on`,
+  window overrides them (`trace_subtract`, `trace_invert`: `viewer`, `off`, `on`,
   resolved by `deflection()`); it applies to measured kinds and to a dF/F or z-score
   computed here, never to a pipeline's own kinds. `flip` negates whatever is shown
   and prefixes the label `-`. The plot is masknmf's `TracePlot` (**The stack**
@@ -1011,10 +1028,15 @@ re-exported from `gui/manual_roi` and listed in its `__all__`.
   listed and pinned first until unmarked); every add, delete, mark and deselect is
   one Ctrl+z step (`_undo`). A click picks a drawn ROI before an algo one; ctrl
   toggles a row in the group (`buffer`), shift adds; a group plots one line per
-  member in its `GROUP_COLORS` colour, shared by mask and table row. The ROIs tab is
-  masknmf's Tools panel (guide `h`, keybinds `k`; a Curation tab with
-  OVERLAY, SELECTION, LABELS, TRACE; an ROIs tab with masknmf's filter and table); the
-  Traces tab is the trace table in `draw_roi_table`.
+  member in its `GROUP_COLORS` colour, shared by mask and table row. The tool is masknmf's two
+  tabs, each a tab of the Studio's own bar: Curate (`draw_curation`: guide `h`,
+  keybinds `k`, then OVERLAY, SELECTION, LABELS, TRACE) and ROIs (`draw_tab`:
+  masknmf's filter and the one `draw_roi_table`). The table's sortable rows are the
+  drawn and algo ROIs; pixel averages and the rows that stand for no ROI (a scan's
+  lines, a results file's domains: `_line_rows`) are pinned over them, and a click,
+  ctrl+click or shift+click on one picks what the Traces panel plots. There is no
+  table of traces. A window with no tab bar of its own (`mbo stack-annotate`) draws
+  both under one bar (`draw_rois`).
 - **Draw -> trace.** `ManualRoiWidget(auto_trace=True)` traces every ROI the moment it
   is added (its mean at the trace coordinates); no tab is selected for the user. The
   TRACE section traces every drawn or marked ROI the way the widget is set
@@ -1053,12 +1075,18 @@ re-exported from `gui/manual_roi` and listed in its `__all__`.
   carry `z = k`, `c` = the channel read, and the position in `extra` (`line`,
   `POSITION_KEYS`); the label is the ROI alone. Hovering a row lists the line's ends, length and sample spacing
   (`ManualRoiWidget._line_position` over `MescArray.line_positions`, the reader's
-  cached facet; a results file's line rows get theirs stamped at load).
+  cached facet; a results file's line rows get theirs stamped at load). A scan on
+  screen turns the ROI tool on (`attach_standard_traces`) until the Widgets menu has
+  set it either way, and the Traces panel shows while the rows are computed
+  (`shows_traces`).
 - **Placement.** `analysis/mesc_placement.place_scan` measures one scan on one stack:
   stored position + the shift that lands its picture on the stack (none under
   `NCC_PASS`), + the mean RTMC only when the ROIs' time means fit the stack better with
   it (`with_rtmc`), on the channel they fit best, never the one on screen. `confirmed`
   is that fit beating random offsets. A picture rotated against its stack is not placed.
+  `mesc_reference.place_rois(mesc, stack_path, stack_key)` is one scan on one stack, the
+  placement and its `image_overlays` at that shift; the reference image, the dashboard and
+  `mbo stack-annotate --scan` all draw from it, in `overlay_rgb`'s colours.
 - **Reference image.** `gui/mesc_reference.py` shows where an AOD unit's lines or
   patches sit: `picture_image` is the picture the ROIs were drawn on
   (`background_unit`), `stack_images` every Z-stack `place_scan` placed them on, each
@@ -1085,9 +1113,23 @@ re-exported from `gui/manual_roi` and listed in its `__all__`.
   scans with as many ROIs of that kind); the vnoiser tab takes a table another window
   rewrote on its next poll (`_adopt_domain_file`). The `RTMC` cell is `yes` or `no`
   (`rtmc_on`: `list_mesc_units`' `rtmc` or `rtmc_armed`), detail on hover. Every header carries its meaning
-  (`COLUMN_HELP`); `?` opens `assets/docs/mesc.md`. The header line carries one
-  button per `quick_pipelines` entry (`vnoiser on MUnit_3`) that opens the pipeline
-  seeded from the unit and sliders on screen (§7.2).
+  (`COLUMN_HELP`). The header's second line is the unit on screen and its actions:
+  one button per `quick_pipelines` entry (`vnoiser on MUnit_3`) that opens the
+  pipeline seeded from the unit and sliders on screen (§7.2), and `Registration`.
+  That button, a row's `registered` cell and File > Registration open the
+  Registration window on the unit (`pipelines/registration.py`: `open_registration`,
+  drawn by the host's `draw_registration_popup`, a `PipelineWidget` the Process tab
+  does not list; for any 5D recording with a path), whose Run spawns
+  the `register` task: `masknmf.registration.register_plane` per picked z-plane on
+  the picked channel and the plane's own pixels (`roi_geometry`; a ROI smaller than
+  the frame is zero padded), each writing `<stem>_<unit>_zplane01.registration.hdf5` in the
+  ROI folder (masknmf's `RigidRegistrationArray.export`: shifts, no movie). The
+  cell's checkbox is the host's `registered` (`PreviewDataWidget.registered`), which
+  swaps the viewer onto a `RegisteredView` (§5.4) of the recording's files, so the
+  ROI traces, a scan's line and patch rows, the pipelines and Save As read the
+  registered frames and the `MC` panel shows the files' shifts. A recording with
+  files comes on screen registered until the checkbox is cleared; `base_array` still
+  finds the `MescArray`.
 - **The stack.** The Traces panel is masknmf's `TracePlot` over the viewer's frames
   (seconds when the data has a rate; right-click picks frames or time, autofit, fit
   now), with no autofit so a zoom holds while selecting others; `t` keeps the
@@ -1120,9 +1162,9 @@ re-exported from `gui/manual_roi` and listed in its `__all__`.
   which also seeks the playhead; a widget on a bare viewer makes its own. Every view
   that depends on the channel or z-plane shown subscribes to it and never reads
   `iw.indices` itself: the ROI widget's store plane (`_on_slice` →
-  `RoiModel.set_view`), its overlays and both tables (the ROI table's "this plane"
-  filter turns on when per-plane results load; the trace table lists the slice on
-  screen unless "all slices" is ticked), the host's mean image and auto-contrast,
+  `RoiModel.set_view`), its overlays and its table (the "this plane" filter turns on
+  when per-plane results load, and holds a scan's line rows to the slice on screen),
+  the host's mean image,
   Signal Quality's active plane (`_stats._active_stat`), the Summary Images and
   Diagnostics. Pinned by `tests/test_slice.py`.
 - **Color by.** `RoiModel.column(name)` gives one number per uid (`plane`, `z`, `c`,

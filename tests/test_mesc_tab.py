@@ -103,16 +103,17 @@ def test_unit_row_reports_shape_rate_and_comment(mesc_path):
     assert cells[2] == "timeseries"
     # no outlines and no picture: those columns stay empty; RTMC is off
     assert cells[4:7] == ("-", "-", "no")
-    assert cells[7:12] == ("8", "1", "1", "16", "24")
-    assert cells[12] == "20.0 Hz"
-    assert cells[13] == "0 s"
-    assert cells[14] == "0" and unit_row(first, 1.5)[0][14] == "1.5"
-    assert cells[15].startswith("2023-11-14 ") and "T" not in cells[15]
-    assert cells[16] == "baseline / second line"
+    assert cells[7] == "-" and unit_row(first, registered=True)[0][7] == "yes"
+    assert cells[8:13] == ("8", "1", "1", "16", "24")
+    assert cells[13] == "20.0 Hz"
+    assert cells[14] == "0 s"
+    assert cells[15] == "0" and unit_row(first, 1.5)[0][15] == "1.5"
+    assert cells[16].startswith("2023-11-14 ") and "T" not in cells[16]
+    assert cells[17] == "baseline / second line"
     # numeric columns sort as numbers, not strings
     assert keys[4] == 0 and keys[6] == 0
-    assert keys[7] == 8 and keys[12] == 20.0
-    assert unit_row(second)[1][7] == 16
+    assert keys[8] == 8 and keys[13] == 20.0
+    assert unit_row(second)[1][8] == 16
 
 
 @pytest.fixture(scope="module")
@@ -211,7 +212,7 @@ def test_companions_fold_into_the_scans_row(linked_mesc_path):
         arr.close()
     # the picture cell is one button, which opens the reference image. No
     # popup, and RTMC is plain text, never a button
-    assert f"{IMAGE_ICON} MUnit_0##pic" in BUTTONS and "?##mesc" in BUTTONS
+    assert f"{IMAGE_ICON} MUnit_0##pic" in BUTTONS and "?##mesc" not in BUTTONS
     assert not any(
         b.endswith(("##rtmc", "##picimg", "##stack", "##stackimg")) for b in BUTTONS
     )
@@ -361,7 +362,7 @@ def test_table_draws_every_unit_and_highlights_the_open_one(mesc_path):
     assert "MUnit_0" in TEXTS and "MUnit_1" in TEXTS
     assert "baseline / second line" in TEXTS
     assert "drug on" in TEXTS
-    assert "Click a row to show it." in DISABLED
+    assert "Split ROIs: reopen without --roi to switch units." not in DISABLED
 
 
 def test_split_roi_views_stand_down(mesc_path):
@@ -382,7 +383,6 @@ def test_split_roi_views_stand_down(mesc_path):
         imgui.text_disabled = REAL_TEXT_DISABLED
         arr.close()
     assert "Split ROIs: reopen without --roi to switch units." in DISABLED
-    assert "Click a row to show it." not in DISABLED
 
 
 @pytest.fixture(scope="module")
@@ -477,8 +477,8 @@ def press_annotate_button(label):
     return label.startswith("Annotate in 3D")
 
 
-def test_a_z_stack_on_screen_opens_in_the_stack_annotator(stack_mesc_path, monkeypatch):
-    """The button shows for a Z-stack only and launches `mbo stack-annotate` on that unit in its own process."""
+def test_annotate_in_3d_opens_the_stack_with_the_scan_on_screen_drawn_on_it(stack_mesc_path, monkeypatch):
+    """The button launches `mbo stack-annotate` in its own process: a Z-stack on screen as it is, a scan on screen as `--scan` on the file's one Z-stack."""
     from mbo_utilities.arrays.mesc import MescArray
     from mbo_utilities.gui.run_gui import _squeeze_for_viewer
     from mbo_utilities.gui.widgets import mesc_units
@@ -486,15 +486,16 @@ def test_a_z_stack_on_screen_opens_in_the_stack_annotator(stack_mesc_path, monke
     launched = []
     monkeypatch.setattr(mesc_units, "HAS_SKAN", True)
     monkeypatch.setattr(mesc_units, "launch_window", lambda module, args, log_name: launched.append((module, args)))
-    monkeypatch.setattr(imgui, "small_button", press_annotate_button)
-    for unit in (1, 0):
+    monkeypatch.setattr(imgui, "button", press_annotate_button)
+    stack = ["stack-annotate", str(stack_mesc_path), "--unit", "MSession_0/MUnit_0"]
+    scan = ["--scan", "MSession_0/MUnit_1", "--scan-file", str(stack_mesc_path)]
+    for unit, args in ((1, stack + scan), (0, stack)):
         arr = MescArray(stack_mesc_path, unit=unit)
         try:
             draw_frames(mesc_units.MescTabWidget(FakeParent([_squeeze_for_viewer(arr)], arr.slider_dim_labels)))
         finally:
             arr.close()
-    assert launched[0] == ("mbo_utilities.cli", ["stack-annotate", str(stack_mesc_path), "--unit", "MSession_0/MUnit_0"])
-    assert {args[-1] for _module, args in launched} == {"MSession_0/MUnit_0"}
+        assert launched[-1] == ("mbo_utilities.cli", args)
 
 def pump(widget, seconds: float = 60.0):
     """Poll the ROI widget's background work until it finishes."""

@@ -1,8 +1,7 @@
 """
 Contrast-reset and slider-count contracts for the viewer.
 
-Both reset paths (the playback bar's buttons, the ``v`` shortcut, and
-auto-contrast-on-z) must actually move vmin/vmax onto the data, and the
+Both reset paths (the playback bar's buttons and the ``v`` shortcut) must move vmin/vmax onto the data, and the
 value sample they derive them from must stay bounded on a movie too large
 to read whole.
 
@@ -21,6 +20,7 @@ from mbo_utilities.gui._ndviewer import (
     MboNDViewer,
     _histogram,
     _sample_array,
+    _value_range,
 )
 
 
@@ -172,6 +172,26 @@ class TestSetContrast:
 class _ShapeOnly:
     def __init__(self, ndim):
         self.ndim = ndim
+
+
+class TestValueRange:
+    def test_a_few_hot_pixels_do_not_set_the_range(self):
+        block = np.random.default_rng(0).uniform(1100, 2900, (55, 64, 64))
+        block[54, :3, 0] = 64387
+        lo, hi = _value_range(block)
+        assert lo == block.min() and hi < 3000
+        values, _ = _histogram(block)
+        assert values.sum() > 0
+
+    def test_a_dead_pixel_does_not_set_the_range(self):
+        block = np.random.default_rng(0).uniform(30000, 31000, (256, 256))
+        block[0, 0] = 0
+        lo, hi = _value_range(block)
+        assert lo > 29000 and hi == block.max()
+
+    def test_a_bright_tail_is_kept(self):
+        block = np.random.default_rng(0).exponential(100, (64, 64))
+        assert _value_range(block) == (block.min(), block.max())
 
 
 class TestSliderDims:

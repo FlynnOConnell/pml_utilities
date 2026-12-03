@@ -170,6 +170,7 @@ mbo convert /data/raw output/ --fix-phase            # with phase correction
 | `--order` | Reorder planes before writing (0-based indices into `--planes`) |
 | `--roi-mode` | `concat_y`=stitch, `separate`=one file per ROI (implied by `--roi`) |
 | `--dataset-name` | HDF5 dataset name (`.h5` only, default `mov`) |
+| `--registered` | Read the input through the masknmf registration files in its ROI folder (the GUI guide's Registration section) |
 | `--register-z` | Z-plane registration (Suite3D) |
 | `--reg-max-frames` | register-z: subsample frame count (default 200) |
 | `--reg-chunk-frames` | register-z: streaming batch size (default 10) |
@@ -365,6 +366,7 @@ same baseline durations. One run takes scans of one frame rate.
 | z-score noise | `--noise sd\|mad` | `sd` |
 | denoising | `--no-denoise` stops after the z-score (zarr only) | on |
 | frames | `--timepoints START:STOP` (1-based, inclusive) | every frame |
+| registration | `--registered` reads each scan that has masknmf registration files in its ROI folder through them; the run's source block names the files | as recorded |
 
 `--recommended` sets what new recordings want (the conversion offset and the
 robust z-score); without it every default is the archive's. Without a
@@ -502,6 +504,7 @@ axis behind the `MC` checkbox. `mbo scan.mesc` opens on the first scan the folde
 mbo dashboard path/to/file.mesc                  # pick a unit with ROIs
 mbo dashboard path/to/file.mesc --unit MUnit_28  # open one unit
 mbo dashboard path/to/file.mesc --unit MUnit_28 --channel 1
+mbo dashboard path/to/file.mesc --unit MUnit_28 --registered   # through its registration files
 ```
 
 Opens the trace dashboard (see the GUI guide's MESc section): each line's or
@@ -515,6 +518,7 @@ uv pip install "pml_utilities[annotate]"
 mbo stack-annotate stack.mesc                           # lists the Z-stacks, or opens the only one
 mbo stack-annotate stack.mesc --unit MUnit_1
 mbo stack-annotate stack.zarr --voxel 2 0.5 0.5         # dz dy dx in µm, for a file that stores none
+mbo stack-annotate stack.mesc --unit MUnit_37 --scan MUnit_29   # the scan's ROIs drawn on the stack
 ```
 
 Annotates dendrites, spines and other structures through a Z-stack, in 3D. The
@@ -523,8 +527,9 @@ saving) with XZ, YZ and 3D views of the same stack, a brush that paints on XY,
 XZ and YZ, and an automatic trace of one channel to edit. The `annotate` extra
 adds [skan](https://skeleton-analysis.org) to the `gui` extra.
 
-In The Studio, show a Z-stack from the MESc tab and click **Annotate in 3D**: the
-annotator opens on that unit in its own window. Its ROIs are the unit's rois
+In The Studio's MESc tab, **Annotate in 3D** opens the annotator in its own
+window: on the Z-stack on screen, or, with a scan on screen, on a Z-stack of the
+file with that scan given as `--scan`. Its ROIs are the unit's rois
 zarr, the same file The Studio's ROI tool reads and writes, so ROIs drawn in
 either open in the other. Both write the whole file, so edit them in one window
 at a time.
@@ -537,7 +542,7 @@ at a time.
 | Paint | `b` or **Brush**, drag on XY; the stroke joins the selected ROI on this plane or starts a new one |
 | Paint in depth | brush on, drag on XZ or YZ; every plane the stroke crosses gets it, in the selected ROI's class. A closed loop is filled. The stroke is one brush diameter thick around the crosshair |
 | Erase | brush on, shift + drag takes the stroke out of the selected ROI; on XZ or YZ, out of every ROI of its class |
-| Label | add a label under LABELS in the Curation tab; `1` to `9` or its button labels the selection or the whole group. There are no labels to start with |
+| Label | add a label under LABELS in the Curate tab; `1` to `9` or its button labels the selection or the whole group. There are no labels to start with |
 | Merge | pick ROIs (ctrl / shift + click in the image or the ROIs table), **Merge**; the ones that share a plane become one ROI |
 | Delete several | pick ROIs, **Delete** |
 | Group ROIs | ctrl + click toggles an ROI in the group, shift + click adds one; works with the brush on |
@@ -552,6 +557,7 @@ at a time.
 | Trace | **Trace channel N** under Trace traces the channel on screen in about 8 s: paths (cyan) that meet at junctions, and dashed link proposals (orange) across gaps. XY shows the paths through the plane on screen, 3D shows all. A new trace replaces the old one; ctrl + z brings it back |
 | Pick paths and links | click a line in XY or 3D; shift + click picks more. Not while the brush or the polygon tool is on |
 | Edit the trace | **Delete paths**, **Accept links** (each becomes a path joining the two ends), **Reject links** |
+| See where a scan recorded | `--scan MUnit_29` (`--scan-file` when another `.mesc` holds it): the scan is matched to the stack through its picture, and its lines or patches are drawn on XY on their slice, where XZ and YZ cut them, and in 3D. Under **Scan**, **ROIs** hides them, the arrows move the crosshair and the slice from one ROI to the next, and the last line gives the match and whether the recording confirms it |
 | Everything else | the ROI panel; `k` lists its keys |
 
 Saving writes `<stem>.rois.zarr` beside the stack, label image included (for a

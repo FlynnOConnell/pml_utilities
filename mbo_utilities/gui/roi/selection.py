@@ -63,12 +63,22 @@ class SelectionMixin:
             self.status = f"pick failed: {type(e).__name__}: {e}"
 
     def _row_grouped(self, item) -> bool:
+        if isinstance(item, tuple) and item[0] == "trace":
+            return item[1] in self.trace_sel
         if isinstance(item, tuple):
-            return item in self.pixel_group
+            return item[1:] in self.pixel_group
         return 0 <= item < len(self.rows) and self.rows[item] in self.buffer
 
     def _table_select(self, item):
         """A plain table click: the row alone, or nothing when it already is the selection."""
+        if isinstance(item, tuple) and item[0] == "trace":
+            alone = self.trace_picked and self.trace_sel == {item[1]}
+            self.buffer_clear()
+            self.pixel_group = []
+            self.select_roi(-1)
+            if not alone:
+                self.select_trace(item[1])
+            return
         if isinstance(item, tuple):
             pid = item[1:]
             self.buffer_clear()
@@ -85,7 +95,9 @@ class SelectionMixin:
         self.select_row(item)
 
     def _table_ctrl(self, item):
-        if isinstance(item, tuple):
+        if isinstance(item, tuple) and item[0] == "trace":
+            self.toggle_trace(item[1])
+        elif isinstance(item, tuple):
             pid = item[1:]
             if pid in self.pixel_group:
                 self.pixel_group.remove(pid)
@@ -248,14 +260,16 @@ class SelectionMixin:
         )
 
     def step(self, delta: int):
-        """Up / down: the next or previous row of the ROIs table, on the image, the table and the trace plot."""
-        if self.order.step(delta):
+        """Up / down: the next or previous row of the ROIs table, on the image, the table and the trace plot; its line rows when it has no others."""
+        if not self.rows:
+            self.step_trace(delta)
+        elif self.order.step(delta):
             self.buffer_clear()
             self.select_row(self.order.current)
 
     def step_trace(self, delta: int) -> bool:
-        """Select the next / previous trace row in the table's order, and the ROI behind it."""
-        rows = self._sorted_trace_rows()
+        """Select the next / previous line row of the ROIs table."""
+        rows = self._line_rows()
         if not rows:
             return False
         at = next((i for i, key in enumerate(rows) if key in self.trace_sel), None)
@@ -472,7 +486,15 @@ class SelectionMixin:
                 return
 
     def _table_shift(self, item):
-        if isinstance(item, tuple):
+        if isinstance(item, tuple) and item[0] == "trace":
+            rows = self._line_rows()
+            picked = [i for i, key in enumerate(rows) if key in self.trace_sel]
+            to = rows.index(item[1])
+            start = picked[-1] if picked else to
+            self.trace_sel |= set(rows[min(start, to) : max(start, to) + 1])
+            self.trace_picked = True
+            self._plot_lines_key = None
+        elif isinstance(item, tuple):
             pid = item[1:]
             self._seed_buffer()
             if pid not in self.pixel_group:

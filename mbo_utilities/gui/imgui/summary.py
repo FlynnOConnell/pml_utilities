@@ -272,12 +272,19 @@ class SummaryImageViewer:
         return h
 
     def _draw_toolbar(self, keys: list) -> str:
-        imgui.set_next_item_width(180)
+        # the combo shows a name whole; names wider than 180 px get the row to themselves
+        named = (
+            max(imgui.calc_text_size(key).x for key in keys)
+            + imgui.get_frame_height()
+            + 2 * imgui.get_style().frame_padding.x
+        )
+        imgui.set_next_item_width(max(180, named))
         changed, idx = imgui.combo("image", self._selected, list(keys))
         if changed:
             self._selected = idx
             self._reset_view()
-        imgui.same_line()
+        if named <= 180:
+            imgui.same_line()
         imgui.set_next_item_width(100)
         _, self._cmap_idx = imgui.combo("cmap", self._cmap_idx, list(CMAPS))
         imgui.same_line()

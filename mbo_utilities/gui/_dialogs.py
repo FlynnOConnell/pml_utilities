@@ -305,10 +305,10 @@ def _reset_per_data_state(parent: Any) -> None:
     parent._window_size = 1
     parent._frame_average = 1
     parent._frame_average_source = None  # the un-averaged array is the old file's
+    parent._registration_pending = True
     parent._saveas_frame_average = 1
     parent._s2p_frame_average = 1
     parent._masknmf_frame_average = 1
-    parent._auto_contrast_on_z = False
     parent._saveas_selected_roi = set()
     parent._saveas_rois = False
 

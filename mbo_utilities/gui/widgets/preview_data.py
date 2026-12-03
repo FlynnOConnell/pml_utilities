@@ -55,12 +55,19 @@ from mbo_utilities.gui._stats import (
 from mbo_utilities.gui.playhead import Playhead, TimeAxis
 from mbo_utilities.gui.slice import Slice, viewer_positions
 from mbo_utilities.gui.widgets import draw_all_widgets, get_supported_widgets
+from mbo_utilities.gui.widgets.pipelines.registration import draw_registration_popup
 from mbo_utilities.gui.widgets.gui_logger import GuiLogger, GuiLogHandler
 from mbo_utilities.gui.widgets.imgui_debug import draw_imgui_debug_windows
 from mbo_utilities.gui.widgets.menu_bar import draw_keybinds_popup, draw_menu_bar
 from mbo_utilities.gui.widgets.progress_bar import start_output_capture
-from mbo_utilities.lazy_array import base_array
-from mbo_utilities.preferences import get_gpu_index, get_last_dir, get_mbo_dirs
+from mbo_utilities.lazy_array import base_array, registered_view
+from mbo_utilities.masknmf.registration import registration_files
+from mbo_utilities.preferences import (
+    get_gpu_index,
+    get_last_dir,
+    get_mbo_dirs,
+    get_roi_folder,
+)
 from mbo_utilities.reader import MBO_AVAILABLE_FTYPES
 
 if TYPE_CHECKING:
@@ -104,9 +111,12 @@ def _derive_suite2p_output_dir(fpath) -> str | None:
 
 
 def _base_5d(arr):
-    """Peel ``_ScrubTimingProxy``, ``_SqueezeSingletonDims`` and a ``FrameAveragedView`` back to the 5D array."""
+    """Peel ``_ScrubTimingProxy``, ``_SqueezeSingletonDims`` and a ``FrameAveragedView`` back to the 5D array, a ``RegisteredView`` when the viewer shows the recording registered."""
     from mbo_utilities.arrays import FrameAveragedView
-    from mbo_utilities.gui.run_gui import _ScrubTimingProxy, _SqueezeSingletonDims
+    from mbo_utilities.gui.run_gui import (
+        _ScrubTimingProxy,
+        _SqueezeSingletonDims,
+    )
 
     while True:
         if isinstance(arr, _ScrubTimingProxy):
@@ -166,6 +176,8 @@ class PreviewDataWidget(EdgeWindow):
         None  # the figure's top edge: the menu row and the registered full-width panels
     )
     _frame_average = 1  # the slider handler runs before _reset_per_data_state sets it
+    _registered_wanted = True  # a recording with registration files is shown registered until unticked
+    _registration_pending = True  # the recording on screen has not been checked for registration files
 
     def __init__(
         self,
@@ -530,6 +542,7 @@ class PreviewDataWidget(EdgeWindow):
         self._force_run_tab = False
         self._masknmf_frame_average = 1
         self._show_process_console = False
+        self._registration_open = False
         self._process_console_open = False
         self._process_console_focus = False
         self._process_console_size = imgui.ImVec2(500, 350)
@@ -695,12 +708,16 @@ class PreviewDataWidget(EdgeWindow):
         from mbo_utilities.gui.widgets.widget_toggles import widget_enabled
 
         self.sync_manual_roi(widget_enabled("manual_roi"))
+        if self.manual_roi is None:
+            from mbo_utilities.gui.linescan_viewer import attach_standard_traces
+
+            attach_standard_traces(self)
 
     def sync_manual_roi(self, enabled: bool) -> None:
         """Build or tear down the ROI widget to match the Widgets-menu toggle.
 
         It attaches an overlay to the subplot, puts its Traces panel on the top
-        strip and fills the ROIs and Traces tabs, so it exists only while on.
+        strip and fills the Curate and ROIs tabs, so it exists only while on.
         """
         from mbo_utilities.gui.linescan_viewer import attach_standard_traces
         from mbo_utilities.gui.manual_roi import attach_roi_widget, detach_roi_widget
@@ -926,19 +943,9 @@ class PreviewDataWidget(EdgeWindow):
         return TimeAxis.sampled(arr.fs, self._frame_average or 1)
 
     def _on_slice(self, _event) -> None:
-        """Another channel or z-plane is on screen: its mean image and contrast follow."""
+        """Another channel or z-plane is on screen: its mean image follows."""
         if self._mean_subtraction or self._invert_deflection:
             self._update_mean_subtraction()
-        if self._auto_contrast_on_z and self.image_widget:
-            self.image_widget.reset_vmin_vmax_frame()
-
-    @property
-    def auto_contrast_on_z(self) -> bool:
-        return self._auto_contrast_on_z
-
-    @auto_contrast_on_z.setter
-    def auto_contrast_on_z(self, value: bool):
-        self._auto_contrast_on_z = value
 
     @property
     def frame_average(self) -> int:
@@ -1016,6 +1023,48 @@ class PreviewDataWidget(EdgeWindow):
         )
 
     @property
+    def registered(self) -> bool:
+        """True when the viewer reads the recording through its registration files.
+
+        The array itself is wrapped (``arrays.RegisteredView``, under any frame
+        averaging), so the ROI traces, the pipelines and the writers read the
+        registered frames too. Setting it holds for every recording shown
+        afterwards; one without registration files, or split into one view
+        per ROI, stays as recorded.
+        """
+        return registered_view(self.image_widget.data[0]) is not None
+
+    @registered.setter
+    def registered(self, value: bool):
+        from mbo_utilities.arrays import with_registration
+        from mbo_utilities.gui.linescan_viewer import attach_standard_traces
+
+        self._registered_wanted = bool(value)
+        self._registration_pending = False
+        iw = self.image_widget
+        shown = _base_5d(iw.data[0])
+        if len(iw.data) != 1 or len(getattr(shown, "shape", ())) != 5:
+            return
+        view = registered_view(shown)
+        recorded = shown if view is None else view.source
+        files = registration_files(recorded, get_roi_folder() or None) if value else []
+        if not files and view is None:
+            return
+        indices, window = list(iw.indices), self._window_size
+        # opened before anything on screen is taken down: a file of another recording raises here
+        read = with_registration(recorded, files)
+        if self.linescan_traces is not None:
+            self.linescan_traces.close()
+            self.linescan_traces = None
+        self._apply_frame_average(read, self._frame_average)
+        iw.indices = indices
+        self.window_size = window
+        if self.manual_roi is not None:
+            # a scan's line and patch rows are read again, through the registration
+            attach_standard_traces(self)
+        self.logger.info(f"{'registered' if files else 'as recorded'}: {len(files)} registration file(s)")
+
+    @property
     def window_size(self) -> int:
         """Frames in the temporal projection window."""
         return self._window_size
@@ -1038,7 +1087,7 @@ class PreviewDataWidget(EdgeWindow):
         self._widgets = get_supported_widgets(self)
 
     def _update_mean_subtraction(self):
-        """Rebuild the spatial function; the contrast is left alone so a z-plane change honours auto_contrast_on_z."""
+        """Rebuild the spatial function; the contrast is left alone."""
         self._rebuild_spatial_func()
         self._refresh_image_widget()
 
@@ -1121,6 +1170,7 @@ class PreviewDataWidget(EdgeWindow):
         draw_keybinds_popup(self)
         draw_help_popup(self)
         draw_options_popup(self)
+        draw_registration_popup(self)
         draw_imgui_debug_windows()
         try:
             # the isoview windows need immvision, which some imgui_bundle builds leave out
@@ -1154,6 +1204,17 @@ class PreviewDataWidget(EdgeWindow):
         )
 
         maybe_refresh_raw_projections(self)
+        if self._registration_pending:
+            try:
+                self.registered = self._registered_wanted
+            except (ImportError, OSError, KeyError, ValueError) as e:
+                # no masknmf, or a file of another recording under this one's name; the recording stays as recorded
+                self.logger.warning(f"registration files not applied: {e}")
+            if self.linescan_traces is None and self.manual_roi is not None:
+                from mbo_utilities.gui.linescan_viewer import attach_standard_traces
+
+                # a scan's rows waited for its registration files
+                attach_standard_traces(self)
         for pipeline in list(self._pipeline_instances.values()):
             pipeline.poll()
         self._sync_top_panels()

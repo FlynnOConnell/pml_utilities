@@ -1212,8 +1212,7 @@ class IsoviewPipelineWidget(PipelineWidget):
                     1,
                 )
                 set_tooltip(
-                    "Max additional pyramid levels beyond /0.\n"
-                    "Stops early when Y or X would fall below 64 voxels."
+                    "Pyramid levels written beyond /0, until Y or X would fall below 64 voxels."
                 )
 
     def _draw_consolidate_codec_box(self) -> None:
@@ -1381,9 +1380,7 @@ class IsoviewPipelineWidget(PipelineWidget):
             )
             self._workers = max(1, min(_MAX_WORKERS, new_workers))
             set_tooltip(
-                "Parallel timepoint/tile workers. RAM-bound, not "
-                "CPU-bound: each holds a full 3D volume.\n"
-                f"Start 2–4 and watch RAM (soft cap {_MAX_WORKERS})."
+                f"Timepoints or tiles processed at once; each holds a full 3D volume in RAM (soft cap {_MAX_WORKERS})."
             )
             self._draw_worker_ram_estimate(_CORRECT_RAM_PER_WORKER_X)
 
@@ -1402,9 +1399,7 @@ class IsoviewPipelineWidget(PipelineWidget):
                     1,
                 )
                 set_tooltip(
-                    "Extra downsample levels beyond full-res. More = "
-                    "smoother zoom-out + more disk; stops when an axis "
-                    "< 64 px."
+                    "Downsampled levels written beyond full resolution, until an axis would fall below 64 px."
                 )
 
     def _draw_correct_segmentation_box(self) -> None:
@@ -1419,9 +1414,7 @@ class IsoviewPipelineWidget(PipelineWidget):
             if s_changed:
                 self._correct_segment_mode = s_new
             set_tooltip(
-                "  0  off — skip segmentation entirely\n"
-                "  1  build a binary foreground mask per (t, c) and "
-                "save alongside the volume."
+                "0 skips segmentation; 1 saves a binary foreground mask per timepoint and camera beside the volume."
             )
 
             _, self._correct_apply_seg_mask = imgui.checkbox(
@@ -1429,8 +1422,7 @@ class IsoviewPipelineWidget(PipelineWidget):
                 self._correct_apply_seg_mask,
             )
             set_tooltip(
-                "Zero background pixels in the saved volume (irreversible).\n"
-                "Off keeps full intensities; the mask is saved separately."
+                "Zeroes the background pixels of the saved volume; off keeps them and saves the mask separately."
             )
 
             _, self._correct_do_tenengrad = imgui.checkbox(
@@ -1438,9 +1430,7 @@ class IsoviewPipelineWidget(PipelineWidget):
                 self._correct_do_tenengrad,
             )
             set_tooltip(
-                "Extra per-Z sharpness plot per camera pair (small added "
-                "time).\nUse it to set transition_plane / blending_range "
-                "for Fuse."
+                "Saves a sharpness-by-Z plot per camera pair, for setting Fuse's transition plane and blending range."
             )
 
             imgui.set_next_item_width(_input_w())
@@ -1451,8 +1441,7 @@ class IsoviewPipelineWidget(PipelineWidget):
                 1,
             )
             set_tooltip(
-                "Pre-blur window (px) before thresholding.\n"
-                "Larger = smoother masks, fewer specks, a bit slower."
+                "Blur window in px before thresholding; larger gives smoother masks."
             )
 
             imgui.set_next_item_width(_input_w())
@@ -1464,8 +1453,7 @@ class IsoviewPipelineWidget(PipelineWidget):
                 "%.2f",
             )
             set_tooltip(
-                "Pre-blur strength (px).\n"
-                "Higher = smoother foreground; too high merges nearby objects."
+                "Blur strength in px before thresholding; too high merges nearby objects."
             )
 
             imgui.set_next_item_width(_input_w())
@@ -1479,8 +1467,7 @@ class IsoviewPipelineWidget(PipelineWidget):
             imgui.same_line(0, imgui.get_style().item_inner_spacing.x)
             self._emp_label("segment_threshold", "Threshold")
             set_tooltip(
-                "Foreground cutoff on the smoothed image (0–1).\n"
-                "Lower keeps more as signal; raise if background leaks in."
+                "Foreground cutoff on the smoothed image, 0-1; lower keeps more as signal."
             )
 
             imgui.set_next_item_width(_input_w())
@@ -1492,8 +1479,7 @@ class IsoviewPipelineWidget(PipelineWidget):
                 "%.2f",
             )
             set_tooltip(
-                "Baseline percentile for the mask (0–100).\n"
-                "Higher = stricter foreground (drops dim signal)."
+                "Baseline percentile of the mask; higher drops dim signal."
             )
 
             imgui.set_next_item_width(_input_w())
@@ -1504,9 +1490,7 @@ class IsoviewPipelineWidget(PipelineWidget):
                 5,
             )
             set_tooltip(
-                "Y-axis slabs for the segmentation filter.\n"
-                "Raise to cut peak RAM (10→20 roughly halves the filter's "
-                "working buffer), ~5–10% slower from slab overlap."
+                "Y slabs the segmentation filter runs in; more slabs use less RAM and run 5-10% slower."
             )
 
             imgui.set_next_item_width(_input_w())
@@ -1517,9 +1501,7 @@ class IsoviewPipelineWidget(PipelineWidget):
                 10,
             )
             set_tooltip(
-                "Percentile sampling stride — uses every Nth voxel "
-                "(100 ≈ 1%).\nHigher = faster, slightly noisier. Shared by "
-                "segmentation + background."
+                "Every Nth voxel is sampled for the segmentation and background percentiles; higher is faster and noisier."
             )
 
     def _draw_correct_advanced_box(self) -> None:
@@ -1529,8 +1511,7 @@ class IsoviewPipelineWidget(PipelineWidget):
                 self._correct_median_kernel_enabled,
             )
             set_tooltip(
-                "Replace hot/dead pixels with a per-plane median.\n"
-                "Off if the camera is already corrected."
+                "Replaces hot and dead pixels with a per-plane median."
             )
             if self._correct_median_kernel_enabled:
                 imgui.set_next_item_width(_input_w())
@@ -1554,8 +1535,7 @@ class IsoviewPipelineWidget(PipelineWidget):
                 "%.2f",
             )
             set_tooltip(
-                "Percentile for the camera background floor (0–100).\n"
-                "Raise if a dark haze remains; too high clips dim signal."
+                "Percentile taken as the camera's background floor; raise it if a dark haze remains."
             )
 
             _, self._correct_subtract_background = imgui.checkbox(
@@ -1563,8 +1543,7 @@ class IsoviewPipelineWidget(PipelineWidget):
                 self._correct_subtract_background,
             )
             set_tooltip(
-                "Subtract the per-camera Background_##.tif frame pixel-by-pixel\n"
-                "(CM## − Background_##.tif, clamped at 0)."
+                "Subtracts each camera's Background_##.tif pixel by pixel, clamped at 0."
             )
 
     def _draw_fuse_io_box(self) -> None:
@@ -1603,9 +1582,7 @@ class IsoviewPipelineWidget(PipelineWidget):
             )
             self._workers = max(1, min(_MAX_WORKERS, new_workers))
             set_tooltip(
-                "Parallel workers. RAM-bound: each holds both camera "
-                "volumes + the output; adaptive blending uses more.\n"
-                f"Start 2–4 (soft cap {_MAX_WORKERS})."
+                f"Timepoints fused at once; each holds both camera volumes and the output in RAM (soft cap {_MAX_WORKERS})."
             )
             self._draw_worker_ram_estimate(_FUSE_RAM_PER_WORKER_X)
 
@@ -1624,9 +1601,7 @@ class IsoviewPipelineWidget(PipelineWidget):
                     1,
                 )
                 set_tooltip(
-                    "Extra downsample levels beyond full-res. More = "
-                    "smoother zoom-out + more disk; stops when an axis "
-                    "< 64 px."
+                    "Downsampled levels written beyond full resolution, until an axis would fall below 64 px."
                 )
 
     def _draw_fuse_fusion_box(self) -> None:
@@ -1657,10 +1632,7 @@ class IsoviewPipelineWidget(PipelineWidget):
             imgui.same_line(0, imgui.get_style().item_inner_spacing.x)
             self._emp_label("blending_method", "Blending method")
             set_tooltip(
-                "  geometric  fixed transition plane (fastest)\n"
-                "  adaptive   per-XY tenengrad blend (sharper, more "
-                "RAM/time)\n"
-                "  average    plain mean (no blending)."
+                "geometric: fixed transition plane. adaptive: per-pixel sharpness blend, slower. average: plain mean."
             )
 
             imgui.set_next_item_width(_input_w())
@@ -1674,8 +1646,7 @@ class IsoviewPipelineWidget(PipelineWidget):
             imgui.same_line(0, imgui.get_style().item_inner_spacing.x)
             self._emp_label("blending_range", "Blending range")
             set_tooltip(
-                "Z-plane width of the blend seam (geometric).\n"
-                "Wider = smoother seam, more mixing of both cameras."
+                "Z-planes the geometric blend seam spans; wider mixes more of both cameras."
             )
 
             imgui.set_next_item_width(_input_w())
@@ -1689,8 +1660,7 @@ class IsoviewPipelineWidget(PipelineWidget):
             imgui.same_line(0, imgui.get_style().item_inner_spacing.x)
             self._emp_label("transition_plane", "Transition plane")
             set_tooltip(
-                "Z-index where the cameras hand off (geometric).\n"
-                "−1 = volume center; read it off the Tenengrad plot."
+                "Z index where the cameras hand off in a geometric blend; -1 is the volume center."
             )
 
             imgui.set_next_item_width(_input_w())
@@ -1704,9 +1674,7 @@ class IsoviewPipelineWidget(PipelineWidget):
             imgui.same_line(0, imgui.get_style().item_inner_spacing.x)
             self._emp_label("front_flag", "Front camera")
             set_tooltip(
-                "Which camera carries the sharper signal at low Z.\n"
-                "  1 = reference camera (cam0)\n"
-                "  2 = transformed camera (cam1)"
+                "Camera that is sharper at low Z: 1 is the reference camera (cam0), 2 the transformed one (cam1)."
             )
 
     def _draw_fuse_background_box(self) -> None:
@@ -1717,8 +1685,7 @@ class IsoviewPipelineWidget(PipelineWidget):
                 self._fuse_subtract_background,
             )
             set_tooltip(
-                "Subtract an estimated background floor from both cameras "
-                "before blending.\nOff: keep raw intensities."
+                "Subtracts an estimated background floor from both cameras before blending."
             )
 
             if self._fuse_subtract_background:
@@ -1733,10 +1700,7 @@ class IsoviewPipelineWidget(PipelineWidget):
                 if changed:
                     self._fuse_background_mode = modes[new_idx]
                 set_tooltip(
-                    "  pooled      one floor from both cameras\n"
-                    "  per_camera  each camera subtracts its own floor — "
-                    "removes the seam when the two cameras sit on "
-                    "different baselines."
+                    "pooled: one background floor from both cameras. per_camera: each camera subtracts its own."
                 )
 
                 imgui.set_next_item_width(_input_w())
@@ -1748,8 +1712,7 @@ class IsoviewPipelineWidget(PipelineWidget):
                     "%.2f",
                 )
                 set_tooltip(
-                    "Percentile for the background floor (0–100).\n"
-                    "Raise if a dark haze remains; too high clips dim signal."
+                    "Percentile taken as the background floor; raise it if a dark haze remains."
                 )
 
     def _draw_fuse_transforms_box(self) -> None:
@@ -1757,8 +1720,7 @@ class IsoviewPipelineWidget(PipelineWidget):
             _, new_fz = imgui.checkbox("Flip Z", bool(self._fv("flip_z")))
             self._set_fv("flip_z", new_fz)
             set_tooltip(
-                "Flip the second camera along Z before fusion.\n"
-                "Use for opposing camera pairs."
+                "Flips the second camera along Z before fusion, for opposing camera pairs."
             )
 
             _, new_fh = imgui.checkbox(
@@ -1793,9 +1755,7 @@ class IsoviewPipelineWidget(PipelineWidget):
                 )
                 self._set_fv(key, new_val)
                 set_tooltip(
-                    "Pixel offset grid searched along X to align the pair "
-                    "(start, stop, step).\nWider range or smaller step = "
-                    "more robust, slower (cost ∝ range/step)."
+                    "Pixel offsets searched along X to align the camera pair, as start, stop, step."
                 )
 
             imgui.spacing()
@@ -1814,9 +1774,7 @@ class IsoviewPipelineWidget(PipelineWidget):
                 )
                 self._set_fv(key, new_val)
                 set_tooltip(
-                    "Pixel offset grid searched along Y to align the pair "
-                    "(start, stop, step).\nWider range or smaller step = "
-                    "more robust, slower (cost ∝ range/step)."
+                    "Pixel offsets searched along Y to align the camera pair, as start, stop, step."
                 )
 
     def _draw_microscope_overrides_box(self) -> None:
@@ -1826,8 +1784,7 @@ class IsoviewPipelineWidget(PipelineWidget):
                 self._mic_overrides_enabled,
             )
             set_tooltip(
-                "When off, values are read from the dataset XML.\n"
-                "Enable to override one or more values below."
+                "On: the values below replace those of the dataset XML."
             )
             imgui.spacing()
 
@@ -2414,9 +2371,7 @@ class IsoviewPipelineWidget(PipelineWidget):
 
         imgui.text_colored(_SUBSECTION_COLOR, "Current dataset")
         set_tooltip(
-            "The IsoviewArray currently loaded in the viewer.\n"
-            "Data state selects which pipelines apply (raw → Correct, "
-            "corrected → Fuse/Consolidate, fused → Consolidate)."
+            "The dataset in the viewer: raw takes Correct, corrected takes Fuse or Consolidate, fused takes Consolidate."
         )
         imgui.spacing()
         imgui.spacing()
@@ -2597,11 +2552,7 @@ class IsoviewPipelineWidget(PipelineWidget):
         imgui.text_colored(_SUBSECTION_COLOR, "Output options")
         prefix = _MODE_PREFIX.get(self._selected_mode)
         set_tooltip(
-            f"Output folder = <dataset>{prefix or ''}[_<suffix>]. The "
-            f"{prefix} prefix is automatic; type only a suffix (blank = "
-            f"bare {prefix}). A leading underscore is added for you."
-            if prefix
-            else "Filename suffix appended to the source name.",
+            f"Suffix after <dataset>{prefix}; the underscore is added for you." if prefix else "Suffix appended to the source name.",
             align="right",
         )
         imgui.spacing()
@@ -2697,9 +2648,7 @@ class IsoviewPipelineWidget(PipelineWidget):
 
         imgui.text_colored(_SUBSECTION_COLOR, "Segmentation threshold")
         set_tooltip(
-            "Threshold + gaussian smoothing + mask percentile that drive "
-            "foreground/background separation in correct_stack. Edit "
-            "opens a live preview with sliders and per-view masks.",
+            "Threshold, smoothing and mask percentile of the foreground mask; Edit opens a live preview.",
             align="right",
         )
         imgui.spacing()
@@ -2738,9 +2687,7 @@ class IsoviewPipelineWidget(PipelineWidget):
 
         imgui.text_colored(_SUBSECTION_COLOR, "Dead-pixel correction")
         set_tooltip(
-            "Median-filter window + background percentile for "
-            "dead-pixel detection in correct_stack. Edit opens a live "
-            "preview with the flagged pixels highlighted.",
+            "Median window and background percentile of dead-pixel detection; Edit previews the flagged pixels.",
             align="right",
         )
         imgui.spacing()
@@ -2779,9 +2726,7 @@ class IsoviewPipelineWidget(PipelineWidget):
 
         imgui.text_colored(_SUBSECTION_COLOR, "Data slicing")
         set_tooltip(
-            f"Restrict which {tp_label.lower()} feed the run. Click Set "
-            "slice to define a range using start:stop[:step] syntax "
-            "(1-based, inclusive). Leaving the full range selects all.",
+            f"The {tp_label.lower()} the run reads, as start:stop[:step], 1-based and inclusive.",
             align="right",
         )
         imgui.spacing()
@@ -2822,9 +2767,7 @@ class IsoviewPipelineWidget(PipelineWidget):
                 imgui.begin_tooltip()
                 imgui.push_text_wrap_pos(imgui.get_font_size() * 30.0)
                 imgui.text_unformatted(
-                    "Format: start:stop or start:stop:step\n"
-                    "Exclude: 1:100,50:60 = 1-100 excluding 50-60\n"
-                    "1-based, inclusive."
+                    "start:stop[:step], 1-based and inclusive; 1:100,50:60 is 1-100 without 50-60."
                 )
                 imgui.pop_text_wrap_pos()
                 imgui.end_tooltip()
@@ -2994,8 +2937,7 @@ class IsoviewPipelineWidget(PipelineWidget):
         )
         imgui.text_colored(_SUBSECTION_COLOR, label)
         set_tooltip(
-            "Which IsoView pipeline to run on this dataset.\n"
-            "Correct/Fuse require `pip install isoview`.",
+            "IsoView pipeline to run on this dataset; Correct and Fuse need the isoview package.",
             align="right",
         )
         imgui.spacing()
@@ -3032,9 +2974,7 @@ class IsoviewPipelineWidget(PipelineWidget):
 
         imgui.text_colored(_SUBSECTION_COLOR, "Parameters and settings")
         set_tooltip(
-            "Open the algorithm-parameter popup: segmentation, blending, "
-            "registration search, microscope overrides. File-I/O knobs "
-            "live in the Output options section above.",
+            "Opens the segmentation, blending, registration search and microscope parameters.",
             align="right",
         )
         imgui.spacing()

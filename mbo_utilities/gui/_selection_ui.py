@@ -50,9 +50,7 @@ def draw_frame_average_input(
         imgui.begin_tooltip()
         imgui.push_text_wrap_pos(imgui.get_font_size() * 35.0)
         imgui.text_unformatted(
-            "Average this many consecutive frames into one before processing"
-            " (temporal binning). 1 = off. The frame rate is divided by the"
-            " same factor, so downstream windows stay in seconds."
+            "Consecutive frames averaged into one before processing; the frame rate is divided by the same factor."
         )
         imgui.pop_text_wrap_pos()
         imgui.end_tooltip()
@@ -277,8 +275,7 @@ def draw_selection_table(
                 imgui.begin_tooltip()
                 imgui.push_text_wrap_pos(imgui.get_font_size() * 25.0)
                 imgui.text_unformatted(
-                    "Optional suffix for output filenames.\n"
-                    "Examples: 'processed', 'session1'"
+                    "Suffix added to output filenames, such as 'processed'."
                 )
                 imgui.pop_text_wrap_pos()
                 imgui.end_tooltip()

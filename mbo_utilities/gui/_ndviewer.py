@@ -50,6 +50,9 @@ _ROW, _COL, _RGB = "__row__", "__col__", "__rgb__"
 # positions sampled per slider axis for contrast, outermost first: ~64 frames
 # whatever the rank or length
 VMINMAX_SAMPLE_COUNTS = {1: (64,), 2: (24, 3), 3: (12, 3, 2)}
+# three pixels at 64387 on one slice of a 1100 to 2900 Femtonics Z-stack otherwise set the range and the image shows black
+HOT_PIXEL_SPAN = 10.0
+QUANTILE_SAMPLE = 1_000_000  # values the quantiles are estimated from
 
 
 def _sample_array(data) -> np.ndarray:
@@ -77,8 +80,20 @@ def _sample_array(data) -> np.ndarray:
     return np.concatenate(blocks) if blocks else np.empty(0)
 
 
+def _value_range(block: np.ndarray) -> tuple[float, float]:
+    """``(min, max)`` of ``block`` without its hot and dead pixels: an end
+    that sits more than ``HOT_PIXEL_SPAN`` times the 0.01 to 99.99 % span
+    past it is pulled in to that quantile.
+    """
+    lo, hi = float(block.min()), float(block.max())
+    step = max(1, block.size // QUANTILE_SAMPLE)
+    q_lo, q_hi = (float(q) for q in np.percentile(block[::step], (0.01, 99.99)))
+    reach = HOT_PIXEL_SPAN * (q_hi - q_lo)
+    return (q_lo if q_lo - lo > reach else lo, q_hi if hi - q_hi > reach else hi)
+
+
 def _histogram(block):
-    """``np.histogram`` of ``block``'s finite values over [min, max], or
+    """``np.histogram`` of ``block``'s finite values over ``_value_range``, or
     [min, min + 1] when flat; None when there are none.
     """
     block = np.asarray(block).ravel()
@@ -88,7 +103,7 @@ def _histogram(block):
         block = block[np.isfinite(block)]
     if block.size == 0:
         return None
-    lo, hi = float(block.min()), float(block.max())
+    lo, hi = _value_range(block)
     return np.histogram(block, bins=100, range=(lo, hi if hi > lo else lo + 1.0))
 
 

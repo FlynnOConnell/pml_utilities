@@ -530,11 +530,7 @@ class DiagnosticsWidget:
         imgui.text_wrapped("Suite2p: File > Load to refresh")
         if imgui.is_item_hovered():
             imgui.set_tooltip(
-                "iscell.npy is saved when filters change.\n\n"
-                "To see changes in Suite2p GUI:\n"
-                "  1. File > Load results (or drag stat.npy)\n"
-                "  2. Or press 'r' to reload in some versions\n\n"
-                "Suite2p GUI doesn't auto-refresh from disk."
+                "iscell.npy is saved when a filter changes; reload the results in the suite2p GUI to see it."
             )
 
         imgui.separator()

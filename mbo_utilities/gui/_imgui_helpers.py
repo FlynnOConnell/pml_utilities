@@ -26,6 +26,7 @@ __all__ = [
     "fmt_multivalue",
     "fmt_value",
     "right_aligned_text",
+    "same_line_if_fits",
     "selected_button_style",
     "set_tooltip",
     "settings_row",
@@ -68,6 +69,15 @@ def button_width(label: str) -> float:
     """Approximate width of a button labeled ``label``, for toolbar wrap math."""
     style = imgui.get_style()
     return imgui.calc_text_size(label).x + 2 * style.frame_padding.x
+
+
+def same_line_if_fits(width: float, spacing: float | None = None) -> None:
+    """Keep the next item on the line when ``width`` fits in what is left of it, ``spacing`` (the style's item spacing) after the last item."""
+    if spacing is None:
+        spacing = imgui.get_style().item_spacing.x
+    right = imgui.get_cursor_screen_pos().x + imgui.get_content_region_avail().x
+    if imgui.get_item_rect_max().x + spacing + width <= right:
+        imgui.same_line(0, spacing)
 
 
 def draw_toolbar_row(items: list) -> None:

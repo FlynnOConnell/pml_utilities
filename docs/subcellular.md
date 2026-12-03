@@ -13,7 +13,7 @@ Dendrite and spine recordings from the Femtonics AOD microscope: register a scan
 session.mesc    scans, their pictures and Z-stacks, one unit each
     |
     +-->  mbo session.mesc                 ->  The Studio; the MESc tab lists every unit
-    |       Registration on MUnit_29       ->  ..._MUnit_29_zplane01.registration.hdf5
+    |       Registration                   ->  ..._MUnit_29_zplane01.registration.hdf5
     |       Registered                     ->  viewer, traces, pipelines, Save As read it
     |       Annotate in 3D                 ->  the stack annotator on a Z-stack
     |
@@ -48,23 +48,23 @@ mbo info session.mesc    # every unit: modality, role, shape, comment
 | `zstack` | one frame per depth | `(1, 2, 55, 512, 512)` |
 
 Click a row of the **MESc** tab to show that unit. The tab's header names the unit on
-screen and holds its buttons: **Registration on MUnit_29**, **Dashboard**,
+screen and holds its buttons: **Registration**, **Dashboard**,
 **Annotate in 3D**. Every column and the reference image:
 [The Studio](usage/gui_guide.md).
 
 ## Registration
 
-**Process > Registration** estimates the rigid shifts of the recording on screen with
-masknmf and writes them to a file. The recording is then read through the shifts; no
+**Registration** estimates the rigid shifts of the recording on screen with masknmf
+and writes them to a file. The recording is then read through the shifts; no
 movie is written.
 
 <video controls loop muted playsinline preload="metadata" width="100%" poster="_static/subcellular/registration.png">
 <source src="_static/subcellular/registration.mp4" type="video/mp4">
 </video>
 
-- **Registration on MUnit_29**, in the MESc tab's header, opens the pipeline set to
-  the unit and channel on screen. **Register** in a row's **registered** cell opens it
-  on that row's unit.
+- **Registration**, in the MESc tab's header, opens the window set to the unit and
+  channel on screen. **Register** in a row's **registered** cell opens it on that
+  row's unit, and **File > Registration** on any recording.
 - **Channel** is the channel the shifts are estimated on. They move every channel.
 - **reference frames** is the number of frames averaged before a shift is estimated:
   20 ms of frames, one frame below 75 Hz. Raise it for a dim movie.
@@ -74,7 +74,7 @@ movie is written.
 - **Registered** reads the recording through its files. A recording that has files
   opens registered; clear the box to read it as recorded.
 
-![The Registration pipeline in the Process tab after a run, Registered ticked](_images/subcellular/registration_panel.png)
+![The Registration window after a run, Registered ticked](_images/subcellular/registration_panel.png)
 
 ```text
 <ROI folder>/

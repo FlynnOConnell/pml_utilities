@@ -58,7 +58,6 @@ from mbo_utilities.gui.roi._shared import (
     PANEL_HEIGHT,
     POSITION_KEYS,
     ROI_KEYS,
-    TRACE_COLUMNS,
     _PlaneOrder,
     help_markdown,
     roi_widgets_available,
@@ -77,7 +76,7 @@ from mbo_utilities.gui.roi_runs import (
     set_color,
 )
 from mbo_utilities.gui.slice import Slice, viewer_positions, viewer_roles
-from mbo_utilities.lazy_array import base_array
+from mbo_utilities.lazy_array import base_array, registered_view
 from mbo_utilities.preferences import (
     get_roi_autosave,
     get_roi_folder,
@@ -100,7 +99,6 @@ __all__ = [
     "MOTION_PANEL_HEIGHT",
     "PANEL_HEIGHT",
     "ROI_KEYS",
-    "TRACE_COLUMNS",
     "ManualRoiWidget",
     "attach_roi_widget",
     "detach_roi_widget",
@@ -317,14 +315,13 @@ class ManualRoiWidget(
         self.dff: DffSettings | None = None  # None keeps each pipeline's
         self.trace_subtract = "viewer"  # DEFLECTION_MODES
         self.trace_invert = "viewer"
+        self._trace_settings_open = False
         self.show_vnoiser = (
             True  # the vnoiser run of the recording on screen, a panel under the traces
         )
         self._vnoiser_kind: str | None = None
         self._vnoiser_lines_key = None
         self._trace_unit: tuple = (None, False)
-        self.trace_order = RoiOrder({}, 0)
-        self._trace_keys: list[tuple] = []
         self.show_traces = (
             True  # off, selecting only highlights (masknmf's show selected traces)
         )
@@ -360,7 +357,7 @@ class ManualRoiWidget(
         self.strip = TopStrip(iw.figure) if self._own_strip else strip
         self.strip.add_hook(self._frame)
         self._traces_panel = TopPanel(
-            "traces", "Traces", self.draw_traces, PANEL_HEIGHT, 11, occupied=self.has_traces
+            "traces", "Traces", self.draw_traces, PANEL_HEIGHT, 11, occupied=self.shows_traces
         )
         self.strip.register(self._traces_panel)
 
@@ -378,8 +375,13 @@ class ManualRoiWidget(
     def _bind_recording(self) -> None:
         """The recording's facets for the Traces tab: motion correction, behavior log, line positions (an AOD unit's, by ROI index) and results."""
         # the viewer may hold a bare ndarray, which has none of the LazyArray facets
-        arr = base_array(self.iw.data[0]) if self.iw.data else None
-        self.motion = MotionPlot(getattr(arr, "motion_correction", None))
+        shown = self.iw.data[0] if self.iw.data else None
+        arr = base_array(shown) if shown is not None else None
+        # a registered recording answers the shifts the registration applied
+        view = registered_view(shown)
+        self.motion = MotionPlot(
+            getattr(arr if view is None else view, "motion_correction", None)
+        )
         self.behavior = BehaviorPlot(behavior_for(arr) if arr is not None else None)
         self.line_positions = list(getattr(arr, "line_positions", None) or [])
         self.results = getattr(arr, "results", None)
@@ -446,8 +448,12 @@ class ManualRoiWidget(
         return self.model.traces
 
     def has_traces(self) -> bool:
-        """True once any trace is measured or loaded; until then the Traces tab takes no room."""
+        """True once any trace is measured or loaded."""
         return len(self.traces) > 0
+
+    def shows_traces(self) -> bool:
+        """True with a trace measured or loaded, or a scan's rows on their way; until then the Traces tab takes no room."""
+        return len(self.traces) > 0 or self.pending_traces is not None
 
     @property
     def z(self) -> int:

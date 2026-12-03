@@ -46,12 +46,10 @@ class _DrawTraces:
 
 
 class _DrawWithSettings(_DrawTraces):
-    """Draws the Traces tab body with its Trace settings popup open."""
+    """Draws the Traces tab body with its Trace settings window open."""
 
     def __call__(self, *_args) -> None:
-        from imgui_bundle import imgui
-
-        imgui.open_popup("##trace_settings")
+        self.roi._trace_settings_open = True
         super().__call__()
 
 
@@ -301,14 +299,35 @@ def test_patch_traces_attach_for_a_chessboard_unit(patch_viewer):
     assert "MUnit_9 patches" not in roi.traces.sources()
 
 
-def test_nothing_attaches_without_the_roi_widget_or_for_another_unit(viewer, tmp_path):
+def test_nothing_attaches_without_the_roi_widget_or_for_another_unit(viewer, tmp_path, monkeypatch):
     from mbo_utilities.gui.linescan_viewer import attach_standard_traces
+    from mbo_utilities.gui.widgets import widget_toggles
 
+    monkeypatch.setattr(widget_toggles, "_state", {"manual_roi": False})
     parent, _arr = viewer
     parent.manual_roi = None
     assert attach_standard_traces(parent) is None
     parent.image_widget.data[0] = np.zeros((4, 8, 8), np.float32)
     assert attach_standard_traces(parent) is None
+
+
+@pytest.mark.parametrize(("toggles", "shown"), [({}, True), ({"manual_roi": False}, False)])
+def test_a_scan_opens_with_its_traces_until_the_widgets_menu_turns_them_off(tmp_path, monkeypatch, toggles, shown):
+    from mbo_utilities.arrays.mesc import MescArray
+    from mbo_utilities.gui.run_gui import _create_image_widget
+    from mbo_utilities.gui.widgets import widget_toggles
+    from mbo_utilities.gui.widgets.preview_data import PreviewDataWidget
+
+    monkeypatch.setattr(widget_toggles, "_state", dict(toggles))
+    arr = MescArray(write_mesc(tmp_path / "scan.mesc", munits=(35,), frames=40), unit="MUnit_35")
+    iw = _create_image_widget(arr, widget="preview", figure_kwargs_override={"size": FIGURE_SIZE})
+    gui = next(w for w in iw.figure.imgui_windows.values() if isinstance(w, PreviewDataWidget))
+    assert (gui.manual_roi is not None) is shown and (gui.linescan_traces is not None) is shown
+    if shown:
+        # the panel takes its room while the rows are computed
+        assert gui.manual_roi.shows_traces()
+        gui.linescan_traces.close()
+    iw.close()
 
 
 def test_lines_with_geometry_carry_their_position(tmp_path):

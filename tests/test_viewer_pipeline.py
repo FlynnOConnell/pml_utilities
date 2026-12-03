@@ -213,7 +213,7 @@ class TestPerDataStateReset:
 
     Regression: load_new_data used to leave per-data widget controls
     intact when swapping data — the user's gaussian sigma, projection
-    mode, window size, auto-contrast toggle, and mean-subtraction
+    mode, window size, and mean-subtraction
     checkbox all carried over from the previous file. Widget instances
     were freshly constructed but they read their displayed values from
     `parent.<attr>`, so the carryover values surfaced anyway.
@@ -229,7 +229,6 @@ class TestPerDataStateReset:
         ("_window_size", 10, 1),
         ("_frame_average", 10, 1),
         ("_frame_average_source", object(), None),
-        ("_auto_contrast_on_z", True, False),
         ("_saveas_selected_roi", {1, 2, 3}, set()),
         ("_saveas_rois", True, False),
     ]

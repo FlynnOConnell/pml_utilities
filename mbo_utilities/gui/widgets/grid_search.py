@@ -278,9 +278,7 @@ class GridSearchViewer:
 
         if imgui.is_item_hovered():
             imgui.set_tooltip(
-                "Select a folder containing grid search results.\n"
-                "Each subfolder should be a parameter combination\n"
-                "with suite2p/plane0/ containing the results."
+                "Folder of grid search results: one subfolder per parameter set, each holding suite2p/plane0."
             )
 
     def _draw_comparison_ui(self):

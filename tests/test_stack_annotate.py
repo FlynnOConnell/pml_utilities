@@ -2,8 +2,10 @@
 
 from pathlib import Path
 
+import fastplotlib as fpl
 import h5py
 import numpy as np
+import pygfx
 import pytest
 import skimage.draw
 from click.testing import CliRunner
@@ -16,6 +18,7 @@ from fastplotlib.widgets.nd_widget._async import run_sync
 from mbo_utilities.cli import main
 from mbo_utilities.gui import DataVis, stack_annotate
 from mbo_utilities.gui.manual_roi import attach_roi_widget
+from tests.test_mesc_placement import N_LINES, PICTURE_AT, STACK_CORNER, UM_PER_PX, tissue, write_scan, write_stack
 
 N_Z, N_Y, N_X = 8, 64, 64
 VOXEL_UM = (2.0, 0.5, 0.5)
@@ -28,6 +31,32 @@ def render(state) -> np.ndarray:
     for _ in range(2):
         frame = np.asarray(state.viewer.figure.canvas.draw())
     return frame
+
+
+def click(state, subplot: tuple, x: float, y: float) -> None:
+    """Press and release at a world position of one 2D subplot, found from the corners of its viewport."""
+    view = state.viewer.figure[subplot]
+    left, top, width, height = view.viewport.rect
+    near = view.map_screen_to_world((left + 1, top + 1))
+    far = view.map_screen_to_world((left + width - 1, top + height - 1))
+    screen_x = left + 1 + (x - near[0]) / (far[0] - near[0]) * (width - 2)
+    screen_y = top + 1 + (y - near[1]) / (far[1] - near[1]) * (height - 2)
+    for kind in ("pointer_down", "pointer_up"):
+        view.renderer.handle_event(pygfx.PointerEvent(type=kind, x=screen_x, y=screen_y, button=1, modifiers=[]))
+
+
+@pytest.fixture
+def state_scan(tmp_path):
+    """The annotator on a Z-stack with a line scan of the same tissue placed on it (``tests.test_mesc_placement``)."""
+    path = tmp_path / "scan.mesc"
+    volume = tissue()
+    with h5py.File(path, "w") as f:
+        write_stack(f.create_group("MSession_0"), volume, STACK_CORNER)
+    write_scan(path, volume)
+    state = stack_annotate.build(filepath_stack=str(path), unit="MUnit_0", scan=(str(path), "MUnit_1"))
+    state.scan_job.result()
+    render(state)
+    return state
 
 
 @pytest.fixture
@@ -88,6 +117,80 @@ def test_the_3d_slices_and_guide_lines_follow_the_crosshair(state):
     assert state.outlines_slice["z"].data.value[:, 2] == pytest.approx(z_px)
     assert state.guides["xy_x"].data.value[:, 0] == pytest.approx(12)
     assert state.guides["xy_y"].data.value[:, 1] == pytest.approx(40)
+
+
+def test_a_click_on_a_side_view_goes_to_the_plane_drawn_there(state):
+    """XZ draws plane k half a plane either side of k plane spacings; the click and the guide follow that."""
+    z_scale = state.z_scale
+    drawn = state.nd_images["xz"].graphic.world_object.get_world_bounding_box()[:, 1]
+    assert drawn == pytest.approx((-0.5 * z_scale, (N_Z - 0.5) * z_scale))
+    for depth_planes, plane in ((4.6, 5), (5.4, 5), (2.9, 3)):
+        click(state, stack_annotate.SUBPLOT_XZ, x=30, y=depth_planes * z_scale)
+        assert stack_annotate.view_position(state=state)[0] == plane
+    assert state.guides["xz_z"].data.value[:, 1] == pytest.approx(3 * z_scale)
+    assert state.crosshair[1] == 30
+
+
+def test_a_scan_is_drawn_on_the_stack_where_it_was_placed(state_scan):
+    layer = state_scan.scan
+    column, row, plane = PICTURE_AT
+    assert state_scan.placement.placed and [record["roi"] for record in layer.records] == list(range(N_LINES))
+    for i, outline in enumerate(layer.outlines):
+        ## NOTE: line i starts 4 + 7 i, 5 + 8 i um into the picture (line_ends); a pixel's centre is half a pixel in
+        start = (column + (4 + 7 * i) / UM_PER_PX - 0.5, row + (5 + 8 * i) / UM_PER_PX - 0.5)
+        assert outline[0] == pytest.approx(start, abs=2.5)
+    assert {record["slice"] for record in layer.records} == {plane}
+    assert stack_annotate.view_position(state=state_scan)[0] == plane
+    assert state_scan.crosshair == pytest.approx(layer.outlines[0].mean(axis=0)[::-1], abs=1)
+    assert render(state_scan).std() > 0
+
+
+def test_a_scan_roi_shows_on_its_slice_and_where_the_side_views_cut_it(state_scan):
+    layer = state_scan.scan
+    depth = PICTURE_AT[2] * state_scan.z_scale
+    assert all(layer.lines["xy"].visibles) and all(layer.lines["3d"].visibles)
+    assert list(layer.lines["xz"].visibles) == [True] + [False] * (N_LINES - 1)
+    for view, axis in (("xz", 1), ("yz", 0)):
+        assert layer.lines[view].visibles[0]
+        assert layer.lines[view].graphics[0].data.value[:, axis] == pytest.approx(depth)
+    assert layer.lines["3d"].graphics[0].data.value[:, 2] == pytest.approx(depth)
+    stack_annotate.go_to_scan_roi(state=state_scan, index=N_LINES - 1)
+    assert list(layer.lines["xz"].visibles) == [False] * (N_LINES - 1) + [True]
+    stack_annotate.move_crosshair(state=state_scan, y=0, x=0, z=PICTURE_AT[2] + 2)
+    assert not any(layer.lines["xy"].visibles) and not any(layer.lines["xz"].visibles)
+    assert all(layer.lines["3d"].visibles)
+    layer.visible = False
+    stack_annotate.show_scan_position(state=state_scan, indices=state_scan.viewer.ndwidget.indices)
+    assert not any(layer.lines["3d"].visibles)
+
+
+def test_a_scan_the_stack_does_not_match_is_not_drawn(tmp_path):
+    path = tmp_path / "scan.mesc"
+    with h5py.File(path, "w") as f:
+        write_stack(f.create_group("MSession_0"), tissue(seed=1), STACK_CORNER)
+    write_scan(path, tissue(seed=0))
+    state = stack_annotate.build(filepath_stack=str(path), unit="MUnit_0", scan=(str(path), "MUnit_1"))
+    state.scan_job.result()
+    render(state)
+    assert state.scan is None and not state.placement.placed
+
+
+def test_the_brush_paints_and_erases_through_masknmfs_brush_layer(state):
+    widget, store = state.widget, state.widget.store
+    state.brush.radius = 2
+    stack_annotate.stamp(state=state, point=(20, 20))
+    stack_annotate.stamp(state=state, point=(40, 20))
+    assert set(np.unique(state.brush.strokes["xy"])) == {0, stack_annotate.BRUSH_PAINT}
+    ## NOTE: a disk on every pixel of the drag leaves a band one brush wide, round at both ends
+    assert state.brush.strokes["xy"][18:23, 20:41].all() and not state.brush.strokes["xy"][17, :].any()
+    stack_annotate.commit_stroke(state=state)
+    area = store.rois[0].area
+    state.brush.erasing, state.brush.last = True, None
+    stack_annotate.stamp(state=state, point=(30, 20))
+    assert set(np.unique(state.brush.strokes["xy"])) == {0, stack_annotate.BRUSH_ERASE}
+    stack_annotate.commit_stroke(state=state)
+    assert len(store.rois) == 1 and store.rois[0].area == area - 13
+    assert not store.mask(widget.selected)[20, 30]
 
 
 def test_a_brush_stroke_on_xy_is_one_roi_on_that_plane_and_undo_takes_it_back(state):
@@ -162,6 +265,18 @@ def test_the_cli_lists_the_z_stacks_of_a_file_with_several_and_opens_none(two_st
     assert result.exit_code != 0
     assert "MUnit_0   2 x 12 x 64 x 48" in result.output and "MUnit_2   2 x 8 x 40 x 40" in result.output
     assert "MUnit_1" not in result.output and "--unit MUnit_2" in result.output
+
+
+def test_the_cli_hands_the_scan_and_the_file_that_holds_it_to_the_window(two_stacks_mesc, tmp_path, monkeypatch):
+    built = {}
+    monkeypatch.setattr(stack_annotate, "build", built.update)
+    monkeypatch.setattr(fpl.loop, "run", dict)
+    other = tmp_path / "recording.mesc"
+    other.touch()
+    for scan_file, held_by in (([], two_stacks_mesc), (["--scan-file", str(other)], other)):
+        args = ["stack-annotate", str(two_stacks_mesc), "--unit", "MUnit_0", "--scan", "MUnit_1", *scan_file]
+        assert CliRunner().invoke(main, args, catch_exceptions=False).exit_code == 0
+        assert built["scan"] == (str(held_by), "MUnit_1") and built["unit"] == "MUnit_0"
 
 
 def test_rois_drawn_here_are_the_studios_rois_for_that_unit_and_back(two_stacks_mesc):

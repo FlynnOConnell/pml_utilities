@@ -127,3 +127,13 @@ def test_a_run_on_an_in_memory_array_has_no_movie(run):
     assert run_raw_movie(run) is None
     with pytest.raises(ValueError):
         MasknmfRunArray(run)
+
+
+def test_a_masknmf_cli_run_records_its_movie_without_z_and_c(run, recording):
+    path, data = recording
+    config = json.loads((run / "config.json").read_text())
+    config["inputs"] = {"data": {"path": str(path), "name": path.name}}
+    (run / "config.json").write_text(json.dumps(config))
+    raw = run_raw_movie(run)
+    assert raw.shape == (T, Y, X)
+    np.testing.assert_array_equal(raw[:], data)

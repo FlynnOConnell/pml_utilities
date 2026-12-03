@@ -140,8 +140,8 @@ def test_reference_images_of_a_line_scan(mesc_path):
         (stack,), refused = stack_images(mesc, open_unit, 0)
     finally:
         mesc.close()
-    assert picture.key == "MUnit_4 picture" and picture.placement is None
-    assert stack.key == "MUnit_0 slices 4-8" and refused == []
+    assert picture.key == "MUnit_4: background image, max of 3 frames" and picture.placement is None
+    assert stack.key == "MUnit_0: Z-stack, max of slices 4-8" and refused == []
     assert stack.placement.placed
     np.testing.assert_allclose(stack.placement.shift_um, 0.0, atol=0.5)
     # the picture is the max over its frames
@@ -168,8 +168,8 @@ def test_a_stack_file_beside_the_scan_is_measured_too(mesc_path, tmp_path):
     finally:
         mesc.close()
     assert [im.key for im in images] == [
-        "MUnit_0 slices 4-8",
-        "reference_z MUnit_0 slices 4-8",
+        "MUnit_0: Z-stack, max of slices 4-8",
+        "reference_z MUnit_0: Z-stack, max of slices 4-8",
     ]
     assert images[1].placement.stack_path == str(tmp_path / "reference_z.mesc")
 
@@ -404,8 +404,8 @@ def test_reference_popup_draws_and_highlights_the_sliders_roi(mesc_path):
     try:
         assert view.open(arr, open_unit)
         assert view.is_open and view.unit == "MUnit_1"
-        assert view.viewer.current_key == "MUnit_4 picture"
-        assert list(view.images) == ["MUnit_4 picture"]
+        assert view.viewer.current_key == "MUnit_4: background image, max of 3 frames"
+        assert list(view.images) == ["MUnit_4: background image, max of 3 frames"]
         strip._update_calls[:] = [guarded]
         deadline = time.monotonic() + 60
         while view.placing and time.monotonic() < deadline:
@@ -414,11 +414,11 @@ def test_reference_popup_draws_and_highlights_the_sliders_roi(mesc_path):
             iw.figure.canvas.draw()
         assert not errors, errors[0]
         # the stack landed behind the picture without moving the popup off it
-        assert list(view.images) == ["MUnit_4 picture", "MUnit_0 slices 4-8"]
-        assert view.viewer.current_key == "MUnit_4 picture"
-        caption = view.caption(view.images["MUnit_0 slices 4-8"])
+        assert list(view.images) == ["MUnit_4: background image, max of 3 frames", "MUnit_0: Z-stack, max of slices 4-8"]
+        assert view.viewer.current_key == "MUnit_4: background image, max of 3 frames"
+        caption = view.caption(view.images["MUnit_0: Z-stack, max of slices 4-8"])
         assert "ROI 1 on slice 4" in caption and "3 of 4 lines" in caption
-        lines = view.contours("MUnit_4 picture")
+        lines = view.contours("MUnit_4: background image, max of 3 frames")
         # the others dimmed, the selected one last over a white halo
         assert [t for _p, _c, t in lines] == [
             ON_THICKNESS,
@@ -431,7 +431,7 @@ def test_reference_popup_draws_and_highlights_the_sliders_roi(mesc_path):
         assert lines[3][1] == (1.0, 1.0, 1.0, 1.0)
         assert all(p.shape == (2, 2) for p, _c, _t in lines)
         # the stack draws the three lines scanned inside it, not the fourth
-        assert [t for _p, _c, t in view.contours("MUnit_0 slices 4-8")] == [
+        assert [t for _p, _c, t in view.contours("MUnit_0: Z-stack, max of slices 4-8")] == [
             ON_THICKNESS,
             ON_THICKNESS,
             HALO_THICKNESS,
@@ -439,12 +439,12 @@ def test_reference_popup_draws_and_highlights_the_sliders_roi(mesc_path):
         ]
         # clicking a line in the popup selects its ROI: the slider (found by
         # position on a line scan) moves and the highlight follows
-        pts = np.asarray(view.images["MUnit_4 picture"].records[2]["pixels"], float)
+        pts = np.asarray(view.images["MUnit_4: background image, max of 3 frames"].records[2]["pixels"], float)
         # a quarter of the way along: the midpoint sits on the vertical line 2 as well
         near = pts[0] + 0.25 * (pts[1] - pts[0])
-        assert view.pick("MUnit_4 picture", float(near[1]), float(near[0])) == 2
+        assert view.pick("MUnit_4: background image, max of 3 frames", float(near[1]), float(near[0])) == 2
         assert int(iw.indices[roi_slider(iw.dim_names)]) == 2
-        shown = view.contours("MUnit_4 picture")
+        shown = view.contours("MUnit_4: background image, max of 3 frames")
         assert [t for _p, _c, t in shown] == [
             ON_THICKNESS,
             ON_THICKNESS,
@@ -453,11 +453,11 @@ def test_reference_popup_draws_and_highlights_the_sliders_roi(mesc_path):
             SELECTED_THICKNESS,
         ]
         assert np.array_equal(shown[-1][0], pts[:, ::-1])
-        assert view.pick("MUnit_4 picture", -40.0, -40.0) is None
+        assert view.pick("MUnit_4: background image, max of 3 frames", -40.0, -40.0) is None
         assert view.pick("nowhere", 0.0, 0.0) is None
         assert view.contours("nowhere") == []
         # one slice: the slider's ROI's slice replaces the projection and follows it
-        stack_key = "MUnit_0 slices 4-8"
+        stack_key = "MUnit_0: Z-stack, max of slices 4-8"
         projections = {k: im.image for k, im in view.images.items()}
         view.viewer.set_images(projections, selected=stack_key)
         view.one_slice = True
@@ -471,11 +471,11 @@ def test_reference_popup_draws_and_highlights_the_sliders_roi(mesc_path):
         view.one_slice = False
         iw.figure.canvas.draw()
         assert view.viewer._images[stack_key] is projections[stack_key]
-        view.viewer.set_images(projections, selected="MUnit_4 picture")
+        view.viewer.set_images(projections, selected="MUnit_4: background image, max of 3 frames")
         # the same unit again is not rebuilt, and opens on the picture
         built = view._built
         assert view.open(arr, open_unit)
-        assert view._built is built and view.viewer.current_key == "MUnit_4 picture"
+        assert view._built is built and view.viewer.current_key == "MUnit_4: background image, max of 3 frames"
         # an answer for a unit no longer shown is dropped
         view._place(("old.mesc", "MUnit_9", 0, ()), arr, open_unit, 0)
         assert view._placed is None

@@ -52,10 +52,7 @@ class WindowFunctionsWidget(Widget):
             "Projection", current_display_idx, options
         )
         set_tooltip(
-            "Choose projection method over the sliding window:\n\n"
-            ' "mean" (average)\n'
-            ' "max" (peak)\n'
-            ' "std" (variance)'
+            "Projection over the sliding window: mean, max or std."
         )
 
         if proj_changed and options[selected_display_idx] != parent.proj:
@@ -66,8 +63,7 @@ class WindowFunctionsWidget(Widget):
             "Window Size", parent.window_size, step=1, step_fast=2
         )
         set_tooltip(
-            "Size of the temporal window (in frames) used for projection."
-            " E.g. a value of 3 averages over 3 consecutive frames."
+            "Frames in the projection window; 3 averages 3 consecutive frames."
         )
         if winsize_changed and new_winsize > 0 and new_winsize != parent.window_size:
             parent.window_size = new_winsize
@@ -87,10 +83,7 @@ class WindowFunctionsWidget(Widget):
         locked = averaged > 1
         changed, want = imgui.checkbox("Apply to dataset", locked)
         set_tooltip(
-            "Average the dataset itself by the window size, the way scan-phase"
-            " correction is applied: the viewer, the ROI traces and any run"
-            " started from here all use the averaged frames. "
-            "The window size resets to 1, so it then applies on top."
+            "Averages the data itself by the window size, so the viewer, the traces and every run read the averaged frames."
         )
         if changed:
             parent.frame_average = parent.window_size if want else 1
@@ -154,7 +147,7 @@ class SpatialFunctionsWidget(Widget):
             format="%.1f",
         )
         set_tooltip(
-            "Apply a Gaussian blur to the preview image. Sigma is in pixels; larger values yield stronger smoothing."
+            "Gaussian blur of the image on screen, sigma in pixels."
         )
         if gaussian_changed:
             parent.gaussian_sigma = max(0.0, new_sigma)
@@ -166,9 +159,7 @@ class SpatialFunctionsWidget(Widget):
             "Mean Subtraction", parent.mean_subtraction
         )
         set_tooltip(
-            "Subtract each pixel's mean over the whole recording from every "
-            "frame. The Traces panel's raw traces follow it. Display only; "
-            "runs and saved files read the raw data."
+            "Subtracts each pixel's mean over the recording from every frame on screen; runs and saved files read the raw data."
         )
         if mean_sub_changed:
             parent.mean_subtraction = mean_sub_value
@@ -178,11 +169,7 @@ class SpatialFunctionsWidget(Widget):
                 "Invert Deflection", parent.invert_deflection
             )
             set_tooltip(
-                "Flip each frame about the mean image (2 x mean - frame), so a "
-                "negative-going indicator's spikes show bright. With Mean "
-                "Subtraction, mean - frame. The Traces panel follows it (a dF/F "
-                "computed there is taken of the inverted trace). Display only; "
-                "runs and saved files read the raw data."
+                "Shows 2 x mean - frame, so a dimming indicator's spikes are bright; runs and saved files read the raw data."
             )
             if invert_changed:
                 parent.invert_deflection = invert_value

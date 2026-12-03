@@ -348,7 +348,7 @@ class MorphologyMixin:
         kind = "patches" if image.records[0]["kind"] == "patch" else "lines"
         held = f"{n} {kind}" if n == total else f"{n} of {total} {kind}"
         if image.placement is None:
-            return f"{held} as drawn"
+            return held
         check = "confirmed" if image.placement.confirmed else "unconfirmed"
         caption = f"{held}, match {image.placement.score:.2f}, {check}"
         span = self._morph_on[1]

@@ -107,11 +107,6 @@ def handle_keyboard_shortcuts(parent: Any):
             state = "ON" if parent.use_fft else "OFF"
             parent.logger.info(f"Shortcut: 'Shift+C' (Sub-Pixel: {state})")
 
-    if not io.key_ctrl and io.key_shift and imgui.is_key_pressed(imgui.Key.v, False):
-        parent.auto_contrast_on_z = not parent.auto_contrast_on_z
-        state = "ON" if parent.auto_contrast_on_z else "OFF"
-        parent.logger.info(f"Shortcut: 'Shift+V' (Auto-contrast on Z: {state})")
-
     if (
         not io.key_ctrl
         and not io.key_shift
