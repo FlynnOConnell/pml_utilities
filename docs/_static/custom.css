@@ -425,3 +425,23 @@ section#guides > h2 {
 .nav-links a:hover {
   text-decoration: underline !important;
 }
+
+/* the seahorse is tall: hold it to a row beside the site name */
+.bd-sidebar-primary .navbar-brand.logo {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem 0;
+}
+
+.bd-sidebar-primary .navbar-brand.logo .logo__image {
+  height: 72px;
+  width: auto;
+  max-width: none;
+}
+
+.bd-sidebar-primary .navbar-brand.logo .logo__title {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 600;
+}

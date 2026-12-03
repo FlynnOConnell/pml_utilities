@@ -26,7 +26,7 @@ def setup(app):
     else:
         print(f"Warning: Source notebook not found at {source_notebook}")
 
-project = "mbo_utilities"
+project = "pml_utilities"
 author = ""
 copyright = "2024, Elizabeth R. Miller Brain Observatory | The Rockefeller University. All Rights Reserved"
 release = "0.0.1"
@@ -86,13 +86,12 @@ html_static_path = ["_static"]
 suppress_warnings = ["misc.highlighting_failure"]
 
 # A shorter title for the navigation bar.  Default is the same as html_title.
-html_title = "mbo_utilities"
+html_title = "PML Utilities"
 
-html_logo = "./_static/logo_utilities.png"
-html_favicon = "./_static/utilities.png"
+html_favicon = "./_static/pml_seahorse_favicon.png"
 html_theme = "sphinx_book_theme"
 
-html_short_title = "mbo utilities"
+html_short_title = "PML Utilities"
 html_css_files = ["custom.css"]
 html_copy_source = True
 html_file_suffix = ".html"
@@ -109,6 +108,11 @@ intersphinx_mapping = {
 }
 
 html_theme_options = {
+    "logo": {
+        "image_light": "_static/pml_seahorse_light.png",
+        "image_dark": "_static/pml_seahorse_dark.png",
+        "text": "PML Utilities",
+    },
     "path_to_docs": "docs",
     "repository_url": "https://github.com/MillerBrainObservatory/mbo_utilties/",
     "repository_branch": "master",
