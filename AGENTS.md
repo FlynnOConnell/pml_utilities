@@ -1001,7 +1001,7 @@ re-exported from `gui/manual_roi` and listed in its `__all__`.
   `displayed_kind` and `y_label` (the row's `extra["unit"]`, else the profile's)
   report what was drawn. Deflection (`deflect`, about the row's own mean over T) is
   the viewer's Mean Subtraction and Invert Deflection unless the panel's **Trace**
-  popup overrides them (`trace_subtract`, `trace_invert`: `viewer`, `off`, `on`,
+  window overrides them (`trace_subtract`, `trace_invert`: `viewer`, `off`, `on`,
   resolved by `deflection()`); it applies to measured kinds and to a dF/F or z-score
   computed here, never to a pipeline's own kinds. `flip` negates whatever is shown
   and prefixes the label `-`. The plot is masknmf's `TracePlot` (**The stack**
@@ -1075,7 +1075,10 @@ re-exported from `gui/manual_roi` and listed in its `__all__`.
   carry `z = k`, `c` = the channel read, and the position in `extra` (`line`,
   `POSITION_KEYS`); the label is the ROI alone. Hovering a row lists the line's ends, length and sample spacing
   (`ManualRoiWidget._line_position` over `MescArray.line_positions`, the reader's
-  cached facet; a results file's line rows get theirs stamped at load).
+  cached facet; a results file's line rows get theirs stamped at load). A scan on
+  screen turns the ROI tool on (`attach_standard_traces`) until the Widgets menu has
+  set it either way, and the Traces panel shows while the rows are computed
+  (`shows_traces`).
 - **Placement.** `analysis/mesc_placement.place_scan` measures one scan on one stack:
   stored position + the shift that lands its picture on the stack (none under
   `NCC_PASS`), + the mean RTMC only when the ROIs' time means fit the stack better with
@@ -1111,10 +1114,12 @@ re-exported from `gui/manual_roi` and listed in its `__all__`.
   rewrote on its next poll (`_adopt_domain_file`). The `RTMC` cell is `yes` or `no`
   (`rtmc_on`: `list_mesc_units`' `rtmc` or `rtmc_armed`), detail on hover. Every header carries its meaning
   (`COLUMN_HELP`). The header's second line is the unit on screen and its actions:
-  one button per `quick_pipelines` entry (`Registration on MUnit_3`, `vnoiser on
-  MUnit_3`) that opens the pipeline seeded from the unit and sliders on screen (§7.2).
-  A row's `registered` cell opens the `Registration` pipeline on that unit
-  (`pipelines/registration.py`, for any 5D recording with a path), whose Run spawns
+  one button per `quick_pipelines` entry (`vnoiser on MUnit_3`) that opens the
+  pipeline seeded from the unit and sliders on screen (§7.2), and `Registration`.
+  That button, a row's `registered` cell and File > Registration open the
+  Registration window on the unit (`pipelines/registration.py`: `open_registration`,
+  drawn by the host's `draw_registration_popup`, a `PipelineWidget` the Process tab
+  does not list; for any 5D recording with a path), whose Run spawns
   the `register` task: `masknmf.registration.register_plane` per picked z-plane on
   the picked channel and the plane's own pixels (`roi_geometry`; a ROI smaller than
   the frame is zero padded), each writing `<stem>_<unit>_zplane01.registration.hdf5` in the

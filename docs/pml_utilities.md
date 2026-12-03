@@ -78,8 +78,8 @@ writes the `.h5`.
 |-------------|-------|
 | **Image** | window functions (mean, max, std), Gaussian sigma, mean subtraction, scan-phase correction, frame averaging |
 | **Signal Quality** | mean, std and SNR per plane |
-| **Process** | Suite2p, MaskNMF, vnoiser, Registration |
-| **MESc** | every unit of a `.mesc`, the reference image, **Dashboard** |
+| **Process** | Suite2p, MaskNMF, vnoiser |
+| **MESc** | every unit of a `.mesc`, the reference image, **Registration**, **Dashboard** |
 | **Widgets > Manual ROI Labeling** | the ROI tool: drawn ROIs, a run's ROIs, traces |
 | **File > Save As** (`s`) | a copy of the recording in another format |
 | status button, menu bar | the Process Console: progress and log of every run |

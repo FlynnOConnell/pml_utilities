@@ -239,7 +239,7 @@ Femtonics MESc files only. A `.mesc` holds one measurement unit per scan the ope
 
 **Reference image** (the **picture** button on the MESc tab, and a button on the Traces panel) opens a popup showing where the shown scan's lines or patches were drawn: the picture MEScan took just before the scan, and every Z-stack they could be placed on, projected over the slices they sit on rather than over the whole stack. Each carries the lines or patches drawn in MESc's colours, the one the ROI slider is on thicker. The picture carries every line whatever its depth, since that is where the operator drew them; a Z-stack is placed by matching that picture to it, and the caption gives the slice, the match and whether the recording confirms it. **add Z-stack file** takes a stack in another file; **save positions** writes each ROI's slice and microns to a CSV; **single slice** swaps a stack's projection for the slice under the slider's line. Click a line to move the ROI slider to it. The popup pans, zooms, and sets colormap and contrast; it follows a unit switch while it is open. The pairing is by the file's own metadata (`CoordinateMapJSON` outlines, `ReferenceViewportJSON` placement, `BackgroundImagePath`), so a unit MESc recorded no ROIs for has no reference image. A scan whose ROI list was edited after acquisition falls back to the viewer's own colours.
 
-**From a scan to its traces.** Pick the scan in the MESc tab. The Traces tab plots the line or patch the ROI slider is on (a single-patch scan's whole frame): its mean in photon counts, computed in the background. The kind combo shows it as **dff**, **zscore** or **raw**; **Trace** beside it sets the mean subtraction and the inversion (each as the viewer's, or on or off here) and the dF/F baseline: suite2p's rolling max-min, a rolling percentile, a Gaussian low-pass, a bleaching fit, a fixed window (MESc's F0) or one percentile for the whole trace, with the z-score's noise and slow drift. **flip** turns whatever is shown over, and **MC** puts the RTMC shifts above it on the same time axis.
+**From a scan to its traces.** Pick the scan in the MESc tab. The Traces tab plots the line or patch the ROI slider is on (a single-patch scan's whole frame): its mean in photon counts, computed in the background. The kind combo shows it as **dff**, **zscore** or **raw**; **Trace** beside it sets the mean subtraction and the inversion (each follows the image's until set here) and the dF/F baseline: suite2p's rolling max-min, a rolling percentile, a Gaussian low-pass, a bleaching fit, a fixed window (MESc's F0) or one percentile for the whole trace, with the z-score's noise and slow drift. **flip** turns whatever is shown over, and **MC** puts the RTMC shifts above it on the same time axis.
 
 **Traces of a vnoiser run.** When vnoiser has run on it (a `*.vnoiser.zarr` made from this file beside it, or a `PF` folder), the run's domains load by themselves, one row each in the ROIs table, and the domain holding the line on screen plots in a **vnoiser** panel of its own under the scan's trace, never in its place. Its combo shows the run's **denoised**, **dff**, **zscore** or **raw** trace as the run wrote it; the **vnoiser** switch hides the panel. A line no domain holds leaves the panel empty. A finished run started from the Studio loads the same way.
 
@@ -409,7 +409,7 @@ into a `RoiSet.zip` the ROI Manager opens (on its z-plane and channel),
 names, as one undo step, and **export traces** writes every trace as
 one CSV (a time or frame column, then one column per trace).
 
-The Curate tab's **TRACE** section computes the mean trace of every drawn ROI (or every marked one) in the background, read **as drawn** (on the z-plane and channel each mask was drawn on) or on the **slice on screen**. To run a pipeline, use the **Process** tab and curate its results in `mbo curate`.
+The Curate tab's **TRACE** section computes the mean trace of every drawn ROI (or every marked one) in the background, read from the **drawn slice** (the z-plane and channel each mask was drawn on) or the **slice on screen**. To run a pipeline, use the **Process** tab and curate its results in `mbo curate`.
 
 The sliders are the array's axes whatever they are called: a MESc AOD unit's
 **ROI** slider or an IsoView **View** slider keys masks and runs like any z-plane
@@ -445,8 +445,8 @@ neuropil: suite2p, or the mean engine's ring), the pipeline's own `dF/F` and
 `z-score` (or ones computed here), `denoised` or `spikes`, and a row without that
 kind shows its pipeline's default (the vnoiser pipeline's curated trace, dF/F
 elsewhere); the y axis is labelled from what is on it. The **Trace** button sets
-the mean subtraction and inversion of what was measured (as the viewer's Mean
-Subtraction and Invert Deflection, or on or off here) and how a dF/F or z-score
+the mean subtraction and inversion of what was measured (each follows the viewer's
+Mean Subtraction and Invert Deflection until set here) and how a dF/F or z-score
 computed here is made: its baseline (rolling max-min, rolling percentile,
 Gaussian low-pass, bleaching fit, fixed window or static percentile, each with
 its window, percentile or sigma in seconds) and the z-score's noise (SD or
@@ -559,7 +559,7 @@ The GUI can launch external tools when installed:
 
 ## Registration
 
-**Process > Registration** estimates the rigid shifts of the recording on screen with masknmf, one z-plane at a time, on the channel you pick. It writes one shifts file per plane to the ROI folder (`<stem>_zplane01.registration.hdf5`; `<stem>_MSession_0_MUnit_3_zplane01.registration.hdf5` for a `.mesc` unit) and no movie. It applies to any recording with a path, more than one timepoint and two-dimensional frames; on a `.mesc` the MESc tab's **registered** cell and the header's **Registration on MUnit_3** open it on that unit.
+**File > Registration** opens a window that estimates the rigid shifts of the recording on screen with masknmf, one z-plane at a time, on the channel you pick. It writes one shifts file per plane to the ROI folder (`<stem>_zplane01.registration.hdf5`; `<stem>_MSession_0_MUnit_3_zplane01.registration.hdf5` for a `.mesc` unit) and no movie. It applies to any recording with a path, more than one timepoint and two-dimensional frames; on a `.mesc` the MESc tab's **registered** cell and the header's **Registration** open it on that unit.
 
 - **reference frames** is the number of frames averaged before a shift is estimated (20 ms of frames by default, one frame below 75 Hz); **max shift** bounds the search on each axis.
 - **Registered** reads the recording through its files, every channel of a plane moved by that plane's shifts and a plane with no file left as recorded. The viewer, the ROI traces, a scan's line and patch rows, a pipeline started from the Process tab, Save As and the dashboard opened from the MESc tab then read the registered frames, and the Traces tab's **MC** plot shows the files' shifts in pixels. The frames become float32.
