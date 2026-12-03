@@ -164,7 +164,8 @@ def _scan_info(mesc) -> dict | None:
 
 
 def picture_image(mesc, open_unit: Callable, c: int) -> ReferenceImage | None:
-    """The picture ``mesc``'s ROIs were drawn on, carrying every one of them;
+    """The picture ``mesc``'s ROIs were drawn on, carrying every one of them
+    and named after how it was made (one frame, or the max of its frames);
     None for a unit with no ROIs or no picture. ``open_unit(path, key)`` opens
     a unit; the caller keeps the cache.
     """
@@ -177,8 +178,11 @@ def picture_image(mesc, open_unit: Callable, c: int) -> ReferenceImage | None:
     if not records:
         return None
     name = key.rsplit("/", 1)[-1]
+    picture = open_unit(path, key)
+    frames = int(picture.shape[0])
+    made = "1 frame" if frames == 1 else f"max of {frames} frames"
     return ReferenceImage(
-        f"{name} picture", _projection(open_unit(path, key), c, 0, 0), records
+        f"{name}: background image, {made}", _projection(picture, c, 0, 0), records
     )
 
 
@@ -237,12 +241,12 @@ def stack_images(
             continue
         slices = sorted(r["slice"] for r in records)
         lo, hi = slices[0], slices[-1]
-        label = f"slice {lo + 1}" if lo == hi else f"slices {lo + 1}-{hi + 1}"
+        label = f"slice {lo + 1}" if lo == hi else f"max of slices {lo + 1}-{hi + 1}"
         stack = open_unit(path, u["key"])
         image = _projection(stack, c, lo, hi)
         images.append(
             ReferenceImage(
-                f"{stack_name(source, path, u)} {label}",
+                f"{stack_name(source, path, u)}: Z-stack, {label}",
                 image,
                 records,
                 placement,
