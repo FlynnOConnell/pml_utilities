@@ -57,7 +57,7 @@ uv run make clean
 uv run make html
 ```
 
-The docs are not published; open `docs/_build/html/index.html` after the build.
+The `pages` job publishes main at <https://pml-utilities-7534bc.gitlab.io>; for a local build open `docs/_build/html/index.html`.
 
 ---
 

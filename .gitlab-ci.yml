@@ -31,3 +31,18 @@ format:
         git push -o ci.skip "https://oauth2:${GITLAB_PUSH_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git" "$CI_MERGE_REQUEST_SOURCE_BRANCH_NAME"
       fi
     - ruff check . || true
+
+# the docs, built on every push to main and served by GitLab Pages at
+# https://pml-utilities-7534bc.gitlab.io. notebooks are not executed: they
+# need data and a display the runner does not have.
+pages:
+  image: python:3.12
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  script:
+    - pip install --quiet --upgrade pip
+    - pip install --quiet . --group docs
+    - sphinx-build -b html -D nb_execution_mode=off docs public
+  artifacts:
+    paths:
+      - public
