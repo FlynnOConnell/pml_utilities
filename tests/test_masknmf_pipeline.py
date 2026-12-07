@@ -2,6 +2,10 @@
 calibration, and one plane through masknmf's own pipeline on a synthetic movie (CUDA only).
 """
 
+import json
+from pathlib import Path
+
+import h5py
 import numpy as np
 import pytest
 
@@ -113,6 +117,58 @@ def test_pipeline_class_names_masknmf_pipelines():
     assert pipeline_class({"pipeline": "TwoPhotonCalciumPipeline", "configs": {}}).__name__ == "TwoPhotonCalciumPipeline"
     with pytest.raises(ValueError, match="not a masknmf pipeline"):
         pipeline_class({"pipeline": "Nope", "configs": {}})
+
+
+class _TwoMoviePipeline:
+    """A pipeline of two movies that names its results file after the first, as masknmf's glutamate pipeline does."""
+
+    torch_device = "cpu"
+
+    def __init__(self, output_folder):
+        self.output_folder = Path(output_folder)
+        self.inputs = {}
+
+    @classmethod
+    def from_config(cls, path, output_folder=None):
+        return cls(output_folder)
+
+    def run(self, glutamate_channel, calcium_channel, exclude_initial_frames: int = 200):
+        run = self.output_folder / "20261207T000000_two-movie"
+        run.mkdir(parents=True)
+        (run / "config.json").write_text(json.dumps({"inputs": self.inputs}))
+        with h5py.File(run / "results.glutamate.hdf5", "w") as f:
+            f.create_group("DemixingResults")
+            f.attrs["glutamate_shape"] = glutamate_channel.shape
+            f.attrs["calcium_given"] = calcium_channel is not None
+            f.attrs["exclude_initial_frames"] = exclude_initial_frames
+        return run
+
+
+def _two_movie_pipeline(config):
+    return _TwoMoviePipeline
+
+
+def _no_results_zarr(run, movie, plane, record, config, device="cpu"):
+    return None
+
+
+def test_a_pipeline_of_two_movies_gets_the_plane_as_its_first_and_its_results_file_is_found(tmp_path, monkeypatch):
+    pytest.importorskip("masknmf")
+    from mbo_utilities.arrays.masknmf_run import is_masknmf_run, run_config, run_demixing, run_movie, run_results
+    from mbo_utilities.arrays.numpy import NumpyArray
+    from mbo_utilities.masknmf import pipeline
+
+    monkeypatch.setattr(pipeline, "pipeline_class", _two_movie_pipeline)
+    monkeypatch.setattr(outputs, "write_results", _no_results_zarr)
+    arr = NumpyArray(np.zeros((6, 1, 1, 4, 5), dtype=np.int16), metadata={"fs": 30.0})
+    runs = pipeline.run_planes(arr, tmp_path / "out", {"pipeline": "_TwoMoviePipeline", "configs": {}}, run_args={"exclude_initial_frames": 0})
+    assert len(runs) == 1 and is_masknmf_run(runs[0])
+    assert run_results(runs[0]) == run_demixing(runs[0]) == runs[0] / "results.glutamate.hdf5"
+    with h5py.File(run_results(runs[0]), "r") as f:
+        assert tuple(f.attrs["glutamate_shape"]) == (6, 4, 5)
+        assert not f.attrs["calcium_given"]
+        assert f.attrs["exclude_initial_frames"] == 0
+    assert run_movie(run_config(runs[0]))["plane"] == 1
 
 
 @pytest.mark.slow

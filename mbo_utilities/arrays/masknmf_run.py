@@ -28,6 +28,8 @@ logger = log.get("arrays.masknmf_run")
 
 RUN_CONFIG = "config.json"
 RESULTS_FILE = "results.hdf5"
+# a pipeline of several movies names its results file after each movie (masknmf's launcher.NAMES_RESULTS)
+RESULTS_FILES = (RESULTS_FILE, "results.glutamate.hdf5", "results.calcium.hdf5")
 # the run arguments a masknmf pipeline takes a movie under (its scraper.NAMES_MOVIE_ARGUMENT), then the key of runs before 4.1.0
 MOVIE_INPUTS = ("data", "glutamate_channel", "calcium_channel", "movie")
 # the denoised copy a registration estimated its shifts on, beside results.hdf5
@@ -53,19 +55,23 @@ register_pipeline(
 )
 
 
+def run_results(run: Path | str) -> Path | None:
+    """A run folder's results file, the first of ``RESULTS_FILES`` it holds, or None."""
+    return next((Path(run) / name for name in RESULTS_FILES if (Path(run) / name).is_file()), None)
+
+
 def is_masknmf_run(path: Path | str) -> bool:
-    """Whether ``path`` is a folder holding ``config.json`` and ``results.hdf5``."""
-    p = Path(path)
-    return (p / RUN_CONFIG).is_file() and (p / RESULTS_FILE).is_file()
+    """Whether ``path`` is a folder holding ``config.json`` and a masknmf results file."""
+    return (Path(path) / RUN_CONFIG).is_file() and run_results(path) is not None
 
 
 def run_demixing(path: Path | str) -> Path | None:
-    """A run folder's ``results.hdf5`` when the run demixed, else None."""
-    p = Path(path)
-    if not is_masknmf_run(p):
+    """A run folder's results file when the run demixed, else None."""
+    if not is_masknmf_run(path):
         return None
-    with h5py.File(p / RESULTS_FILE, "r") as f:
-        return p / RESULTS_FILE if "DemixingResults" in f else None
+    results = run_results(path)
+    with h5py.File(results, "r") as f:
+        return results if "DemixingResults" in f else None
 
 
 def run_config(run: Path | str) -> dict:
@@ -156,7 +162,7 @@ class MasknmfRunArray(ReductionMixin, LazyArray):
         )
         if movie.get("fs"):
             self._metadata["fs"] = float(movie["fs"])
-        self._group = registration_group(run / RESULTS_FILE)
+        self._group = registration_group(run_results(run))
 
     @classmethod
     def can_open(cls, path: Path | str) -> bool:
@@ -198,7 +204,7 @@ class MasknmfRunArray(ReductionMixin, LazyArray):
                 else:
                     movie = self.raw
                 self._registered = REGISTRATION_ARRAYS[self._group].from_hdf5(
-                    self.run_folder / RESULTS_FILE,
+                    run_results(self.run_folder),
                     input_movie=movie,
                     device=self.device,
                 )
@@ -231,7 +237,7 @@ class MasknmfRunArray(ReductionMixin, LazyArray):
         """The stored shifts, ``(T, 2)`` (y, x) in px, or blockwise for piecewise rigid."""
         if self._group is None:
             return None
-        with h5py.File(self.run_folder / RESULTS_FILE, "r") as f:
+        with h5py.File(run_results(self.run_folder), "r") as f:
             return np.asarray(f[self._group]["shifts"][()], np.float32)
 
     @property
