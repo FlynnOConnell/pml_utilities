@@ -203,7 +203,7 @@ def run_planes(
             metadata=metadata,
         )
         kwargs = {"frame_rate": record["fs"], **(run_args or {})}
-        if kwargs["frame_rate"] is None:
+        if "frame_rate" in takes and kwargs["frame_rate"] is None:
             raise ValueError("the recording has no frame rate; set frame_rate in the masknmf parameters")
         if inverted and "indicator_polarity" in takes:
             kwargs.setdefault("indicator_polarity", "negative")
