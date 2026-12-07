@@ -783,30 +783,32 @@ pipeline class runs it. The widget holds masknmf's Parameters popup
 `masknmf.pipeline.run_planes(arr, save_path, config, runtime, run_args, ...)`, which
 for each plane builds `plane_view` (the plane, channel and frames picked, the read
 features applied, a `(T, Y, X)` `PlaneMovie`), records it in `pipeline.inputs`, runs
-`PipelineCls.from_config(...).run(view, frame_rate, ...)`, then writes the results
-zarr with `masknmf.outputs.write_results`:
+`PipelineCls.from_config(...).run(...)` with the view as the pipeline's first movie
+argument (`data`; `glutamate_channel`, with `calcium_channel=None`), then writes the
+results zarr with `masknmf.outputs.write_results`:
 
 ```
 <save_path>/
   masknmf_config.json    the Parameters config the run took
   zplane01/
     20261119T183740_two-photon-calcium/   masknmf's run folder
-      results.hdf5        masknmf's stage groups
-      config.json         pipeline, configs, inputs.data (path, reader_kwargs,
+      results.hdf5        masknmf's stage groups (`results.glutamate.hdf5` from its glutamate
+                          pipeline; `arrays.masknmf_run.run_results` finds either)
+      config.json         pipeline, configs, inputs.<movie argument> (path, reader_kwargs,
                           read_features, plane, z, c, frames | tp_indices, fs), run, timings
       <folder name>.log   masknmf's log
       <stem>.<stamp>.masknmf.zarr   the results file (§7.5) when demixing ran
 ```
 
 - `MasknmfRunArray` (`imread(<run folder>)`) re-opens the recording from
-  `inputs.data` (older runs: `inputs.movie`; `arrays.masknmf_run.run_movie`) and
+  `inputs.<movie argument>` (older runs: `inputs.movie`; `arrays.masknmf_run.run_movie`) and
   replays the stored shifts, so the registered movie is never on disk. With Invert
   Deflection `plane_view` hands masknmf the uninverted movie and the run takes
   `indicator_polarity="negative"` (`2 * mean - x` holds a still mean against a
   moving frame, so registering it leaves motion behind).
 - **View results** launches `masknmf view` on the newest run that demixed. A run
   folder opens in the Studio (`MasknmfRunArray`), or in masknmf's demixing viewer when
-  its `results.hdf5` holds a `DemixingResults` (`arrays.masknmf_run.run_demixing`).
+  its results file holds a `DemixingResults` (`arrays.masknmf_run.run_demixing`).
 - **Spike-triggered average** (`analysis/spike_average.SpikeSource`): one ROI of any
   run's `results` (§7.5) over the movie it was measured on (the run array's own movie
   at the unit's z, or a line unit's first line, cut to the frames its source block
