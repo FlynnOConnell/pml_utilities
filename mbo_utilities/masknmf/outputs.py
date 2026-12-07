@@ -198,7 +198,7 @@ def write_results(run: Path, movie, plane: int, record: dict, config: dict, devi
     plane : int
         1-based z-plane.
     record : dict
-        The recording as ``config.json`` holds it under ``inputs["data"]``.
+        The recording as ``config.json`` holds it among ``inputs``.
     config : dict
         The pipeline config the run took, ``{"pipeline", "configs"}``.
     device : str

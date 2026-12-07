@@ -4,7 +4,7 @@ The MaskNMF pipeline writes one run folder per plane, masknmf's own layout:
 ``zplaneNN/<yyyymmddTHHMMSS>_<pipeline slug>/`` with ``results.hdf5``
 (one group per stage), ``config.json``, the log and, when registration ran on
 a denoised copy, ``alignment.hdf5``. No movie is written. The raw movie is the
-recording itself, re-opened from ``config.json``'s ``inputs["data"]`` (path,
+recording itself, re-opened from ``config.json``'s movie input (path,
 reader kwargs, read features, plane, channel, frames), and the registered
 movie replays the stored shifts on it with masknmf.
 """
@@ -28,6 +28,8 @@ logger = log.get("arrays.masknmf_run")
 
 RUN_CONFIG = "config.json"
 RESULTS_FILE = "results.hdf5"
+# the run arguments a masknmf pipeline takes a movie under (its scraper.NAMES_MOVIE_ARGUMENT), then the key of runs before 4.1.0
+MOVIE_INPUTS = ("data", "glutamate_channel", "calcium_channel", "movie")
 # the denoised copy a registration estimated its shifts on, beside results.hdf5
 ALIGN_FILE = "alignment.hdf5"
 # the registration groups masknmf stores, by array class name
@@ -72,9 +74,9 @@ def run_config(run: Path | str) -> dict:
 
 
 def run_movie(config: dict) -> dict:
-    """The recording a run read, as ``config.json`` records it: under ``inputs["data"]``, or ``inputs["movie"]`` for runs before 4.1.0."""
+    """The recording a run read, as ``config.json`` records it among ``inputs``: under the pipeline's movie argument, or ``movie`` for runs before 4.1.0."""
     inputs = config.get("inputs") or {}
-    return inputs.get("data") or inputs.get("movie") or {}
+    return next((inputs[name] for name in MOVIE_INPUTS if inputs.get(name)), {})
 
 
 def run_raw_movie(run: Path | str, invert: bool = True):
