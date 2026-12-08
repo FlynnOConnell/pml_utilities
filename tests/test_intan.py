@@ -9,7 +9,14 @@ import pytest
 import zarr
 
 import mbo_utilities as mbo
-from mbo_utilities.arrays.intan import IntanArray, find_intan, read_rhd_header, rhd_recordings, rhd_started
+from mbo_utilities.arrays.intan import (
+    IntanArray,
+    find_intan,
+    intan_clock,
+    read_rhd_header,
+    rhd_recordings,
+    rhd_started,
+)
 
 from tests.intan_rhd import write_rhd
 
@@ -150,6 +157,16 @@ def test_the_recording_running_when_a_scan_started_is_found_beside_it(tmp_path):
     assert find_intan(scan, datetime(2026, 12, 7, 11, 0, 30)) is None
     write_rhd(tmp_path / "imaging" / "s_261207_120000.rhd", amplifier, fs=FS)
     assert find_intan(scan, datetime(2026, 12, 7, 12, 0, 0)) == tmp_path / "imaging" / "s_261207_120000.rhd"
+    # a recording stopped half a minute before the next began: the scan belongs to the one it started in
+    write_rhd(tmp_path / "imaging" / "s_261207_120030.rhd", amplifier, fs=FS)
+    assert find_intan(scan, datetime(2026, 12, 7, 12, 0, 31)) == tmp_path / "imaging" / "s_261207_120030.rhd"
+
+
+def test_a_start_time_is_read_as_the_intan_clock_showed_it():
+    # MESc stamps the instant at a fixed -05:00; in July the rig's clocks are an hour ahead of that
+    assert intan_clock("2024-07-05T13:36:04-05:00") == datetime(2024, 7, 5, 14, 36, 4)
+    assert intan_clock("2026-12-07T10:00:00-05:00") == datetime(2026, 12, 7, 10, 0, 0)
+    assert intan_clock("2024-07-05T14:36:04") == datetime(2024, 7, 5, 14, 36, 4)
 
 
 @pytest.mark.parametrize(

@@ -6,6 +6,7 @@ import re
 import struct
 from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import numpy as np
 
@@ -42,6 +43,8 @@ NOTCH_HZ = {0: 0, 1: 50, 2: 60}
 INTAN_FOLDERS = ("intan", "lfp", "eeg")
 # how far apart the clocks of the Intan computer and another acquisition computer may be
 CLOCK_SLACK_S = 60.0
+# the zone the Intan computer's clock is set to: a file name carries that clock's time and no zone
+INTAN_ZONE = "America/New_York"
 
 
 def _qstring(f) -> str:
@@ -202,13 +205,23 @@ def rhd_started(path: Path | str) -> datetime | None:
     return datetime.strptime(stamp.group(1), "%y%m%d_%H%M%S") if stamp else None
 
 
+def intan_clock(stamp: str) -> datetime:
+    """An ISO time as the Intan computer's clock read it: in ``INTAN_ZONE``, without the zone.
+
+    A time that names no zone is taken as read off that clock already.
+    """
+    at = datetime.fromisoformat(stamp)
+    return at.astimezone(ZoneInfo(INTAN_ZONE)).replace(tzinfo=None) if at.tzinfo else at
+
+
 def find_intan(recording, started: datetime) -> Path | None:
-    """The first file of the Intan recording that was running at ``started``, beside ``recording``.
+    """The first file of the Intan recording that was running at ``started`` (by its own clock, :func:`intan_clock`), beside ``recording``.
 
     Looked for in the recording's folder, one folder up, the folders of
     either named ``intan*``, ``lfp*`` or ``eeg*`` and the folders directly
     inside those (the Intan software makes one per recording). The two
-    computers' clocks may be ``CLOCK_SLACK_S`` apart.
+    computers' clocks may be ``CLOCK_SLACK_S`` apart; of several recordings
+    that close, the one ``started`` is nearest.
     """
     recording = Path(recording)
     folders = [recording.parent, recording.parent.parent]
@@ -220,14 +233,17 @@ def find_intan(recording, started: datetime) -> Path | None:
     ]
     folders += named + [d for folder in named for d in sorted(folder.iterdir()) if d.is_dir()]
     files = [f for folder in dict.fromkeys(folders) for f in folder.glob("*.rhd")]
+    fits = []
     for group in rhd_recordings(files):
         began = rhd_started(group[0]["path"])
         if began is None:
             continue
         seconds = sum(f["n_samples"] for f in group) / group[0]["header"]["fs"]
-        if -CLOCK_SLACK_S <= (started - began).total_seconds() <= seconds + CLOCK_SLACK_S:
-            return group[0]["path"]
-    return None
+        after = (started - began).total_seconds()
+        outside = max(-after, after - seconds, 0.0)
+        if outside <= CLOCK_SLACK_S:
+            fits.append((outside, group[0]["path"]))
+    return min(fits, key=lambda fit: fit[0], default=(0.0, None))[1]
 
 
 class IntanArray(ReductionMixin, LazyArray):

@@ -20,6 +20,7 @@ dependencies = [
 	"numcodecs>=0.16",
 	"tqdm",
 	"packaging",
+	"tzdata; sys_platform == 'win32'",
 ]
 
 [project.scripts]
