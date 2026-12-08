@@ -52,7 +52,7 @@ pages:
 # fails main's pipeline or holds the docs deploy. Needs one masked CI variable
 # (without it the job is not created); it can be protected only once main is a
 # protected branch:
-#   SLACK_WEBHOOK_URL  incoming webhook of the Slack app, made for #3_studio_updates
+#   SLACK_WEBHOOK_URL  incoming webhook of the Slack app, made for #3_pml-studio
 slack:
   image: python:3.12-alpine
   rules:
