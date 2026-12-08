@@ -46,3 +46,17 @@ pages:
   artifacts:
     paths:
       - public
+
+# one line in Slack for every merge request merged into main: its number and
+# title, linked, and who merged it. allowed to fail, so a Slack error never
+# fails main's pipeline or holds the docs deploy. Needs one masked CI variable
+# (without it the job is not created); it can be protected only once main is a
+# protected branch:
+#   SLACK_WEBHOOK_URL  incoming webhook of the Slack app, made for #3_studio_updates
+slack:
+  image: python:3.12-alpine
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $SLACK_WEBHOOK_URL && $CI_COMMIT_MESSAGE =~ /See merge request/
+  allow_failure: true
+  script:
+    - python scripts/slack_merge_notice.py
