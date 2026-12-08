@@ -38,6 +38,10 @@ AMPLIFIER_UV = 0.195
 # board ADC volts per count and the count at zero volts, by board mode
 ADC_VOLTS = {0: (50.354e-6, 0), 1: (152.59e-6, 32768), 13: (312.5e-6, 32768)}
 NOTCH_HZ = {0: 0, 1: 50, 2: 60}
+# folder names, by their start, an Intan recording is looked for in beside an imaging recording
+INTAN_FOLDERS = ("intan", "lfp", "eeg")
+# how far apart the clocks of the Intan computer and another acquisition computer may be
+CLOCK_SLACK_S = 60.0
 
 
 def _qstring(f) -> str:
@@ -196,6 +200,34 @@ def rhd_started(path: Path | str) -> datetime | None:
     """When the Intan software started a file, from the ``_YYMMDD_HHMMSS`` it ends the name with."""
     stamp = re.search(r"_(\d{6}_\d{6})$", Path(path).stem)
     return datetime.strptime(stamp.group(1), "%y%m%d_%H%M%S") if stamp else None
+
+
+def find_intan(recording, started: datetime) -> Path | None:
+    """The first file of the Intan recording that was running at ``started``, beside ``recording``.
+
+    Looked for in the recording's folder, one folder up, the folders of
+    either named ``intan*``, ``lfp*`` or ``eeg*`` and the folders directly
+    inside those (the Intan software makes one per recording). The two
+    computers' clocks may be ``CLOCK_SLACK_S`` apart.
+    """
+    recording = Path(recording)
+    folders = [recording.parent, recording.parent.parent]
+    named = [
+        d
+        for folder in folders
+        for d in sorted(folder.iterdir())
+        if d.is_dir() and d.name.lower().startswith(INTAN_FOLDERS)
+    ]
+    folders += named + [d for folder in named for d in sorted(folder.iterdir()) if d.is_dir()]
+    files = [f for folder in dict.fromkeys(folders) for f in folder.glob("*.rhd")]
+    for group in rhd_recordings(files):
+        began = rhd_started(group[0]["path"])
+        if began is None:
+            continue
+        seconds = sum(f["n_samples"] for f in group) / group[0]["header"]["fs"]
+        if -CLOCK_SLACK_S <= (started - began).total_seconds() <= seconds + CLOCK_SLACK_S:
+            return group[0]["path"]
+    return None
 
 
 class IntanArray(ReductionMixin, LazyArray):

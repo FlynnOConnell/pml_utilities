@@ -1,6 +1,7 @@
 """IntanArray on small genuine ``.rhd`` files: units, channel order, recordings that span files, 5D indexing and save-as."""
 
 import logging
+from datetime import datetime
 
 import h5py
 import numpy as np
@@ -8,7 +9,7 @@ import pytest
 import zarr
 
 import mbo_utilities as mbo
-from mbo_utilities.arrays.intan import IntanArray, read_rhd_header, rhd_recordings, rhd_started
+from mbo_utilities.arrays.intan import IntanArray, find_intan, read_rhd_header, rhd_recordings, rhd_started
 
 from tests.intan_rhd import write_rhd
 
@@ -131,6 +132,24 @@ def test_only_a_file_with_the_magic_number_is_claimed(tmp_path):
     assert not IntanArray.can_open(tmp_path)
     with pytest.raises(ValueError, match="not an Intan"):
         IntanArray(tmp_path / "notes.rhd")
+
+
+def test_the_recording_running_when_a_scan_started_is_found_beside_it(tmp_path):
+    amplifier, _, _ = _counts(128 * N_BLOCKS)
+    scan = tmp_path / "imaging" / "scan.mesc"
+    scan.parent.mkdir()
+    for name in ("s_261207_100000", "s_261207_110000"):
+        (tmp_path / "Intan" / name).mkdir(parents=True)
+        write_rhd(tmp_path / "Intan" / name / f"{name}.rhd", amplifier, fs=FS)
+    # 0.256 s of recording, and the two computers' clocks may be a minute apart
+    assert find_intan(scan, datetime(2026, 12, 7, 11, 0, 30)) == tmp_path / "Intan" / "s_261207_110000" / "s_261207_110000.rhd"
+    assert find_intan(scan, datetime(2026, 12, 7, 9, 59, 30)) == tmp_path / "Intan" / "s_261207_100000" / "s_261207_100000.rhd"
+    assert find_intan(scan, datetime(2026, 12, 7, 10, 30, 0)) is None
+    # files beside the scan are found too; a folder of another name is not looked in
+    (tmp_path / "Intan").rename(tmp_path / "ephys")
+    assert find_intan(scan, datetime(2026, 12, 7, 11, 0, 30)) is None
+    write_rhd(tmp_path / "imaging" / "s_261207_120000.rhd", amplifier, fs=FS)
+    assert find_intan(scan, datetime(2026, 12, 7, 12, 0, 0)) == tmp_path / "imaging" / "s_261207_120000.rhd"
 
 
 @pytest.mark.parametrize(
