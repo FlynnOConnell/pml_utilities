@@ -42,21 +42,28 @@ def train_spans(trains: dict, fs: float) -> np.ndarray:
 
 
 def recording_train(
-    lines: dict, fs: float, seconds: float, near: float | None = None, tolerance: float = 1e-3
+    lines: dict,
+    fs: float,
+    seconds: float,
+    near: float | None = None,
+    slack: float = np.inf,
+    tolerance: float = 1e-3,
 ) -> tuple | None:
     """The frame-clock train of a recording ``seconds`` long, as ``(line, start_s, stop_s)``.
 
     ``lines`` is :func:`pulse_trains` of each digital line sampled at ``fs``
     Hz, by name. A train is the recording's when its length is within
-    ``tolerance`` of ``seconds`` (5 ms at least); of several, the one starting
-    nearest ``near`` seconds. None when no train is as long, or several are
-    and ``near`` is not given.
+    ``tolerance`` of ``seconds`` (5 ms at least) and, with ``near`` (where
+    another clock puts the recording's start, in seconds), it starts within
+    ``slack`` seconds of it; of several, the one starting nearest ``near``.
+    None when no train fits, or several do and ``near`` is not given.
     """
     found = [
         (line, float(start), float(stop))
         for line, trains in lines.items()
         for start, stop in train_spans(trains, fs)
         if abs(stop - start - seconds) <= max(0.005, tolerance * seconds)
+        and (near is None or abs(start - near) <= slack)
     ]
     if len(found) > 1 and near is None:
         return None

@@ -39,3 +39,6 @@ def test_the_train_as_long_as_a_recording_is_its_frame_clock():
     assert recording_train(lines, 1000.0, 1.0, near=0.0) == ("clock", 0.5, 1.5)
     assert recording_train(lines, 1000.0, 1.0) is None
     assert recording_train(lines, 1000.0, 2.0, near=0.0) is None
+    # a train as long that starts further from the expected start than the clocks can differ is another recording's
+    assert recording_train(lines, 1000.0, 0.3, near=4.0, slack=2.0) == ("clock", 5.0, 5.3)
+    assert recording_train(lines, 1000.0, 0.3, near=1.0, slack=2.0) is None
