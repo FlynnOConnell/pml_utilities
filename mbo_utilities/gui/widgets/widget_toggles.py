@@ -71,6 +71,11 @@ WIDGET_REGISTRY: tuple[WidgetEntry, ...] = (
         tooltip="The recordings of the open .mesc file; click a row to show it.",
     ),
     WidgetEntry(
+        key="intan",
+        label="Intan",
+        tooltip="The Intan recording made with the recording on screen, in a window on the same playhead.",
+    ),
+    WidgetEntry(
         key="signal_quality",
         label="Signal Quality",
         tooltip="Per-plane z-stats and signal-quality plots. Off, nothing is "

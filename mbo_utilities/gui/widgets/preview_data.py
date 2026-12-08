@@ -52,6 +52,7 @@ from mbo_utilities.gui._stats import (
     refresh_zstats,
     signal_quality_enabled,
 )
+from mbo_utilities.gui.intan_view import draw_intan_window
 from mbo_utilities.gui.playhead import Playhead, TimeAxis
 from mbo_utilities.gui.slice import Slice, viewer_positions
 from mbo_utilities.gui.widgets import draw_all_widgets, get_supported_widgets
@@ -544,6 +545,7 @@ class PreviewDataWidget(EdgeWindow):
         self._masknmf_frame_average = 1
         self._show_process_console = False
         self._registration_open = False
+        self._intan_view = None
         self._process_console_open = False
         self._process_console_focus = False
         self._process_console_size = imgui.ImVec2(500, 350)
@@ -1185,6 +1187,7 @@ class PreviewDataWidget(EdgeWindow):
         draw_help_popup(self)
         draw_options_popup(self)
         draw_registration_popup(self)
+        draw_intan_window(self)
         draw_imgui_debug_windows()
         try:
             # the isoview windows need immvision, which some imgui_bundle builds leave out
@@ -1279,6 +1282,9 @@ class PreviewDataWidget(EdgeWindow):
         cleanup_pipelines(self)
         cleanup_all_widgets(self._widgets)
         self.sync_manual_roi(False)
+        if self._intan_view is not None:
+            self._intan_view.close()
+            self._intan_view = None
         if self.top_strip is not None:
             self.top_strip.close()
             self.top_strip = None

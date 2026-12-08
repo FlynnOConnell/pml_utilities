@@ -35,12 +35,12 @@ pml_utilities/
 │   │   ├── gateway.py        # `mbo serve`: launcher + one studio_server process per browser session
 │   │   ├── studio_server.py  # one Studio on a BrowserCanvas (canvas_server.py), served over http
 │   │   ├── playhead.py       # one time in seconds shared by every view (§7.6)
-│   │   ├── intan_panel.py    # an Intan recording's panels (recordings, channels, traces), drawn into any window; intan_app.py docks them in a window of their own (`mbo intan`)
+│   │   ├── intan_panel.py    # an Intan recording's panels (recordings, channels, traces), drawn into any window; intan_app.py docks them in a window of their own (`mbo intan`), intan_view.py in a window of the Studio on its playhead (§7.6)
 │   │   ├── stack_annotate.py # `mbo stack-annotate`: XY, XZ, YZ and 3D views of a Z-stack over the ROI tool, a brush on all three planes (masknmf's `paint_disk` / `apply_brush`), the trace (stack_trace_layer.py), a MESc scan's ROIs placed on it (stack_scan_layer.py)
 │   │   ├── widgets/pipelines # Run tab: one PipelineWidget per pipeline
 │   │   ├── tasks.py          # worker task table: task_<name>(args, logger)
 │   │   └── _worker.py        # python -m mbo_utilities.gui._worker <task_type> <args_json>
-│   ├── analysis/             # scan-phase, linescan, phasecorr math, MESc stack placement; filters.py: zero-phase trace filters sized in Hz and ms; trace_readouts.py: spectrum, correlation, triggered average, d', motion coupling; neurite_tracing.py: one z-stack channel traced into paths and link proposals (skan); pulses.py: the pulse trains on a digital line
+│   ├── analysis/             # scan-phase, linescan, phasecorr math, MESc stack placement; filters.py: zero-phase trace filters sized in Hz and ms; trace_readouts.py: spectrum, correlation, triggered average, d', motion coupling; neurite_tracing.py: one z-stack channel traced into paths and link proposals (skan); pulses.py: the pulse trains on a digital line and the one a recording's frames clocked
 │   ├── annotation/           # GUI-free manual-ROI model: label store, trace table, RoiModel, NGFF labels zarr; slow / fast event curation; the domain file; the trace zarr of `mbo stack-annotate` (neurite_trace.py)
 │   ├── cli.py                # `mbo` (click)
 │   └── assets/docs/          # in-app help pages
@@ -1155,10 +1155,22 @@ re-exported from `gui/manual_roi` and listed in its `__all__`.
   window as the offset), the plot's unit (`plot_axis`: frames, seconds or ms).
   `TimeAxis.on(other)` gives the `(xscale, xstart)` a row is plotted with, so a
   windowed trace sits where it was recorded. The trace plot and the motion plot seek
-  the playhead; the widget's handler moves the viewer's T, whose indices event snaps
+  the playhead; the host's handler (`PreviewDataWidget._on_playhead`; the ROI
+  widget's on a bare viewer) moves the viewer's T, whose indices event snaps
   the playhead to the frame. The ROI widget shares its host's playhead
-  (`PreviewDataWidget.playhead`). A new time-bound view subscribes to the playhead;
-  it never reads another view's cursor.
+  (`PreviewDataWidget.playhead`). A new time-bound view subscribes to the playhead
+  or reads its time each frame; it never reads another view's cursor.
+- **Intan window.** `gui/intan_view.IntanView` is the Studio's window over an
+  `IntanPanel` (Widgets > Intan, on by default; File > Open of a `.rhd` opens one by
+  hand). The recording on screen finds its Intan recording by `start_time`
+  (`arrays.intan.find_intan`: its folder, one up, folders named `intan*`, `lfp*`,
+  `eeg*` and the folders inside those; the one running then, clocks up to
+  `CLOCK_SLACK_S` apart). Its clock is the train on any digital input as long as
+  the recording (`analysis.pulses.recording_train`: `nt / fs` within 0.1 %, of
+  several the one nearest the start by the two wall clocks), held as
+  `TimeAxis(1.0, -start)`: the panel shades the train, keeps its cursor on the
+  playhead and a drag of the cursor seeks the playhead. No train of that length
+  leaves the window unlinked and says so. Nothing here names an imaging format.
 - **Slice.** `gui/slice.Slice` is the slice on screen the same way: every slider's
   0-based index by the viewer's dim name (`positions`), which array axis each slider
   scrolls (`roles`, from `viewer_roles`: the squeeze wrapper's kept axes when the
