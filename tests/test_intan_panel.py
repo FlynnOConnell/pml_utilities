@@ -56,6 +56,21 @@ def test_the_panel_reads_the_ticked_channels(folder):
     panel.close()
 
 
+def test_a_digital_input_is_read_whether_ticked_or_not(folder):
+    panel = IntanPanel()
+    panel.open(folder)
+    panel.shown = [False] * len(panel.shown)
+    assert panel.digital_trains() is None
+    for _ in range(500):
+        panel.poll()
+        if panel.digital_trains() is not None:
+            break
+        time.sleep(0.01)
+    assert sorted(panel._loaded) == [10]
+    assert len(panel.digital_trains()["DIGITAL-IN-00"]["edges"]) == 26
+    panel.close()
+
+
 def test_opening_another_recording_replaces_the_first(folder):
     panel = IntanPanel(folder)
     read_ticked(panel)

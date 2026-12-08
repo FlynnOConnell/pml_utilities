@@ -2,7 +2,8 @@
 
 :class:`IntanPanel` draws each into whatever imgui window is open and opens
 none of its own, so a host docks them as tabs or floats them:
-``gui/intan_app.py`` is the window that does today.
+``gui/intan_app.py`` is a window of its own and ``gui/intan_view.py`` the
+Studio's, which puts the panel on the Studio's playhead.
 """
 
 from __future__ import annotations
@@ -16,7 +17,16 @@ from imgui_bundle import imgui, imgui_ctx, implot
 from mbo_utilities.analysis.pulses import pulse_trains
 from mbo_utilities.arrays.intan import IntanArray, rhd_recordings, rhd_started
 from mbo_utilities.dashboard import COLORS, MinMaxPyramid
-from mbo_utilities.gui.imgui.lines import X_AXIS_HIDDEN, line, plot_style, subplots, vec4
+from mbo_utilities.gui.imgui.lines import (
+    X_AXIS_HIDDEN,
+    bands,
+    drag_vline,
+    line,
+    plot_style,
+    subplots,
+    vec4,
+)
+from mbo_utilities.gui.imgui.motion import CURSOR_COLOR
 
 __all__ = ["IntanPanel", "load_channel"]
 
@@ -27,6 +37,8 @@ AXIS_SHARE = 0.35
 # amplifier channels ticked when a recording opens; a probe has more than fit a screen
 FIRST_AMPLIFIERS = 8
 TRAIN_STARTS_LISTED = 8
+SPAN_COLOR = (1.0, 1.0, 1.0)
+SPAN_ALPHA = 0.08
 ERROR = imgui.ImVec4(1.0, 0.45, 0.45, 1.0)
 READING = imgui.ImVec4(0.95, 0.85, 0.35, 1.0)
 
@@ -51,8 +63,12 @@ class IntanPanel:
         self.error = ""
         self._loaded: dict[int, tuple[MinMaxPyramid, dict | None]] = {}
         self._pending: dict[int, Future] = {}
+        self._failed: set[int] = set()
         self._reader = ThreadPoolExecutor(max_workers=1)
-        self._fit_x = False
+        # a host's time on this recording and the stretch of it another recording covers, in seconds
+        self.cursor: float | None = None
+        self.span: tuple[float, float] | None = None
+        self._x_range: tuple[float, float] | None = None
         if path is not None:
             self.open(path)
 
@@ -67,7 +83,7 @@ class IntanPanel:
             return
         for future in self._pending.values():
             future.cancel()
-        self._pending, self._loaded = {}, {}
+        self._pending, self._loaded, self._failed = {}, {}, set()
         self.arr, self.error = arr, ""
         self.recordings = [
             {
@@ -84,13 +100,14 @@ class IntanPanel:
             kind != "amplifier" or c in amplifiers[:FIRST_AMPLIFIERS]
             for c, kind in enumerate(kinds)
         ]
-        self._fit_x = True
+        self.cursor = self.span = None
+        self._x_range = (0.0, arr.nt / arr.fs)
 
     def close(self) -> None:
         self._reader.shutdown(wait=False, cancel_futures=True)
 
     def poll(self) -> None:
-        """Read the ticked channels not read yet, one at a time off the draw thread; once a frame."""
+        """Read the ticked channels and every digital input not read yet, one at a time off the draw thread; once a frame."""
         if self.arr is None:
             return
         for c, future in list(self._pending.items()):
@@ -100,14 +117,28 @@ class IntanPanel:
             if future.exception() is not None:
                 self.error = f"{self.arr.metadata['channel_names'][c]}: {future.exception()}"
                 self.shown[c] = False
+                self._failed.add(c)
             else:
                 self._loaded[c] = future.result()
         kinds = self.arr.metadata["channel_kinds"]
         for c, on in enumerate(self.shown):
-            if on and c not in self._loaded and c not in self._pending:
-                self._pending[c] = self._reader.submit(
-                    load_channel, self.arr, c, kinds[c] == "digital_in"
-                )
+            digital = kinds[c] == "digital_in"
+            # a read that failed unticked its channel; ticking it again reads it again
+            wanted = on or (digital and c not in self._failed)
+            if wanted and c not in self._loaded and c not in self._pending:
+                self._pending[c] = self._reader.submit(load_channel, self.arr, c, digital)
+
+    def digital_trains(self) -> dict | None:
+        """Each digital input's pulse trains by channel name; None until every one is read."""
+        md = self.arr.metadata
+        inputs = [c for c, kind in enumerate(md["channel_kinds"]) if kind == "digital_in"]
+        if any(c not in self._loaded for c in inputs):
+            return None
+        return {md["channel_names"][c]: self._loaded[c][1] for c in inputs}
+
+    def show(self, start: float, stop: float) -> None:
+        """Put the traces' time axis on ``start`` to ``stop`` seconds."""
+        self._x_range = (float(start), float(stop))
 
     def summary(self) -> str:
         """The open recording in one line."""
@@ -195,15 +226,20 @@ class IntanPanel:
             imgui.set_item_tooltip("start at " + ", ".join(f"{s:.3f} s" for s in starts))
         imgui.end_table()
 
-    def draw_traces(self) -> None:
-        """The ticked channels stacked on one time axis, digital inputs in shorter rows."""
+    def draw_traces(self) -> float | None:
+        """The ticked channels stacked on one time axis, digital inputs in shorter rows.
+
+        ``span`` is shaded and ``cursor`` is a line the user can drag; returns
+        the time it was dragged to this frame, else None.
+        """
         if self.arr is None:
             imgui.text_disabled("File > Open .rhd shows a recording's channels.")
-            return
+            return None
         rows = [c for c, on in enumerate(self.shown) if on]
         if not rows:
             imgui.text_disabled("no channel ticked")
-            return
+            return None
+        moved = None
         kinds = self.arr.metadata["channel_kinds"]
         shares = [DIGITAL_SHARE if kinds[c] == "digital_in" else 1.0 for c in rows]
         shares[-1] += AXIS_SHARE
@@ -218,12 +254,14 @@ class IntanPanel:
             with subplots("##traces", len(rows), 1, height=height, flags=flags, ratios=ratios) as ok:
                 if ok:
                     for c in rows:
-                        self._draw_row(c, c == rows[-1], int(avail.x))
-        self._fit_x = False
+                        dragged = self._draw_row(c, c == rows[-1], int(avail.x))
+                        moved = dragged if dragged is not None else moved
+        self._x_range = None
+        return moved
 
-    def _draw_row(self, c: int, last: bool, columns: int) -> None:
+    def _draw_row(self, c: int, last: bool, columns: int) -> float | None:
         if not implot.begin_plot(f"##row{c}", imgui.ImVec2(-1, 0), implot.Flags_.no_title):
-            return
+            return None
         md = self.arr.metadata
         seconds = self.arr.nt / self.arr.fs
         digital = md["channel_kinds"][c] == "digital_in"
@@ -237,10 +275,12 @@ class IntanPanel:
         )
         if digital:
             implot.setup_axis_limits(implot.ImAxis_.y1, -0.2, 1.6, implot.Cond_.always)
-        if self._fit_x:
-            implot.setup_axis_limits(implot.ImAxis_.x1, 0.0, seconds, implot.Cond_.always)
+        if self._x_range is not None:
+            implot.setup_axis_limits(implot.ImAxis_.x1, *self._x_range, implot.Cond_.always)
         implot.setup_axis_limits_constraints(implot.ImAxis_.x1, 0.0, seconds)
         limits = implot.get_plot_limits()
+        if self.span is not None:
+            bands([self.span[0]], [self.span[1]], SPAN_COLOR, SPAN_ALPHA)
         loaded = self._loaded.get(c)
         if loaded is not None:
             x, y = loaded[0].view(limits.x.min, limits.x.max, columns)
@@ -253,4 +293,9 @@ class IntanPanel:
             True,
             md["channel_names"][c] if loaded is not None else "reading",
         )
+        dragged = None
+        if self.cursor is not None:
+            at, _ = drag_vline(0, self.cursor, CURSOR_COLOR, tag=last)
+            dragged = at if at != self.cursor else None
         implot.end_plot()
+        return dragged
