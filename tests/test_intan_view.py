@@ -87,7 +87,7 @@ def test_another_scan_on_screen_is_linked_again(session):
 def test_a_scan_no_train_is_as_long_as_is_not_linked(session):
     view = linked(scan(session, "long", "2026-12-07T10:00:00-05:00", frames=80))
     assert view.axis is None and view.panel.cursor is None
-    assert view.note == "no digital input holds a train of 0.8 s"
+    assert view.note == "no digital input holds a train of 0.8 s within 60 s of the recording's start"
     view.close()
 
 
@@ -100,7 +100,7 @@ def test_a_recording_opened_by_hand_stays(session):
             break
         time.sleep(0.01)
     assert view.panel.arr.filenames[0].name == "other_261207_090000.rhd"
-    assert view.axis is None and view.note == "no digital input holds a train of 0.5 s"
+    assert view.axis is None and view.note.startswith("no digital input holds a train of 0.5 s")
     view.close()
 
 

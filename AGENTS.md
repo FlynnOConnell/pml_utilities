@@ -1162,12 +1162,15 @@ re-exported from `gui/manual_roi` and listed in its `__all__`.
   or reads its time each frame; it never reads another view's cursor.
 - **Intan window.** `gui/intan_view.IntanView` is the Studio's window over an
   `IntanPanel` (Widgets > Intan, on by default; File > Open of a `.rhd` opens one by
-  hand). The recording on screen finds its Intan recording by `start_time`
+  hand). The recording on screen finds its Intan recording by `start_time`, read
+  as the Intan computer's clock showed it (`intan_clock`: a `.rhd` name carries
+  that clock's time and no zone, `INTAN_ZONE`)
   (`arrays.intan.find_intan`: its folder, one up, folders named `intan*`, `lfp*`,
   `eeg*` and the folders inside those; the one running then, clocks up to
-  `CLOCK_SLACK_S` apart). Its clock is the train on any digital input as long as
-  the recording (`analysis.pulses.recording_train`: `nt / fs` within 0.1 %, of
-  several the one nearest the start by the two wall clocks), held as
+  `CLOCK_SLACK_S` apart, of several the nearest). Its clock is the train on any
+  digital input as long as the recording (`analysis.pulses.recording_train`:
+  `nt / fs` within 0.1 %, starting within `CLOCK_SLACK_S` of the start by the two
+  wall clocks, of several the nearest), held as
   `TimeAxis(1.0, -start)`: the panel shades the train, keeps its cursor on the
   playhead and a drag of the cursor seeks the playhead. No train of that length
   leaves the window unlinked and says so. Nothing here names an imaging format.

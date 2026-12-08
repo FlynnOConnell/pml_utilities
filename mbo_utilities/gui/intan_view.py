@@ -15,7 +15,7 @@ from typing import Any
 from imgui_bundle import imgui, imgui_ctx
 
 from mbo_utilities.analysis.pulses import recording_train
-from mbo_utilities.arrays.intan import find_intan, rhd_started
+from mbo_utilities.arrays.intan import CLOCK_SLACK_S, find_intan, intan_clock, rhd_started
 from mbo_utilities.gui.intan_panel import ERROR, IntanPanel
 from mbo_utilities.gui.playhead import TimeAxis
 from mbo_utilities.gui.widgets.widget_toggles import set_widget_enabled, widget_enabled
@@ -31,9 +31,9 @@ MARGIN = 0.1
 
 
 def wall_start(arr) -> datetime | None:
-    """When ``arr`` started by its acquisition computer's clock (``start_time``), without the zone."""
+    """When ``arr`` started (``start_time``), as the Intan computer's clock read it."""
     started = arr.metadata.get("start_time")
-    return datetime.fromisoformat(started).replace(tzinfo=None) if started else None
+    return intan_clock(started) if started else None
 
 
 class IntanView:
@@ -96,9 +96,9 @@ class IntanView:
         seconds = arr.nt / arr.fs
         started, began = wall_start(arr), rhd_started(intan.filenames[0])
         near = (started - began).total_seconds() if started and began else None
-        found = recording_train(lines, intan.fs, seconds, near)
+        found = recording_train(lines, intan.fs, seconds, near, CLOCK_SLACK_S)
         if found is None:
-            self.note = f"no digital input holds a train of {seconds:.1f} s"
+            self.note = f"no digital input holds a train of {seconds:.1f} s within {CLOCK_SLACK_S:.0f} s of the recording's start"
             return
         line, start, stop = found
         self.axis = TimeAxis(1.0, -start)
