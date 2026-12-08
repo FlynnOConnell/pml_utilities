@@ -52,6 +52,7 @@ MBO_READABLE_FTYPES = [
     ".bin",
     ".h5",
     ".mesc",
+    ".rhd",
     ".npy",
     ".klb",
     ".mp4",
@@ -130,6 +131,7 @@ def imread(
       (PMD movie, demixed signals, residual)
     - .hdf5 with a CompressionArray group: a masknmf compressed movie (compression.hdf5, alignment.hdf5)
     - .mesc: Femtonics MESc acquisitions (one MUnit per array)
+    - .rhd: Intan RHD2000 recordings as (T, C, 1, 1, 1): samples by channel, a recording across its files
     - .zarr: Zarr v3
     - .npy: NumPy arrays
     - np.ndarray: In-memory numpy arrays (wrapped as NumpyArray)

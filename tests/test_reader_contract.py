@@ -14,6 +14,7 @@ import mbo_utilities as mbo
 from mbo_utilities.metadata import get_param
 from mbo_utilities.reader import source_reader_kwargs
 
+from tests.intan_rhd import write_rhd
 from tests.scanimage_tiff import scanimage_header, write_scanimage_files
 
 FS, DX, DZ = 10.0, 2.0, 5.0
@@ -91,6 +92,12 @@ def make_scanimage_lbm(tmp_path):
     return arr, (4, 1, 6, 16, 12), {"fs": FS, "dz": DZ}
 
 
+def make_intan(tmp_path):
+    counts = np.arange(4 * 256, dtype=np.uint16).reshape(4, 256) + 32000
+    write_rhd(tmp_path / "a_261207_163359.rhd", counts, digital=np.arange(256, dtype=np.uint16) % 4, fs=FS)
+    return mbo.imread(tmp_path / "a_261207_163359.rhd"), (256, 6, 1, 1, 1), {"fs": FS}
+
+
 SOURCES = {
     "numpy": make_numpy,
     "ome_tiff": make_ome_tiff,
@@ -99,6 +106,7 @@ SOURCES = {
     "h5": make_h5,
     "scanimage_piezo": make_scanimage_piezo,
     "scanimage_lbm": make_scanimage_lbm,
+    "intan": make_intan,
 }
 KNOWN_BREAKS = {  # (source, check) -> why; strict xfail, so a fix forces this entry out
 }
@@ -165,6 +173,11 @@ def test_save_as_round_trip(source, ext, tmp_path):
     name, arr, shape, physical = source
     planes = [1, shape[2]] if shape[2] > 1 else [1]
     out = tmp_path / "out"
+    if ext == ".tiff" and shape[-2:] == (1, 1):
+        # a time series has no image for TIFF pages
+        with pytest.raises(ValueError, match="time series"):
+            mbo.imwrite(arr, out, ext=ext, timepoints=[2, 3, 4], planes=planes, overwrite=True)
+        return
     mbo.imwrite(arr, out, ext=ext, timepoints=[2, 3, 4], planes=planes, overwrite=True)
     back = mbo.imread(next(out.rglob({".tiff": "*.tif", ".zarr": "*.zarr", ".h5": "*.h5"}[ext])))
     assert np.array_equal(back[:], arr[1:4][:, :, [p - 1 for p in planes]])

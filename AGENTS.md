@@ -21,7 +21,7 @@ pml_utilities/
 │   ├── arrays/               # one LazyArray subclass per format + read-time views
 │   │   ├── _base.py          # _imwrite_base, ReductionMixin, TiffReaderMixin, DIMS
 │   │   ├── features/         # dims, tags, slicing, selection, roi, phase, frame average, stats
-│   │   ├── tiff.py zarr.py h5.py bruker.py numpy.py bin.py mesc.py suite2p.py mp4.py
+│   │   ├── tiff.py zarr.py h5.py bruker.py numpy.py bin.py mesc.py suite2p.py mp4.py intan.py
 │   │   └── isoview/          # IsoView light-sheet trees (four layouts, one class)
 │   ├── metadata/             # canonical vocabulary, alias resolution, OutputMetadata
 │   ├── pipeline_registry.py  # PipelineInfo + entry-point loading
@@ -157,6 +157,7 @@ Format-specific labels win over the rank guess:
 | Multi-file TIFF | `planeNN` in the filename groups files onto Z; otherwise files concatenate along T; `roiN` yields one array per ROI. |
 | Suite2p dir | `ops.npy` per plane dir, or suite2p 1.0's `settings.npy` + `reg_outputs.npy` + `detect_outputs.npy` read as one ops dict (`file_io.load_plane_ops`; `ops.npy` wins when both exist; raw binary `data_raw.bin` or `raw_data.bin`); plane dirs stack onto Z; T comes from the binary's file size, not `ops["nframes"]`. |
 | MESc | `MethodType`: 1 timeseries `(T, C, 1, Y, X)`; 2 z-stack `(1, C, Z, Y, X)`; 6/7 linescan `(T, C, R, n_lines, width)`; 8 chessboard and 9/10 ribbon `(T, C, R, Y, X)`; 11 multicube has real depth on Z. `metadata["mesc_z_axis_meaning"]` says whether Z is `roi_index`, `depth` or `none`. |
+| Intan RHD | no image: `(T, C, 1, 1, 1)` float32, T the samples at the amplifier rate, C the amplifier channels (µV), board ADC inputs (V) and digital inputs (0 / 1) named by `channel_names`, `channel_units`, `channel_kinds`. A recording is the files of one folder whose timestamps continue (`intan.rhd_recordings`); a file opens the recording it is part of, a folder its first. |
 | Bruker HDF5 | the dataset's HDF5 dimension labels (`t z y x c`); `element_size_um` in the stored order of the spatial axes. |
 | lab4 H5 | `/imaging/data` is `TZYXC` (`TRYXC` for an AOD scan, ROIs on Z) unless HDF5 dimension labels say otherwise; claimed when `/imaging` carries `frame_rate_hz` (`Lab4H5Array`). |
 | H5 | dataset rank per the table; `imaging/data` 5D is `TZYXC` (Mini2P); a 4D dataset with `scan_mode` + `n_channel == shape[-1]` is `TYXC`. |
@@ -219,7 +220,7 @@ never branch on rank.
 3. Every class in the `mbo_utilities.lazy_arrays` entry-point group (plus
    `register_array_class` calls) is asked `can_open(path)` in descending `PRIORITY`;
    ties keep entry-point order; first `True` wins. Today: `IsoviewArray` 90,
-   `MasknmfRunArray` 75, `ResultsArray` 70, `Lab4H5Array` 65, `MescArray` 60,
+   `MasknmfRunArray` 75, `ResultsArray` 70, `Lab4H5Array` 65, `MescArray` 60, `IntanArray` 60,
    `BrukerArray` 60, everything else 50 (the ScanImage subclasses too: a file is
    part of one acquisition, so a folder concatenates; `ScanImageArray` 40,
    `TiffArray` 30).
@@ -265,6 +266,9 @@ metadata placement are fixed:
   source_dims, selections)` so `dz`, `fs`, `num_zplanes`, `num_timepoints`, `Lx`, `Ly`
   follow the selection (§6.6). Never re-stamp those by hand.
 - Reading any written file back yields the 5D shape it was written from.
+- An array whose frames are one pixel is a time series: `.zarr` and `.h5` chunk it
+  along T (`_writers.SAMPLE_CHUNK_BYTES` per chunk), `.npy` writes it as is, and
+  `.tiff`, `.bin` and `.mp4` raise.
 
 Pinned by `tests/test_roundtrip.py`, `tests/test_zarr_chunking.py`,
 `tests/local/test_metadata_carrythrough.py`.
