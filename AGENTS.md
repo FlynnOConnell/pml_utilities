@@ -220,15 +220,16 @@ never branch on rank.
 3. Every class in the `mbo_utilities.lazy_arrays` entry-point group (plus
    `register_array_class` calls) is asked `can_open(path)` in descending `PRIORITY`;
    ties keep entry-point order; first `True` wins. Today: `IsoviewArray` 90,
-   `MasknmfRunArray` 75, `ResultsArray` 70, `Lab4H5Array` 65, `MescArray` 60, `IntanArray` 60,
+   `MasknmfRunArray` 75, `ResultsArray` 70, `Lab4H5Array` 65, `MescArray` 60, `IntanArray` 55,
    `BrukerArray` 60, everything else 50 (the ScanImage subclasses too: a file is
    part of one acquisition, so a folder concatenates; `ScanImageArray` 40,
    `TiffArray` 30).
 4. Inputs no class claims (file lists, `.bin`, `.klb`, `.mp4`, `reg_tif/`, mixed
    directories) fall through to the legacy chain in `reader._imread_impl`.
 5. A directory or list of files a class above 50 claims (Bruker h5, MESc: whole
-   recordings each) opens one through that class, the first by name for a directory
-   and the first listed for a list, and logs the rest (`reader._open_first_recording`);
+   recordings each) opens one through the class of the highest `PRIORITY` among them,
+   the first by name for a directory and the first listed for a list, and logs the
+   files it does not hold (`reader._open_first_recording`);
    it never reaches a suffix reader that would guess the axes and never concatenates.
    A directory or list of suffix-level files (TIFF, plain h5) still concatenates
    through the legacy chain.

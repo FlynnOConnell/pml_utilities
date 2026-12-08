@@ -211,7 +211,8 @@ class IntanArray(ReductionMixin, LazyArray):
     folder its timestamps continue into; a folder opens its first recording.
     """
 
-    PRIORITY = 60
+    # a whole recording, under the imaging formats: a folder holding both opens the imaging
+    PRIORITY = 55
 
     def __init__(self, filenames: Path | str | list):
         named = (
@@ -283,8 +284,6 @@ class IntanArray(ReductionMixin, LazyArray):
     @classmethod
     def can_open(cls, file: Path | str) -> bool:
         p = Path(file)
-        if p.is_dir():
-            return any(p.glob("*.rhd"))
         if not (p.is_file() and p.suffix.lower() == ".rhd"):
             return False
         with p.open("rb") as f:

@@ -255,22 +255,25 @@ def _recordings(files) -> list:
 def _open_first_recording(files, where, kwargs):
     """Of ``files``, in the order given, the ones a format-specific class
     claims (``_recordings``) are whole recordings each (a Bruker h5, a MESc):
-    the first opens through its class and the rest are logged by name; None
-    when no file is one. A suffix reader would guess such a file's axes, and
-    several never concatenate: they are separate sessions the user picks by
-    file.
+    the first of the class with the highest ``PRIORITY`` opens through it and
+    the files it does not hold are logged by name; None when no file is one.
+    A suffix reader would guess such a file's axes, and several never
+    concatenate: they are separate sessions the user picks by file.
     """
     recordings = _recordings(files)
     if not recordings:
         return None
-    first, cls = recordings[0]
-    if len(recordings) > 1:
+    top = max(cls.PRIORITY for _, cls in recordings)
+    first, cls = next(r for r in recordings if r[1].PRIORITY == top)
+    opened = cls(first, **_filter_kwargs(cls, kwargs))
+    held = {Path(f) for f in opened.filenames}
+    rest = [f.name for f, _ in recordings if f not in held]
+    if rest:
         logger.info(
-            f"{where} holds {len(recordings)} recordings; opening {first.name} with "
-            f"{cls.__name__}. Open a file to see another: "
-            f"{', '.join(f.name for f, _ in recordings[1:])}"
+            f"{where} holds {len(rest) + 1} recordings; opening {first.name} with "
+            f"{cls.__name__}. Open a file to see another: {', '.join(rest)}"
         )
-    return cls(first, **_filter_kwargs(cls, kwargs))
+    return opened
 
 
 def _imread_impl(

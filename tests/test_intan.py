@@ -96,10 +96,15 @@ def test_format_1_has_blocks_of_60(tmp_path):
     assert np.array_equal(arr[:, 3, 0, 0, 0], digital & 1)
 
 
-def test_files_whose_timestamps_continue_are_one_recording(split):
+def test_files_whose_timestamps_continue_are_one_recording(split, caplog, monkeypatch):
     folder, amplifier = split
     assert [len(r) for r in rhd_recordings(folder.glob("*.rhd"))] == [2, 1]
-    arr = mbo.imread(folder)
+    monkeypatch.setattr(logging.getLogger("mbo.reader"), "propagate", True)
+    with caplog.at_level(logging.INFO, logger="mbo.reader"):
+        arr = mbo.imread(folder)
+    # the second file is part of the recording opened, the third is another recording
+    assert "holds 2 recordings" in caplog.text and "s_261207_110000.rhd" in caplog.text
+    assert "s_261207_100100.rhd" not in caplog.text
     assert arr.nt == amplifier.shape[1]
     assert arr.metadata["frames_per_file"] == [128 * N_BLOCKS // 2] * 2
     np.testing.assert_allclose(arr[:, 0, 0, 0, 0], (amplifier[0].astype(np.float64) - 32768) * 0.195, rtol=1e-6)
@@ -107,6 +112,23 @@ def test_files_whose_timestamps_continue_are_one_recording(split):
     assert mbo.imread(folder / "s_261207_100100.rhd").nt == arr.nt
     assert arr.source_path == folder / "s_261207_100000.rhd"
     assert mbo.imread(folder / "s_261207_110000.rhd").nt == 256
+
+
+def test_a_folder_with_a_movie_opens_the_movie(split):
+    folder, _ = split
+    with h5py.File(folder / "zz_movie.h5", "w") as f:
+        movie = f.create_dataset("imaging", data=np.zeros((4, 1, 8, 8, 1), np.int16))
+        for i, label in enumerate("tzyxc"):
+            movie.dims[i].label = label
+        movie.attrs["imaging_system"] = "bruker"
+    assert type(mbo.imread(folder)).__name__ == "BrukerArray"
+    assert isinstance(mbo.imread(folder / "s_261207_100000.rhd"), IntanArray)
+
+
+def test_only_a_file_with_the_magic_number_is_claimed(tmp_path):
+    (tmp_path / "notes.rhd").write_bytes(b"not an intan file")
+    assert not IntanArray.can_open(tmp_path / "notes.rhd")
+    assert not IntanArray.can_open(tmp_path)
 
 
 @pytest.mark.parametrize(
