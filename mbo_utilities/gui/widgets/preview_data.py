@@ -237,6 +237,7 @@ class PreviewDataWidget(EdgeWindow):
         self.playhead = Playhead()
         iw.ndwidget.indices.add_event_handler(self._on_indices)
         self._on_indices(None)
+        self.playhead.add_event_handler(self._on_playhead, "time")
 
         from mbo_utilities.arrays import TiffArray
 
@@ -936,6 +937,19 @@ class PreviewDataWidget(EdgeWindow):
         t_name = next((name for name, role in roles.items() if role == "t"), None)
         if t_name is not None:
             self.playhead.seek(self.time_axis().seconds(positions[t_name]), source=self)
+
+    def _on_playhead(self, event) -> None:
+        """Another view moved the playhead: the viewer's T slider goes to that frame."""
+        if event.info.get("source") is self:
+            return
+        positions, roles = viewer_positions(self.image_widget)
+        t_name = next((name for name, role in roles.items() if role == "t"), None)
+        if t_name is None:
+            return
+        last = int(self.image_widget.data[0].shape[0]) - 1
+        frame = int(np.clip(round(self.time_axis().units(event.info["seconds"])), 0, last))
+        if frame != positions[t_name]:
+            self.image_widget.indices[t_name] = frame
 
     def time_axis(self) -> TimeAxis:
         """The viewer's T slider on the playhead's clock: frames at the binning shown."""
