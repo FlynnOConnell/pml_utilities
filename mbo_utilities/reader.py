@@ -240,31 +240,32 @@ def imread(
 
 
 def _recordings(files) -> list:
-    """``(file, cls)`` for each of ``files``, in the order given, that a
-    format-specific class (``PRIORITY`` above 50) claims.
+    """``(file, cls)`` for each of ``files`` that a format-specific class
+    (``PRIORITY`` above 50) claims: the highest priority first, in the order
+    given within one.
     """
-    return [
+    claimed = [
         (f, cls)
         for f in files
         if f.is_file()
         for cls in [_dispatch(f)]
         if cls is not None and cls.PRIORITY > 50
     ]
+    return sorted(claimed, key=lambda claim: claim[1].PRIORITY, reverse=True)
 
 
 def _open_first_recording(files, where, kwargs):
     """Of ``files``, in the order given, the ones a format-specific class
     claims (``_recordings``) are whole recordings each (a Bruker h5, a MESc):
-    the first of the class with the highest ``PRIORITY`` opens through it and
-    the files it does not hold are logged by name; None when no file is one.
-    A suffix reader would guess such a file's axes, and several never
-    concatenate: they are separate sessions the user picks by file.
+    the first opens through its class and the files it does not hold are
+    logged by name; None when no file is one. A suffix reader would guess
+    such a file's axes, and several never concatenate: they are separate
+    sessions the user picks by file.
     """
     recordings = _recordings(files)
     if not recordings:
         return None
-    top = max(cls.PRIORITY for _, cls in recordings)
-    first, cls = next(r for r in recordings if r[1].PRIORITY == top)
+    first, cls = recordings[0]
     opened = cls(first, **_filter_kwargs(cls, kwargs))
     held = {Path(f) for f in opened.filenames}
     rest = [f.name for f, _ in recordings if f not in held]
