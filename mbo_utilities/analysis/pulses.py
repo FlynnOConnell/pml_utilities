@@ -31,3 +31,33 @@ def pulse_trains(level: np.ndarray, fs: float, gap: float = 5.0) -> dict:
             [np.concatenate([[0], breaks + 1]), np.concatenate([breaks, [len(edges) - 1]])]
         ),
     }
+
+
+def train_spans(trains: dict, fs: float) -> np.ndarray:
+    """Start and stop of each train of :func:`pulse_trains` in seconds, ``(n, 2)``; a train stops one period after its last edge."""
+    edges, rows = trains["edges"], trains["trains"]
+    return np.column_stack(
+        [edges[rows[:, 0]] / fs, edges[rows[:, 1]] / fs + trains["period_s"]]
+    )
+
+
+def recording_train(
+    lines: dict, fs: float, seconds: float, near: float | None = None, tolerance: float = 1e-3
+) -> tuple | None:
+    """The frame-clock train of a recording ``seconds`` long, as ``(line, start_s, stop_s)``.
+
+    ``lines`` is :func:`pulse_trains` of each digital line sampled at ``fs``
+    Hz, by name. A train is the recording's when its length is within
+    ``tolerance`` of ``seconds`` (5 ms at least); of several, the one starting
+    nearest ``near`` seconds. None when no train is as long, or several are
+    and ``near`` is not given.
+    """
+    found = [
+        (line, float(start), float(stop))
+        for line, trains in lines.items()
+        for start, stop in train_spans(trains, fs)
+        if abs(stop - start - seconds) <= max(0.005, tolerance * seconds)
+    ]
+    if len(found) > 1 and near is None:
+        return None
+    return min(found, key=lambda span: abs(span[1] - (near or 0.0)), default=None)
