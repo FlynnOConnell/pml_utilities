@@ -57,9 +57,10 @@ def read_rhd_header(path: Path | str) -> dict:
     """
     path = Path(path)
     with path.open("rb") as f:
-        magic, major, minor = struct.unpack("<Ihh", f.read(8))
-        if magic != MAGIC:
+        start = f.read(8)
+        if len(start) < 8 or struct.unpack("<I", start[:4])[0] != MAGIC:
             raise ValueError(f"{path} is not an Intan RHD2000 file")
+        major, minor = struct.unpack("<hh", start[4:])
         version = (major, minor)
         (fs,) = struct.unpack("<f", f.read(4))
         dsp, dsp_cutoff, lower, upper = struct.unpack("<hfff", f.read(14))

@@ -129,6 +129,8 @@ def test_only_a_file_with_the_magic_number_is_claimed(tmp_path):
     (tmp_path / "notes.rhd").write_bytes(b"not an intan file")
     assert not IntanArray.can_open(tmp_path / "notes.rhd")
     assert not IntanArray.can_open(tmp_path)
+    with pytest.raises(ValueError, match="not an Intan"):
+        IntanArray(tmp_path / "notes.rhd")
 
 
 @pytest.mark.parametrize(

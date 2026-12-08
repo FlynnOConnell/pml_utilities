@@ -511,6 +511,20 @@ Opens the trace dashboard (see the GUI guide's MESc section): each line's or
 patch's mean and every ROI drawn on the unit, as raw, dF/F or z-score through a
 filter, over windows you mark, exported as PNG, SVG, PDF, CSV and JSON.
 
+## Intan
+
+```bash
+mbo intan path/to/intan/session_folder      # the folder's first recording
+mbo intan path/to/session_261207_163359.rhd # the recording this file is part of
+mbo view path/to/session_261207_163359.rhd  # the same window
+```
+
+| panel | shows |
+|---|---|
+| **Recordings** | the folder's recordings: start, seconds, files; a click opens one |
+| **Channels** | a tick plots a channel; a digital input lists its pulses, their period and its trains (hover: when each starts) |
+| **Traces** | the ticked channels on one time axis, in µV and V; digital inputs in shorter rows |
+
 ## Stack annotation
 
 ```bash
