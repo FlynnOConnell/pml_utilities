@@ -19,6 +19,7 @@ import numpy as np
 
 from mbo_utilities import log
 from mbo_utilities.arrays._base import ReductionMixin, _normalize_key
+from mbo_utilities.arrays.demixing import has_demixing_results
 from mbo_utilities.arrays.features._frame_average import INVERT_DEFLECTION_KEY
 from mbo_utilities.arrays.features._motion import MotionCorrection
 from mbo_utilities.lazy_array import LazyArray
@@ -72,6 +73,20 @@ def run_demixing(path: Path | str) -> Path | None:
     results = run_results(path)
     with h5py.File(results, "r") as f:
         return results if "DemixingResults" in f else None
+
+
+def viewer_file(path: Path | str) -> Path | None:
+    """The results file masknmf's viewer opens for ``path``, or None.
+
+    A run's results file at whatever stage the run stopped, a run folder's
+    when the run demixed, and any other hdf5 holding demixing results.
+    """
+    path = Path(path)
+    if path.is_dir():
+        return run_demixing(path)
+    if path.name in RESULTS_FILES and path.is_file() and (path.parent / RUN_CONFIG).is_file():
+        return path
+    return path if has_demixing_results(path) else None
 
 
 def run_config(run: Path | str) -> dict:

@@ -171,6 +171,30 @@ def test_a_pipeline_of_two_movies_gets_the_plane_as_its_first_and_its_results_fi
     assert run_movie(run_config(runs[0]))["plane"] == 1
 
 
+def test_a_runs_results_file_opens_in_masknmfs_viewer_at_whatever_stage_it_stopped(tmp_path):
+    from mbo_utilities.arrays.masknmf_run import viewer_file
+
+    run = tmp_path / "20261208T101500_glutamate-calcium-spine"
+    run.mkdir()
+    (run / "config.json").write_text("{}")
+    results = run / "results.glutamate.hdf5"
+    with h5py.File(results, "w") as f:
+        f.create_group("CompressionArray")
+    assert viewer_file(results) == results
+    assert viewer_file(run) is None
+    with h5py.File(results, "a") as f:
+        f.create_group("DemixingResults")
+    assert viewer_file(run) == results
+    compression = tmp_path / "compression.hdf5"
+    with h5py.File(compression, "w") as f:
+        f.create_group("CompressionArray")
+    assert viewer_file(compression) is None
+    with h5py.File(compression, "a") as f:
+        f.create_group("DemixingResults")
+    assert viewer_file(compression) == compression
+    assert viewer_file(tmp_path / "movie.tif") is None
+
+
 @pytest.mark.slow
 def test_one_plane_through_masknmf_writes_its_run_folder_and_results_zarr(tmp_path, firing_tif):
     pytest.importorskip("masknmf")

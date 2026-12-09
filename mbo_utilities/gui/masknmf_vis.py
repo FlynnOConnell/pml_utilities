@@ -1,7 +1,7 @@
-"""masknmf's own viewers on a demixing result.
+"""masknmf's own viewers on a results file.
 
-``mbo run/demixing_results.hdf5``, or a masknmf run folder's ``results.hdf5``,
-lands here instead of the Studio viewer.
+``mbo run/demixing_results.hdf5``, or a masknmf run folder's ``results.hdf5``
+at whatever stage the run stopped, lands here instead of the Studio viewer.
 Which of masknmf's viewers opens is decided before launch (``--vis`` or the
 prompt in ``mbo view``); the viewer windows are masknmf's, untouched. Torch
 and masknmf are required; the device follows the compute-GPU policy in
@@ -41,11 +41,26 @@ def run_files(path: Path | str) -> dict[str, Path | None]:
     return {k: (v if v.is_file() else None) for k, v in found.items()}
 
 
+def launch_masknmf_viewer(results: Path | str) -> tuple[int, str]:
+    """Open masknmf's viewer on a results file in its own process, what
+    ``mbo view <results>`` does; returns its pid and the log name
+    :class:`~mbo_utilities.gui.launch.LaunchedWindow` takes.
+    """
+    from mbo_utilities.gui.launch import launch_window
+
+    log_name = f"masknmf_view_{Path(results).parent.name}"
+    return launch_window(
+        "mbo_utilities.cli", ["view", str(results), "--vis", "demixing"], log_name
+    ), log_name
+
+
 class MasknmfViewers:
-    """masknmf's viewers on one demixing result, built on demand.
+    """masknmf's viewers on one results file, built on demand.
 
     ``open(kind)`` builds the viewer once and shows it. The demixing viewer
-    takes the raw movie as an extra panel when there is one (the recording a
+    opens the last stage the file holds (``masknmf.io.OpenedResults``: the
+    demixing results, else the compression, else the registration on the raw
+    movie). It takes the raw movie as an extra panel when there is one (the recording a
     run folder read, the plane binary beside the result, else ``raw_path``),
     the registration a run's ``results.hdf5`` holds, and the shifts of
     ``motion_correction_path`` (or the motion export beside the result) as a
@@ -72,7 +87,6 @@ class MasknmfViewers:
                 if "mbo_provenance" in f.attrs
                 else {}
             )
-            self._nframes = int(f["DemixingResults"]["shape"][0])
         self._fs = float(prov["fs"]) if prov.get("fs") else None
         if self._fs is None and is_masknmf_run(self.path.parent):
             self._fs = run_movie(run_config(self.path.parent)).get("fs")
@@ -84,9 +98,8 @@ class MasknmfViewers:
                 device = "cuda" if torch.cuda.is_available() else "cpu"
         self.device = device
 
-    @property
-    def timings(self) -> np.ndarray | None:
-        return np.arange(self._nframes) / self._fs if self._fs else None
+    def timings(self, num_frames: int) -> np.ndarray | None:
+        return np.arange(num_frames) / self._fs if self._fs else None
 
     def _raw_movie(self):
         """The raw movie: the recording a masknmf run folder read, else the
@@ -125,15 +138,18 @@ class MasknmfViewers:
 
         logger.info(f"opening masknmf {kind} viewer for {self.path} on {self.device}")
         if kind == "demixing":
-            results = masknmf.DemixingResults.from_hdf5(
-                str(self.path), device=self.device
+            opened = masknmf.io.OpenedResults.open(
+                self.path, raw=self._raw_movie(), device=self.device
             )
+            for note in opened.skipped:
+                click.echo(note)
             vis = SingleSessionDemixingVis(
-                results,
-                frame_timings=self.timings,
+                opened.results,
+                frame_timings=self.timings(int(opened.results.shape[0])),
                 device=self.device,
                 results_path=self.path,
-                raw=self._raw_movie(),
+                raw=opened.raw,
+                registered=opened.registered,
                 shifts=self.motion_correction_path,
             )
             if vis.raw is None:

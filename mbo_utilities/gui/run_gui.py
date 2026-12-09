@@ -813,7 +813,6 @@ def _run_gui_impl(
         # the file dialog hands back a list even for one file
         if isinstance(data_in, (list, tuple)) and len(data_in) == 1:
             data_in = data_in[0]
-        from mbo_utilities.arrays.masknmf_run import run_demixing
 
         if mode == "Dashboard (.mesc ROI traces)":
             from mbo_utilities.gui.dashboard_app import open_dashboard
@@ -825,17 +824,13 @@ def _run_gui_impl(
             )
 
             return open_spike_average_viewer(data_in)
-        # a masknmf demixing result, or a run folder that demixed, opens in masknmf's own viewers
-        from mbo_utilities.arrays.demixing import has_demixing_results
+        # a masknmf run's results file, a run folder that demixed or any demixing result opens in masknmf's own viewers
+        from mbo_utilities.arrays.masknmf_run import viewer_file
 
-        if isinstance(data_in, (str, Path)):
-            data_in = run_demixing(data_in) or data_in
+        results = viewer_file(data_in) if isinstance(data_in, (str, Path)) else None
+        data_in = results or data_in
 
-        if (
-            not metadata_only
-            and isinstance(data_in, (str, Path))
-            and has_demixing_results(data_in)
-        ):
+        if not metadata_only and results is not None:
             import importlib.util
 
             from mbo_utilities.install import MASKNMF_HINT
@@ -845,7 +840,7 @@ def _run_gui_impl(
                 or importlib.util.find_spec("torch") is None
             ):
                 raise click.ClickException(
-                    f"{Path(data_in).name} is a masknmf demixing result and opens in masknmf's "
+                    f"{Path(data_in).name} is a masknmf result and opens in masknmf's "
                     f"viewers, but masknmf (with torch) is not installed here: {MASKNMF_HINT}"
                 )
             from mbo_utilities.gui.masknmf_vis import MasknmfViewers
@@ -1268,9 +1263,10 @@ def run_gui(
     A run folder whose run demixed opens in masknmf's demixing viewer; one
     that did not opens in the Studio.
 
-    A masknmf demixing result opens in masknmf's own viewer instead:
-    ``vis`` picks ``demixing`` (default) or ``classification`` before launch;
-    the viewer window is masknmf's as is. ``raw_path`` and
+    A masknmf demixing result, or a run's results file at whatever stage the
+    run stopped, opens in masknmf's own viewer instead: ``vis`` picks
+    ``demixing`` (default) or ``classification`` before launch; the viewer
+    window is masknmf's as is. ``raw_path`` and
     ``motion_correction_path`` give the demixing viewer its raw panel and
     shift traces; omitted, the files beside the result are used when present.
 
