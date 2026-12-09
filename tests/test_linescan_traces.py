@@ -423,7 +423,7 @@ def test_a_vnoiser_run_of_the_unit_is_a_panel_of_its_own(run_viewer):
     traces()
     assert roi.trace_sel == {("member", name, 6)}
     assert roi._vnoiser_rows()[0] == []
-    # the plot: the recording's line in the traces panel, the domain in a panel of its own under it
+    # the plot: the recording's line, and the domain beside it under the kind both have
     parent.image_widget.indices[traces.roi_dim] = 1
     traces()
     draw = _DrawTraces(roi)
@@ -432,22 +432,18 @@ def test_a_vnoiser_run_of_the_unit_is_a_panel_of_its_own(run_viewer):
         parent.image_widget.figure.canvas.draw()
     assert not draw.errors, draw.errors[0]
     plot = roi.trace_plot
-    assert plot.panels[-1] == "vnoiser denoised"
-    assert roi._traces_panel_name() == plot.panels[-2]
-    assert [label for label, _y, _rgb in plot._lines[plot.panels[-2]]] == [
+    # the archive's PF run wrote only the denoised trace: under dF/F the line plots alone
+    assert roi.kind == "dff" and "denoised" in roi.kind_options([soma])
+    assert [label for label, _y, _rgb in plot._lines[roi._traces_panel_name()]] == [
         f"{name} · ROI 1"
     ]
-    assert [label for label, _y, _rgb in plot._lines["vnoiser denoised"]] == ["soma"]
-    # the archive's PF run wrote only the denoised trace; a kind it lacks shows that
-    roi._vnoiser_kind = "zscore"
+    roi.kind = "denoised"
     for _ in range(2):
         parent.image_widget.figure.canvas.draw()
     assert not draw.errors, draw.errors[0]
-    assert roi.trace_plot.panels[-1] == "vnoiser denoised"
-    roi.show_vnoiser = False
-    for _ in range(2):
-        parent.image_widget.figure.canvas.draw()
-    assert not any(p.startswith("vnoiser") for p in roi.trace_plot.panels)
+    plot = roi.trace_plot
+    assert plot.panels[-1] == "denoised"
+    assert [label for label, _y, _rgb in plot._lines["denoised"]] == ["soma (vnoiser)"]
     # picking a domain in the table moves the slider to its first line
     roi.select_trace(soma.key)
     traces()
@@ -571,18 +567,19 @@ def test_a_vnoiser_run_reaches_its_panel_from_the_scan(single_patch_viewer):
         parent.image_widget.figure.canvas.draw()
     assert not draw.errors, draw.errors[0]
     plot = roi.trace_plot
-    assert plot.panels == ("dF/F (%)", "vnoiser dF/F (%)")
-    roi._vnoiser_kind = "zscore"
+    assert plot.panels == ("dF/F (%)",)
+    assert [label for label, _y, _rgb in plot._lines["dF/F (%)"]][-1] == "cell (vnoiser)"
+    roi.kind = "zscore"
     roi.trace_invert = "on"
     roi.dff = None
     for _ in range(3):
         parent.image_widget.figure.canvas.draw()
     assert not draw.errors, draw.errors[0]
     assert roi.deflection() == (False, True)
-    assert roi.trace_plot.panels == ("dF/F (%), inverted", "vnoiser z-score")
-    vlines = roi.trace_plot._lines["vnoiser z-score"]
-    assert [label for label, _y, _rgb in vlines] == ["cell"]
-    assert np.isfinite(vlines[0][1]).any()
+    panel = roi.trace_plot.panels[-1]
+    vlines = roi.trace_plot._lines[panel]
+    assert [label for label, _y, _rgb in vlines][-1] == "cell (vnoiser)"
+    assert np.isfinite(vlines[-1][1]).any()
     traces.close()
 
 

@@ -241,7 +241,7 @@ Femtonics MESc files only. A `.mesc` holds one measurement unit per scan the ope
 
 **From a scan to its traces.** Pick the scan in the MESc tab. The Traces tab plots the line or patch the ROI slider is on (a single-patch scan's whole frame): its mean in photon counts, computed in the background. The kind combo shows it as **dff**, **zscore** or **raw**; **Trace** beside it sets the mean subtraction and the inversion (each follows the image's until set here) and the dF/F baseline: suite2p's rolling max-min, a rolling percentile, a Gaussian low-pass, a bleaching fit, a fixed window (MESc's F0) or one percentile for the whole trace, with the z-score's noise and slow drift. **flip** turns whatever is shown over, and **MC** puts the RTMC shifts above it on the same time axis.
 
-**Traces of a vnoiser run.** When vnoiser has run on it (a `*.vnoiser.zarr` made from this file beside it, or a `PF` folder), the run's domains load by themselves, one row each in the ROIs table, and the domain holding the line on screen plots in a **vnoiser** panel of its own under the scan's trace, never in its place. Its combo shows the run's **denoised**, **dff**, **zscore** or **raw** trace as the run wrote it; the **vnoiser** switch hides the panel. A line no domain holds leaves the panel empty. A finished run started from the Studio loads the same way.
+**Traces of a vnoiser run.** When vnoiser has run on it (a `*.vnoiser.zarr` made from this file beside it, or a `PF` folder), the run's domains load by themselves, one row each in the ROIs table, and the domain holding the line on screen plots beside the scan's trace in the same panel. The one kind combo picks **dff**, **denoised**, **zscore** or **raw** for both; a row without the kind picked is left out, so **denoised** shows the run's trace alone. A line no domain holds plots alone. A finished run started from the Studio loads the same way.
 
 **Figures for slides.** **Dashboard** in the MESc tab's header opens the dashboard on the unit on screen, in a window and process of its own; `mbo dashboard file.mesc [--unit MUnit_28]` and the launcher's **Dashboard (.mesc ROI traces)** mode open it from a file, and without a unit it lists the units with ROIs to pick from. It reads each line's or patch's mean in photon counts, plus every ROI drawn on the unit in the ROI tool and saved (its pixels' mean on the line it was drawn on), from channel 0 unless **channel** says otherwise. The first read of a unit takes about 14 s for 10 lines over 300 s at 2.8 kHz; it is cached under `~/.mbo/cache/dashboard`, so a second open takes about 2 s, and nothing is written beside the data. Tick ROIs on the left; each plots in its own row, all on one time axis, under an overview of the whole recording (drag the box to pan, click to jump). **Processing** sets the kind (**raw**, **dF/F**, **z-score**), the dF/F baseline, invert and flip, and one filter: low-, high- or band-pass (Butterworth, run forwards and backwards), a notch, a Gaussian or a moving mean, sized in Hz and ms; **unfiltered in grey** draws the trace before the filter beneath it. Processing runs in the background, so the plots keep the last result until the new one lands. **Windows**: `w` adds the span on screen as a named window, `f` shows the whole recording, the radio button jumps to a window, and its start and stop are editable. **Export** sets the figure (size in inches, font, line width, bar lengths with 0 for a round one, coloured or black traces, a white or black background, **scale** row or shared, a time axis or a time bar, labels, transparency, dpi). **Preview** shows the PNG, and **Export view**, **Export window** and **All windows** write `<file>_<unit>_<kind>_<window>` as `.png`, `.svg` and `.pdf` with editable text (the SVG names Arial), `.csv` and `.json` (settings and rows) into `figures/` in the ROI folder. A filtered figure carries a one-line caption naming the filter.
 
@@ -443,8 +443,7 @@ column. The plot shows the checked rows the way their pipeline says: the **kind*
 combo picks `raw`, `neuropil` and `raw - neuropil` (when the pipeline measured a
 neuropil: suite2p, or the mean engine's ring), the pipeline's own `dF/F` and
 `z-score` (or ones computed here), `denoised` or `spikes`, and a row without that
-kind shows its pipeline's default (the vnoiser pipeline's curated trace, dF/F
-elsewhere); the y axis is labelled from what is on it. The **Trace** button sets
+kind is left out; the y axis is labelled from what is on it. The **Trace** button sets
 the mean subtraction and inversion of what was measured (each follows the viewer's
 Mean Subtraction and Invert Deflection until set here) and how a dF/F or z-score
 computed here is made: its baseline (rolling max-min, rolling percentile,
@@ -603,7 +602,7 @@ Quick start, one MESc unit:
 - **Run vnoiser**. The results file `<file>.<time>.vnoiser.zarr` lands beside the
   `.mesc` and loads into the Traces tab by itself when the worker finishes,
   whatever tab is showing. **Load into Traces** puts each domain's F, dF/F, z and denoised trace
-  in the Traces tab's vnoiser panel, under the scan's own trace, and **Curate**
+  in the Traces tab, beside the scan's own trace, and **Curate**
   opens the curation window.
 
 Without a run, **Curate** lists every ROI of the file as recorded and denoises

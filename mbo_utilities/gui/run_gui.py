@@ -695,7 +695,6 @@ def _create_image_widget(
             top = strip_height(
                 traces_panel_height(
                     motion=getattr(base, "motion_correction", None) is not None,
-                    vnoiser=results is not None and results.pipeline == "vnoiser",
                     behavior=behavior_for(base) is not None,
                 )
             )

@@ -718,8 +718,9 @@ lines are the recording's own rows; `extra["source_unit"]`; a frame-window run
 carries `RoiTrace.frames`); `load_results` (Load into Traces,
 `_adopt_finished_runs`, a `--pkl` PF folder) loads only the scan that processed the
 unit on screen. Domains never stand in for the recording: the ROI slider plots the
-line's own mean (`StandardTraces`) and the domain holding it is the Traces panel's
-**vnoiser** panel (`ManualRoiWidget._vnoiser_rows`); picking a domain in the trace
+line's own mean (`StandardTraces`) and the domain holding it is a line beside it in
+the same panel (`ManualRoiWidget._vnoiser_rows`, `_with_run_lines`), under the one
+kind combo, which leaves out a row without the kind picked; picking a domain in the trace
 table moves the slider to its first line. The Traces tab starts no run; a run the
 vnoiser tab started loads
 into the Traces tab when its worker finishes (`VnoiserPipelineWidget.poll` →
