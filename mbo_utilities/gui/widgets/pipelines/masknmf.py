@@ -402,7 +402,7 @@ class MaskNMFPipelineWidget(PipelineWidget):
             imgui.begin_disabled()
         view = imgui.button("View results##masknmf_view", imgui.ImVec2(_BTN_W * 1.5, 0))
         set_tooltip(
-            "Open the last run that demixed in masknmf's viewer.",
+            "Open the last run in masknmf's viewer, at the stage it stopped.",
             show_mark=False,
         )
         imgui.same_line()
@@ -425,13 +425,15 @@ class MaskNMFPipelineWidget(PipelineWidget):
             (p.stat().st_mtime, p.parent)
             for p in Path(self._outdir).glob("**/config.json")
         )
-        from mbo_utilities.arrays.masknmf_run import run_demixing
+        from mbo_utilities.arrays.masknmf_run import run_demixing, run_results
 
-        written = [(t, run) for t, run in written if run_demixing(run)]
+        # the spike average reads demixed signals; masknmf's viewer opens a run at whatever stage it stopped
+        results = run_demixing if sta else run_results
+        written = [(t, run) for t, run in written if results(run)]
         if not written:
-            self._last_status = f"No run folder that demixed in {self._outdir} yet."
+            self._last_status = f"No run folder {'that demixed ' if sta else ''}in {self._outdir} yet."
             return
-        from mbo_utilities.gui.launch import LaunchedWindow, launch_window
+        from mbo_utilities.gui.launch import LaunchedWindow
 
         run = written[-1][1]
         # its own process: a second figure built inside this imgui frame crashes imgui
@@ -441,8 +443,9 @@ class MaskNMFPipelineWidget(PipelineWidget):
             pid, log_name = launch_spike_average(run)
             self._windows.append(LaunchedWindow(pid, log_name, "Spike average"))
         else:
-            log_name = f"masknmf_view_{run.name}"
-            pid = launch_window("masknmf.cli", ["view", str(run_demixing(run))], log_name)
+            from mbo_utilities.gui.masknmf_vis import launch_masknmf_viewer
+
+            pid, log_name = launch_masknmf_viewer(results(run))
             self._windows.append(LaunchedWindow(pid, log_name, "masknmf viewer"))
         self._last_status = f"Opening {run.name} in its own window (PID {pid})."
 
