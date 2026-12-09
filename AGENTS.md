@@ -806,9 +806,13 @@ results zarr with `masknmf.outputs.write_results`:
   Deflection `plane_view` hands masknmf the uninverted movie and the run takes
   `indicator_polarity="negative"` (`2 * mean - x` holds a still mean against a
   moving frame, so registering it leaves motion behind).
-- **View results** launches `masknmf view` on the newest run that demixed. A run
-  folder opens in the Studio (`MasknmfRunArray`), or in masknmf's demixing viewer when
-  its results file holds a `DemixingResults` (`arrays.masknmf_run.run_demixing`).
+- **View results** opens the newest run's results file in masknmf's viewer, a process
+  of its own (`gui.masknmf_vis.launch_masknmf_viewer`: `mbo view <file>`), at the
+  stage the run stopped (`masknmf.io.OpenedResults`: demixing, else the compression,
+  else the registration) with the recording as the raw movie; File > Open on a
+  results file does the same (`arrays.masknmf_run.viewer_file`). A run folder opens
+  in the Studio (`MasknmfRunArray`), or in masknmf's viewer when its results file
+  holds a `DemixingResults`.
 - **Spike-triggered average** (`analysis/spike_average.SpikeSource`): one ROI of any
   run's `results` (§7.5) over the movie it was measured on (the run array's own movie
   at the unit's z, or a line unit's first line, cut to the frames its source block

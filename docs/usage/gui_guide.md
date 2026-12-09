@@ -555,7 +555,7 @@ The GUI can launch external tools when installed:
 - **Pipeline** picks the masknmf pipeline; **Parameters** opens masknmf's Parameters popup, the same one `masknmf launch` shows. The table under it lists the parameters that differ from the defaults.
 - **Run MaskNMF** writes each plane's run folder, masknmf's own (`results.hdf5`, `config.json`, the log), under `<output>/zplaneNN/`, plus a results zarr beside it that `mbo curate` and the Studio read. Progress is in the Process Console.
 - Opening a run folder or the output folder fills the parameters and the output folder from the newest run.
-- **View results** opens the last run that demixed in masknmf's viewer; **Spike average** opens it in the spike-triggered average window.
+- **View results** opens the last run in masknmf's viewer, at the stage it stopped (`stop_after` in Parameters), and so does **File > Open** on its results file; **Spike average** opens the last run that demixed in the spike-triggered average window.
 
 ## Registration
 

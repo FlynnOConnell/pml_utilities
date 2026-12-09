@@ -129,7 +129,7 @@ z-plane at a time.
 - **Run MaskNMF** writes each plane's run folder (`results.hdf5`, `config.json`, the
   log) under `<output>/zplaneNN/`, plus a results zarr. Progress is in the Process
   Console.
-- **View results** opens the last run that demixed in masknmf's viewer.
+- **View results** opens the last run in masknmf's viewer, at the stage it stopped; so does **File > Open** on its results file.
 
 ## vnoiser
 
