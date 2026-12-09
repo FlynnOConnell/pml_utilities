@@ -11,6 +11,7 @@ window.
 """
 
 import re
+import time
 from pathlib import Path
 from typing import Any
 
@@ -123,6 +124,9 @@ class MaskNMFPipelineWidget(PipelineWidget):
         self._masknmf_z_parsed = self._masknmf_c_parsed = None
         # the windows View results and Spike average started, until they exit
         self._windows: list = []
+        # the workers Run started, until each ends
+        self._spawned: set[int] = set()
+        self._polled = 0.0
 
     @property
     def parameters(self):
@@ -500,9 +504,26 @@ class MaskNMFPipelineWidget(PipelineWidget):
                 started.append(pid)
 
         if started:
+            self._spawned.update(started)
             self._last_status = f"Started {len(started)} job(s) (PID {started[0]})"
         else:
             self._last_status = "Failed to start worker."
+
+    def poll(self) -> None:
+        """Once a second, whatever tab is showing: the status row says when a worker this tab started has ended."""
+        if not self._spawned or time.monotonic() - self._polled < 1.0:
+            return
+        self._polled = time.monotonic()
+        from mbo_utilities.gui.widgets.process_manager import get_process_manager
+
+        for info in get_process_manager().get_running():
+            if info.pid not in self._spawned or info.status == "running":
+                continue
+            self._spawned.discard(info.pid)
+            if info.status == "completed":
+                self._last_status = f"{info.description} finished. View results opens it."
+            else:
+                self._last_status = f"{info.description} failed: {info.status_message or info.status}"
 
     def cleanup(self) -> None:
         self._outdir_dialog = None
