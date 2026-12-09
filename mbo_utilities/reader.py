@@ -52,6 +52,7 @@ MBO_READABLE_FTYPES = [
     ".bin",
     ".h5",
     ".mesc",
+    ".rhd",
     ".npy",
     ".klb",
     ".mp4",
@@ -130,6 +131,7 @@ def imread(
       (PMD movie, demixed signals, residual)
     - .hdf5 with a CompressionArray group: a masknmf compressed movie (compression.hdf5, alignment.hdf5)
     - .mesc: Femtonics MESc acquisitions (one MUnit per array)
+    - .rhd: Intan RHD2000 recordings as (T, C, 1, 1, 1): samples by channel, a recording across its files
     - .zarr: Zarr v3
     - .npy: NumPy arrays
     - np.ndarray: In-memory numpy arrays (wrapped as NumpyArray)
@@ -238,37 +240,41 @@ def imread(
 
 
 def _recordings(files) -> list:
-    """``(file, cls)`` for each of ``files``, in the order given, that a
-    format-specific class (``PRIORITY`` above 50) claims.
+    """``(file, cls)`` for each of ``files`` that a format-specific class
+    (``PRIORITY`` above 50) claims: the highest priority first, in the order
+    given within one.
     """
-    return [
+    claimed = [
         (f, cls)
         for f in files
         if f.is_file()
         for cls in [_dispatch(f)]
         if cls is not None and cls.PRIORITY > 50
     ]
+    return sorted(claimed, key=lambda claim: claim[1].PRIORITY, reverse=True)
 
 
 def _open_first_recording(files, where, kwargs):
     """Of ``files``, in the order given, the ones a format-specific class
     claims (``_recordings``) are whole recordings each (a Bruker h5, a MESc):
-    the first opens through its class and the rest are logged by name; None
-    when no file is one. A suffix reader would guess such a file's axes, and
-    several never concatenate: they are separate sessions the user picks by
-    file.
+    the first opens through its class and the files it does not hold are
+    logged by name; None when no file is one. A suffix reader would guess
+    such a file's axes, and several never concatenate: they are separate
+    sessions the user picks by file.
     """
     recordings = _recordings(files)
     if not recordings:
         return None
     first, cls = recordings[0]
-    if len(recordings) > 1:
+    opened = cls(first, **_filter_kwargs(cls, kwargs))
+    held = {Path(f) for f in opened.filenames}
+    rest = [f.name for f, _ in recordings if f not in held]
+    if rest:
         logger.info(
-            f"{where} holds {len(recordings)} recordings; opening {first.name} with "
-            f"{cls.__name__}. Open a file to see another: "
-            f"{', '.join(f.name for f, _ in recordings[1:])}"
+            f"{where} holds {len(rest) + 1} recordings; opening {first.name} with "
+            f"{cls.__name__}. Open a file to see another: {', '.join(rest)}"
         )
-    return cls(first, **_filter_kwargs(cls, kwargs))
+    return opened
 
 
 def _imread_impl(

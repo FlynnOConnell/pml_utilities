@@ -8,7 +8,7 @@ from typing import Any
 import numpy as np
 from imgui_bundle import portable_file_dialogs as pfd
 
-from mbo_utilities.arrays import ScanImageArray
+from mbo_utilities.arrays import IntanArray, ScanImageArray
 from mbo_utilities.gui._files import PathPrompt, draw_path_prompt
 from mbo_utilities.lazy_array import base_array
 from mbo_utilities.metadata.base import PROVENANCE_PATH_KEYS
@@ -362,6 +362,7 @@ def load_new_data(parent: Any, path: str):
     """
     from mbo_utilities.arrays import TiffArray
     from mbo_utilities.arrays.masknmf_run import viewer_file
+    from mbo_utilities.gui.intan_view import open_intan_view
     from mbo_utilities.gui.run_gui import _squeeze_for_viewer, _wrap_for_viewer
     from mbo_utilities.gui.viewers import TimeSeriesViewer, get_viewer_class
     from mbo_utilities.gui.widgets.pipelines.isoview import maybe_spawn_raw_projections
@@ -384,7 +385,12 @@ def load_new_data(parent: Any, path: str):
 
     try:
         parent.logger.info(f"Loading data from: {path}")
-        raw_data = _wrap_for_viewer(imread(path), parent.logger)
+        opened = imread(path)
+        if isinstance(opened, IntanArray):
+            # a time series has no image for the viewer: it opens beside the recording on screen
+            open_intan_view(parent, opened.source_path)
+            return
+        raw_data = _wrap_for_viewer(opened, parent.logger)
         new_data = _squeeze_for_viewer(raw_data)
         _reset_per_data_state(parent)
 

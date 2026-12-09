@@ -61,6 +61,7 @@ the 5D array underneath for writers and the viewer.
 | ↳ `DemixingResults` group | `DemixingArray` | `(T, 3, 1, Y, X)` | masknmf demixing results; C = PMD / demixed / residual |
 | ↳ `CompressionArray` group | `CompressedMovieArray` | `(T, 1, 1, Y, X)` | masknmf compressed movie (`compression.hdf5`, `results.hdf5`, `alignment.hdf5`) |
 | **`.mesc`** | `MescArray` | `(T, C, Z, Y, X)` | Femtonics MESc, one measurement unit |
+| **`.rhd`** | `IntanArray` | `(T, C, 1, 1, 1)` | Intan RHD2000 recording: samples by channel, no image |
 | **`.zarr`** | `ZarrArray` | `(T, C, Z, Y, X)` | Zarr v3 / OME-Zarr |
 | ↳ `<stem>.<stamp>.<pipeline>.zarr` results | `ResultsArray` / `Results.read` | traces, not an image | Any pipeline's results file (`mbo_utilities.results`); one reader whichever pipeline wrote it |
 | **`.npy`** | `NumpyArray` | `(T, C, Z, Y, X)` | Memory-mapped numpy |
@@ -85,6 +86,7 @@ imread(path)
 │   ├── CompressionArray group ───────────► CompressedMovieArray (masknmf)
 │   └── else ─────────────────────────────► H5Array
 ├── .mesc ─────────────────────────────────► MescArray (one MUnit)
+├── .rhd, or a folder of them ────────────► IntanArray (one recording)
 ├── .zarr ────────────────────────────────► ZarrArray
 ├── .bin (with ops.npy nearby) ───────────► Suite2pArray
 ├── .bin (no ops.npy) ────────────────────► BinArray (shape required)
@@ -269,6 +271,29 @@ arr = mbo.imread("/path/to/u005a04_20260915_FamfDay1_FOV1-002.h5")
 arr.shape             # (29803, 1, 1, 512, 512)
 arr.dx, arr.fs        # 1.102, 30.02
 ```
+
+### IntanArray
+
+An Intan RHD2000 recording (`.rhd`, formats 1.0 to 3.x). T is the samples at the amplifier rate, C the channels.
+
+```python
+arr = mbo.imread("/path/to/intan/sleep_test_261207_163359")   # a folder, or any file of the recording
+arr.shape                        # (1000448, 6, 1, 1, 1), float32
+arr.fs                           # 5000.0
+arr.metadata["channel_names"]    # ['A-012', 'A-013', 'A-018', 'A-019', 'DIGITAL-IN-00', 'DIGITAL-IN-01']
+eeg = arr[:, 0, 0, 0, 0]         # one channel, microvolts
+mbo.imwrite(arr, "out", ext=".zarr", channels=[1, 5])   # .zarr, .h5 or .npy
+```
+
+| channels on C | unit | `channel_kinds` |
+|---|---|---|
+| amplifier | µV | `amplifier` |
+| board ADC inputs | V | `adc` |
+| digital inputs, one per enabled input | 0 / 1 | `digital_in` |
+
+- the software starts a new file every few minutes: files of one folder whose timestamps continue are one recording
+- a folder with several recordings opens the first; open a file to get the recording it is part of
+- auxiliary inputs, supply voltage and temperature are not read; the header is under `metadata["intan"]`
 
 (lab4h5array)=
 ### Lab4H5Array

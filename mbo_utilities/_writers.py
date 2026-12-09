@@ -1110,14 +1110,15 @@ def _write_volumetric_h5(
     n_channels = int(n_channels)
 
     multichannel = n_channels > 1
+    chunk_t = min(n_frames, _frames_per_chunk(Ly_out, Lx_out, np.dtype(data.dtype).itemsize))
     if multichannel:
         out_dims = ("T", "C", "Z", "Y", "X")
         target_shape = (n_frames, n_channels, n_planes, Ly_out, Lx_out)
-        inner_chunk = (1, 1, 1, Ly_out, Lx_out)
+        inner_chunk = (chunk_t, 1, 1, Ly_out, Lx_out)
     else:
         out_dims = ("T", "Z", "Y", "X")
         target_shape = (n_frames, n_planes, Ly_out, Lx_out)
-        inner_chunk = (1, 1, Ly_out, Lx_out)
+        inner_chunk = (chunk_t, 1, Ly_out, Lx_out)
 
     source_dims = get_dims(data)
     output_selections: dict[str, list[int]] = {}
@@ -1215,6 +1216,15 @@ def _write_volumetric_h5(
         logger.info(f"Wrote {filename} ({filename.stat().st_size / 1e9:.2f} GB)")
 
     return filename
+
+
+# a frame of one pixel is one sample of a time series; its chunks hold this many bytes along T
+SAMPLE_CHUNK_BYTES = 256 * 1024
+
+
+def _frames_per_chunk(ly: int, lx: int, itemsize: int) -> int:
+    """Frames one chunk holds along T: one image, or ``SAMPLE_CHUNK_BYTES`` of single-pixel frames."""
+    return max(1, SAMPLE_CHUNK_BYTES // itemsize) if ly * lx == 1 else 1
 
 
 def _build_inner_codecs(
@@ -1414,10 +1424,11 @@ def _write_volumetric_zarr(
             )
 
     itemsize = np.dtype(data.dtype).itemsize
+    chunk_t = _frames_per_chunk(Ly_out, Lx_out, itemsize)
     if output_5d:
-        inner_chunk = (1, 1, 1, Ly_out, Lx_out)
+        inner_chunk = (chunk_t, 1, 1, Ly_out, Lx_out)
     else:
-        inner_chunk = (1, 1, Ly_out, Lx_out)
+        inner_chunk = (chunk_t, 1, Ly_out, Lx_out)
 
     bytes_per_yx = Ly_out * Lx_out * itemsize
 
@@ -1428,7 +1439,8 @@ def _write_volumetric_zarr(
     if sharded:
         target_bytes = target_chunk_mb * 1024 * 1024
         max_shard_t = max(1, target_bytes // max(1, bytes_per_yx))
-        shard_t = min(n_frames, max_shard_t)
+        # a shard holds whole chunks
+        shard_t = -(-min(n_frames, max_shard_t) // chunk_t) * chunk_t
         if (
             output_5d
         ):  # one shard per (c, z) over all T: a fixed-(c, z) scrub opens one file

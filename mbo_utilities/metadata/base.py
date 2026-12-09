@@ -666,7 +666,7 @@ def repair_ops_tree(path) -> int:
 
 
 AXIS_KEYS: dict[str, tuple[str, ...]] = {  # one entry per index of the axis; a written subset keeps the selected ones
-    "C": ("channel_names", "mesc_channel_conversion"),
+    "C": ("channel_names", "channel_units", "channel_kinds", "mesc_channel_conversion"),
     "Z": (
         "mesc_roi_extents",
         "mesc_centroids",

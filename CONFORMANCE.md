@@ -36,6 +36,11 @@ instead of `get_param` or `arr.<key>`:
 - `imwrite(..., timepoints="1:3")` raises `ValueError: invalid literal for int()`; §5.7
   promises `"start:stop:step"` strings. Lists work; the GUI and lsp pass lists.
 
+## Reductions (§5.3)
+
+- `ReductionMixin` streams 100 frames a step, which for an `IntanArray` over 100M elements is
+  100 samples a step. Read the channel (`arr[:, c]`) and reduce that.
+
 ## Logging (§8.1)
 
 - `logging.getLogger` outside `log.py`: `_sysmem.py`, `pipeline_registry.py`,

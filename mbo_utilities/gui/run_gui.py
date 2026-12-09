@@ -867,6 +867,11 @@ def _run_gui_impl(
             if not proceed:
                 return None
             unit = mesc_kwargs.get("unit", unit)
+        elif not metadata_only and _is_intan(data_in):
+            # a recording with no image opens in the window that plots its channels
+            from mbo_utilities.gui.intan_app import open_intan
+
+            return open_intan(data_in)
 
         if mode == "Napari viewer":
             return _launch_napari(data_in, roi, unit, dims)
@@ -905,6 +910,16 @@ def _is_mesc(path) -> bool:
     if not isinstance(path, (str, Path)):
         return False
     return Path(path).is_file() and Path(path).suffix.lower() == ".mesc"
+
+
+def _is_intan(path) -> bool:
+    """An Intan ``.rhd`` file, or a folder with some directly inside."""
+    if not isinstance(path, (str, Path)):
+        return False
+    from mbo_utilities.arrays.intan import IntanArray
+
+    p = Path(path)
+    return IntanArray.can_open(p) or (p.is_dir() and any(p.glob("*.rhd")))
 
 
 def _folder_mesc(path) -> Path | None:

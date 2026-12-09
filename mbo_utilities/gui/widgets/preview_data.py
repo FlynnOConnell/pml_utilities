@@ -52,6 +52,7 @@ from mbo_utilities.gui._stats import (
     refresh_zstats,
     signal_quality_enabled,
 )
+from mbo_utilities.gui.intan_view import draw_intan_window
 from mbo_utilities.gui.playhead import Playhead, TimeAxis
 from mbo_utilities.gui.slice import Slice, viewer_positions
 from mbo_utilities.gui.widgets import draw_all_widgets, get_supported_widgets
@@ -237,6 +238,7 @@ class PreviewDataWidget(EdgeWindow):
         self.playhead = Playhead()
         iw.ndwidget.indices.add_event_handler(self._on_indices)
         self._on_indices(None)
+        self.playhead.add_event_handler(self._on_playhead, "time")
 
         from mbo_utilities.arrays import TiffArray
 
@@ -543,6 +545,7 @@ class PreviewDataWidget(EdgeWindow):
         self._masknmf_frame_average = 1
         self._show_process_console = False
         self._registration_open = False
+        self._intan_view = None
         self._process_console_open = False
         self._process_console_focus = False
         self._process_console_size = imgui.ImVec2(500, 350)
@@ -937,6 +940,19 @@ class PreviewDataWidget(EdgeWindow):
         if t_name is not None:
             self.playhead.seek(self.time_axis().seconds(positions[t_name]), source=self)
 
+    def _on_playhead(self, event) -> None:
+        """Another view moved the playhead: the viewer's T slider goes to that frame."""
+        if event.info.get("source") is self:
+            return
+        positions, roles = viewer_positions(self.image_widget)
+        t_name = next((name for name, role in roles.items() if role == "t"), None)
+        if t_name is None:
+            return
+        last = int(self.image_widget.data[0].shape[0]) - 1
+        frame = int(np.clip(round(self.time_axis().units(event.info["seconds"])), 0, last))
+        if frame != positions[t_name]:
+            self.image_widget.indices[t_name] = frame
+
     def time_axis(self) -> TimeAxis:
         """The viewer's T slider on the playhead's clock: frames at the binning shown."""
         arr = base_array(self.image_widget.data[0])
@@ -1171,6 +1187,7 @@ class PreviewDataWidget(EdgeWindow):
         draw_help_popup(self)
         draw_options_popup(self)
         draw_registration_popup(self)
+        draw_intan_window(self)
         draw_imgui_debug_windows()
         try:
             # the isoview windows need immvision, which some imgui_bundle builds leave out
@@ -1265,6 +1282,9 @@ class PreviewDataWidget(EdgeWindow):
         cleanup_pipelines(self)
         cleanup_all_widgets(self._widgets)
         self.sync_manual_roi(False)
+        if self._intan_view is not None:
+            self._intan_view.close()
+            self._intan_view = None
         if self.top_strip is not None:
             self.top_strip.close()
             self.top_strip = None
