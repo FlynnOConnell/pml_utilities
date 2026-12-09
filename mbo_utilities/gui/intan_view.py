@@ -20,6 +20,7 @@ from mbo_utilities.gui.intan_panel import ERROR, IntanPanel
 from mbo_utilities.gui.playhead import TimeAxis
 from mbo_utilities.gui.widgets.widget_toggles import set_widget_enabled, widget_enabled
 from mbo_utilities.lazy_array import base_array
+from mbo_utilities.preferences import get_intan_zone
 
 __all__ = ["IntanView", "draw_intan_window", "open_intan_view"]
 
@@ -33,7 +34,7 @@ MARGIN = 0.1
 def wall_start(arr) -> datetime | None:
     """When ``arr`` started (``start_time``), as the Intan computer's clock read it."""
     started = arr.metadata.get("start_time")
-    return intan_clock(started) if started else None
+    return intan_clock(started, get_intan_zone()) if started else None
 
 
 class IntanView:

@@ -43,8 +43,6 @@ NOTCH_HZ = {0: 0, 1: 50, 2: 60}
 INTAN_FOLDERS = ("intan", "lfp", "eeg")
 # how far apart the clocks of the Intan computer and another acquisition computer may be
 CLOCK_SLACK_S = 60.0
-# the zone the Intan computer's clock is set to: a file name carries that clock's time and no zone
-INTAN_ZONE = "America/New_York"
 
 
 def _qstring(f) -> str:
@@ -205,13 +203,17 @@ def rhd_started(path: Path | str) -> datetime | None:
     return datetime.strptime(stamp.group(1), "%y%m%d_%H%M%S") if stamp else None
 
 
-def intan_clock(stamp: str) -> datetime:
-    """An ISO time as the Intan computer's clock read it: in ``INTAN_ZONE``, without the zone.
+def intan_clock(stamp: str, zone: str = "") -> datetime:
+    """An ISO time as the Intan computer's clock read it: in ``zone``, without the zone.
 
-    A time that names no zone is taken as read off that clock already.
+    A ``.rhd`` name carries that clock's time and no zone. ``zone`` is an IANA
+    name (``America/Chicago``); "" is this machine's own. A time that names no
+    zone is taken as read off that clock already.
     """
     at = datetime.fromisoformat(stamp)
-    return at.astimezone(ZoneInfo(INTAN_ZONE)).replace(tzinfo=None) if at.tzinfo else at
+    if not at.tzinfo:
+        return at
+    return at.astimezone(ZoneInfo(zone) if zone else None).replace(tzinfo=None)
 
 
 def find_intan(recording, started: datetime) -> Path | None:

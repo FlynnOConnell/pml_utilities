@@ -164,8 +164,8 @@ def test_the_recording_running_when_a_scan_started_is_found_beside_it(tmp_path):
 
 def test_a_start_time_is_read_as_the_intan_clock_showed_it():
     # MESc stamps the instant at a fixed -05:00; in July the rig's clocks are an hour ahead of that
-    assert intan_clock("2024-07-05T13:36:04-05:00") == datetime(2024, 7, 5, 14, 36, 4)
-    assert intan_clock("2026-12-07T10:00:00-05:00") == datetime(2026, 12, 7, 10, 0, 0)
+    assert intan_clock("2024-07-05T13:36:04-05:00", "America/New_York") == datetime(2024, 7, 5, 14, 36, 4)
+    assert intan_clock("2026-12-07T10:00:00-05:00", "America/New_York") == datetime(2026, 12, 7, 10, 0, 0)
     assert intan_clock("2024-07-05T14:36:04") == datetime(2024, 7, 5, 14, 36, 4)
 
 

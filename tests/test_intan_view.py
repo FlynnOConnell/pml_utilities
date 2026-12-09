@@ -59,7 +59,7 @@ def linked(arr) -> IntanView:
 
 
 def test_a_scan_is_put_on_the_train_nearest_its_start(session):
-    view = linked(scan(session, "first", "2026-12-07T10:00:00-05:00"))
+    view = linked(scan(session, "first", "2026-12-07T10:00:00"))
     assert view.panel.arr.filenames[0].name == "s_261207_100000.rhd"
     assert view.panel.span == pytest.approx((0.2, 0.7))
     assert view.note.startswith("frame clock on DIGITAL-IN-01")
@@ -69,15 +69,15 @@ def test_a_scan_is_put_on_the_train_nearest_its_start(session):
     assert view.axis.seconds(0.6) == pytest.approx(0.4)
     view.close()
     # the second scan started 1.4 s after the Intan software did
-    view = linked(scan(session, "second", "2026-12-07T10:00:01.400000-05:00"))
+    view = linked(scan(session, "second", "2026-12-07T10:00:01.400000"))
     assert view.panel.span == pytest.approx((1.5, 2.0))
     view.close()
 
 
 def test_another_scan_on_screen_is_linked_again(session):
-    view = linked(scan(session, "first", "2026-12-07T10:00:00-05:00"))
+    view = linked(scan(session, "first", "2026-12-07T10:00:00"))
     opened = view.panel.arr
-    view.parent.image_widget.data[0] = scan(session, "second", "2026-12-07T10:00:01.400000-05:00")
+    view.parent.image_widget.data[0] = scan(session, "second", "2026-12-07T10:00:01.400000")
     view.update()
     # the same Intan recording stays open and its channels are not read again
     assert view.panel.arr is opened and view.panel.span == pytest.approx((1.5, 2.0))
@@ -85,14 +85,14 @@ def test_another_scan_on_screen_is_linked_again(session):
 
 
 def test_a_scan_no_train_is_as_long_as_is_not_linked(session):
-    view = linked(scan(session, "long", "2026-12-07T10:00:00-05:00", frames=80))
+    view = linked(scan(session, "long", "2026-12-07T10:00:00", frames=80))
     assert view.axis is None and view.panel.cursor is None
     assert view.note == "no digital input holds a train of 0.8 s within 60 s of the recording's start"
     view.close()
 
 
 def test_a_recording_opened_by_hand_stays(session):
-    view = linked(scan(session, "first", "2026-12-07T10:00:00-05:00"))
+    view = linked(scan(session, "first", "2026-12-07T10:00:00"))
     view.open(session / "other_261207_090000.rhd")
     for _ in range(500):
         view.update()

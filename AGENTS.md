@@ -1164,7 +1164,8 @@ re-exported from `gui/manual_roi` and listed in its `__all__`.
   `IntanPanel` (Widgets > Intan, on by default; File > Open of a `.rhd` opens one by
   hand). The recording on screen finds its Intan recording by `start_time`, read
   as the Intan computer's clock showed it (`intan_clock`: a `.rhd` name carries
-  that clock's time and no zone, `INTAN_ZONE`)
+  that clock's time and no zone; the `intan_zone` preference names the zone, this
+  machine's own when empty)
   (`arrays.intan.find_intan`: its folder, one up, folders named `intan*`, `lfp*`,
   `eeg*` and the folders inside those; the one running then, clocks up to
   `CLOCK_SLACK_S` apart, of several the nearest). Its clock is the train on any
