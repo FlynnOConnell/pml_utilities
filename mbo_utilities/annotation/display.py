@@ -131,7 +131,7 @@ class TraceProfile:
 
 
 DEFAULT_TRACE_PROFILE = TraceProfile(
-    pipeline="", kinds=("dff", "zscore", "raw"), default="dff"
+    pipeline="", kinds=("dff", "denoised", "zscore", "raw"), default="dff"
 )
 
 TRACE_PROFILES: dict[str, TraceProfile] = {
@@ -146,7 +146,7 @@ TRACE_PROFILES: dict[str, TraceProfile] = {
     # masknmf: norm_traces in percent; its Fneu is zeros, so nothing to subtract
     "masknmf": TraceProfile(
         pipeline="masknmf",
-        kinds=("dff", "zscore", "raw"),
+        kinds=("dff", "denoised", "zscore", "raw"),
         default="dff",
         dff=DffSettings(method="percentile"),
     ),
