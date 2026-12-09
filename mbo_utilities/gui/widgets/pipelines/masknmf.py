@@ -46,6 +46,8 @@ _RUN_W = 220
 _BTN_W = 90
 
 PIPELINE_INITIAL = "two-photon-calcium"
+# masknmf run arguments set elsewhere in this tab: the recording's frame rate, Invert deflection's polarity; resume is not offered
+_RUN_ARGS_SET_HERE = ("frame_rate", "indicator_polarity", "resume")
 
 _HAS_MASKNMF: bool | None = None
 
@@ -207,6 +209,7 @@ class MaskNMFPipelineWidget(PipelineWidget):
         self._draw_slice_row()
         imgui.spacing()
         self._draw_pipeline_row()
+        self._draw_run_arguments()
         self.parameters.draw()
         imgui.spacing()
         self._draw_modified_table()
@@ -229,6 +232,15 @@ class MaskNMFPipelineWidget(PipelineWidget):
         if imgui.button("Parameters##masknmf_parameters", imgui.ImVec2(_BTN_W * 1.3, 0)):
             self.parameters.open()
         set_tooltip("masknmf's parameters: a column per stage, the runtime under them.", show_mark=False)
+
+    def _draw_run_arguments(self) -> None:
+        """The pipeline's run arguments this tab does not set itself (stop after, the frames left out), each drawn by masknmf's own widget."""
+        params = [p for p in self.parameters.spec.run_scalars if p.field not in _RUN_ARGS_SET_HERE]
+        if not params:
+            return
+        imgui.text_colored(_SUB_COLOR, "Run")
+        for param in params:
+            self.parameters.draw_param(param=param)
 
     def _draw_modified_table(self) -> None:
         """The parameters that differ from the pipeline's defaults, one row each."""
