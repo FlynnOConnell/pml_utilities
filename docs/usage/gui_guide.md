@@ -552,10 +552,10 @@ The GUI can launch external tools when installed:
 **Process > MaskNMF** runs masknmf's own pipeline on the dataset on screen, one z-plane at a time.
 
 - **Set slice** picks the frames, z-planes and channels, and the read features: scan-phase fix, **Invert deflection** (flips frames about the mean image so an indicator that dims on activity reads positive; masknmf registers the movie as recorded and takes the polarity as `negative`) and frame averaging.
-- **Pipeline** picks the masknmf pipeline; **Parameters** opens masknmf's Parameters popup, the same one `masknmf launch` shows. The table under it lists the parameters that differ from the defaults.
+- **Pipeline** picks the masknmf pipeline; **Parameters** opens masknmf's Parameters popup, the same one `masknmf launch` shows. **Run** under it holds the pipeline's run arguments: `stop_after` (registration, compression or demixing) ends the run at that stage. The table under it lists the parameters that differ from the defaults.
 - **Run MaskNMF** writes each plane's run folder, masknmf's own (`results.hdf5`, `config.json`, the log), under `<output>/zplaneNN/`, plus a results zarr beside it that `mbo curate` and the Studio read. Progress is in the Process Console.
 - Opening a run folder or the output folder fills the parameters and the output folder from the newest run.
-- **View results** opens the last run in masknmf's viewer, at the stage it stopped (`stop_after` in Parameters), and so does **File > Open** on its results file; **Spike average** opens the last run that demixed in the spike-triggered average window.
+- **View results** opens the last run in masknmf's viewer, at the stage it stopped, and so does **File > Open** on its results file; **Spike average** opens the last run that demixed in the spike-triggered average window.
 
 ## Registration
 

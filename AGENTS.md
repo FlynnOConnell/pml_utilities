@@ -779,7 +779,9 @@ files keep their own names (`demixing_results.hdf5`, `PF/`, `norm_traces.npy`).
 
 MaskNMF is the exception: pml_utilities only prepares the data, and masknmf's own
 pipeline class runs it. The widget holds masknmf's Parameters popup
-(`masknmf.visualization.imgui.parameters.Parameters`); the worker calls
+(`masknmf.visualization.imgui.parameters.Parameters`) and draws the pipeline's run
+arguments (`stop_after`, `exclude_initial_frames`) under **Run** with its
+`draw_param`; the worker calls
 `masknmf.pipeline.run_planes(arr, save_path, config, runtime, run_args, ...)`, which
 for each plane builds `plane_view` (the plane, channel and frames picked, the read
 features applied, a `(T, Y, X)` `PlaneMovie`), records it in `pipeline.inputs`, runs
