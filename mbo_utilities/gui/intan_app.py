@@ -56,6 +56,24 @@ class IntanWindow:
         else:
             imgui.text_disabled(self.panel.summary())
 
+    def draw_page(self) -> None:
+        """One frame with no hello_imgui runner (a served canvas): the status line over the three panels in fixed columns."""
+        self.update()
+        self._draw_status()
+        width, height = imgui.get_content_region_avail()
+        imgui.begin_child("left", imgui.ImVec2(width * LEFT_RATIO, height))
+        imgui.begin_child("recordings", imgui.ImVec2(0, height * (1 - CHANNELS_RATIO)))
+        self.panel.draw_recordings()
+        imgui.end_child()
+        imgui.begin_child("channels", imgui.ImVec2(0, 0))
+        self.panel.draw_channels()
+        imgui.end_child()
+        imgui.end_child()
+        imgui.same_line()
+        imgui.begin_child("traces", imgui.ImVec2(0, height))
+        self.panel.draw_traces()
+        imgui.end_child()
+
     def docking_params(self) -> hello_imgui.DockingParams:
         """Recordings over Channels in a left column, the traces in the rest."""
         left = hello_imgui.DockingSplit()
