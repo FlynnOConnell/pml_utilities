@@ -16,6 +16,7 @@ from masknmf.visualization.rois import MARKED_COLOR
 
 from mbo_utilities.analysis.dff import NOISE_ESTIMATES
 from mbo_utilities.annotation import (
+    DENOISED,
     DISPLAY_KINDS,
     DffSettings,
     RoiTrace,
@@ -132,9 +133,15 @@ class TracesPanelMixin:
             self._redisplay()
 
     def kind_options(self, rows) -> tuple[str, ...]:
-        """Every kind any of ``rows`` can show, in ``DISPLAY_KINDS`` order."""
-        offered = {kind for trace in rows for kind in available_kinds(trace)}
-        return tuple(kind for kind in DISPLAY_KINDS if kind in offered)
+        """Every kind any of ``rows`` can show, in ``DISPLAY_KINDS`` order, the denoised kinds where ``denoised`` is."""
+        offered = dict.fromkeys(kind for trace in rows for kind in available_kinds(trace))
+        out = []
+        for kind in DISPLAY_KINDS:
+            if kind == DENOISED:
+                out += [k for k in offered if k.startswith(DENOISED)]
+            elif kind in offered:
+                out.append(kind)
+        return tuple(out)
 
     def plot_y_label(self, rows) -> str:
         """The y axis label of what the rows show: one when they agree, else joined."""
@@ -444,7 +451,7 @@ class TracesPanelMixin:
             current = (
                 self.kind if self.kind in kinds else displayed_kind(rows[0], self.kind)
             )
-            imgui.set_next_item_width(em(9))
+            imgui.set_next_item_width(em(12))
             changed, sel = imgui.combo(
                 "##trace_kind", kinds.index(current), list(kinds)
             )

@@ -1006,7 +1006,12 @@ re-exported from `gui/manual_roi` and listed in its `__all__`.
   percentile), whether a stored dF/F is percent (`masknmf`) or a fraction (`vnoiser`,
   `suite2p`; the plot is always percent), the raw `unit`, and, only when the pipeline
   measured a real `Fneu` (`suite2p`, `mean`; never `masknmf`, whose `Fneu` is zeros),
-  `neuropil` and `SUBTRACTED` with its `neuropil_coeff`. A row carries every kind in
+  `neuropil` and `SUBTRACTED` with its `neuropil_coeff`. A denoised trace is named
+  by what made it (`denoised_kind`: `denoised (vnoiser)`): a row carrying a
+  `denoised` trace offers it under its pipeline's name with no code, and
+  `register_denoiser(name, source, compute, engines)` adds one stored under another
+  kind (`masknmf`: its `raw`) or computed here from a displayed kind (`gaussian`:
+  `smoothed` dF/F over `DffSettings.sigma_s`). A row carries every kind in
   `kinds` (`RoiTrace.array(kind)`), and the panel and the trace table read every row
   through `display_trace(trace, kind, settings, subtract, invert, flip)`; nothing
   else decides what is subtracted or inverted (no neuropil checkbox, no second line

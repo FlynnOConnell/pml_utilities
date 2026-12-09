@@ -8,6 +8,8 @@ layer.
 """
 
 from mbo_utilities.annotation.display import (
+    DENOISED,
+    DENOISERS,
     DISPLAY_KINDS,
     SUBTRACTED,
     TRACE_PROFILES,
@@ -17,6 +19,7 @@ from mbo_utilities.annotation.display import (
     deflect,
     display_trace,
     displayed_kind,
+    register_denoiser,
     register_trace_profile,
     trace_profile,
     y_label,
@@ -48,6 +51,8 @@ from mbo_utilities.annotation.traces import (
 __all__ = [
     "CLASS_COLORS",
     "COLUMNS",
+    "DENOISED",
+    "DENOISERS",
     "DISPLAY_KINDS",
     "ENGINES",
     "ROI_COLORS",
@@ -73,6 +78,7 @@ __all__ = [
     "display_trace",
     "displayed_kind",
     "export_traces",
+    "register_denoiser",
     "register_trace_profile",
     "trace_key",
     "trace_profile",

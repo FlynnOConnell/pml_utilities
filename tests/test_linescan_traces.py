@@ -433,17 +433,17 @@ def test_a_vnoiser_run_of_the_unit_is_a_panel_of_its_own(run_viewer):
     assert not draw.errors, draw.errors[0]
     plot = roi.trace_plot
     # the archive's PF run wrote only the denoised trace: under dF/F the line plots alone
-    assert roi.kind == "dff" and "denoised" in roi.kind_options([soma])
+    assert roi.kind == "dff" and "denoised (vnoiser)" in roi.kind_options([soma])
     assert [label for label, _y, _rgb in plot._lines[roi._traces_panel_name()]] == [
         f"{name} · ROI 1"
     ]
-    roi.kind = "denoised"
+    roi.kind = "denoised (vnoiser)"
     for _ in range(2):
         parent.image_widget.figure.canvas.draw()
     assert not draw.errors, draw.errors[0]
     plot = roi.trace_plot
-    assert plot.panels[-1] == "denoised"
-    assert [label for label, _y, _rgb in plot._lines["denoised"]] == ["soma (vnoiser)"]
+    assert plot.panels[-1] == "denoised (vnoiser)"
+    assert [label for label, _y, _rgb in plot._lines[plot.panels[-1]]] == ["soma (vnoiser)"]
     # picking a domain in the table moves the slider to its first line
     roi.select_trace(soma.key)
     traces()
@@ -559,7 +559,7 @@ def test_a_vnoiser_run_reaches_its_panel_from_the_scan(single_patch_viewer):
     assert run == found and [t.label for t in holding] == ["cell"] == [
         t.label for t in every
     ]
-    assert roi.kind_options(every) == ("dff", "zscore", "raw")
+    assert roi.kind_options(every) == ("dff", "denoised (gaussian)", "zscore", "raw")
 
     draw = _DrawWithSettings(roi)
     roi.strip._update_calls[:] = [draw]
