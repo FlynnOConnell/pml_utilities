@@ -236,8 +236,8 @@ class TracesPanelMixin:
         return holding, runs[run], run
 
     def _with_run_lines(self, target):
-        """``target`` (``_plot_lines``) with the rows of the vnoiser run that hold the ROI on screen added to its lines; rows picked in the table stay as picked."""
-        if not self.show_traces or (self.trace_picked and self.trace_sel):
+        """``target`` (``_plot_lines``) with the rows of the vnoiser run that hold the ROI on screen added to its lines."""
+        if not self.show_traces:
             return target
         holding, _every, _run = self._vnoiser_rows()
         header, lines = (
