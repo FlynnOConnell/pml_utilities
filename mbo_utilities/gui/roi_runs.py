@@ -75,6 +75,11 @@ def build_pick_map(footprints, shape: tuple[int, int]) -> np.ndarray:
     return pick
 
 
+def algo_domain_name(derived, k: int) -> str:
+    """The domain row ``k`` of an algo set is run as: ``masknmf12``."""
+    return f"{derived.algo or derived.kind}{int(k)}"
+
+
 @dataclass(eq=False)
 class DerivedSet:
     """One loaded unit's components, as shown: overlay color, visibility,

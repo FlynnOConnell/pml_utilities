@@ -70,6 +70,10 @@ class PipelineWidget(ABC):
     def seed_from_view(self) -> None:
         """Set the selection to the recording on screen and the slice its sliders are on; everything else stays seeded."""
 
+    def start(self) -> bool:
+        """Start a run on the selection as it stands, without the tab on screen; False when the user has to set something first."""
+        return False
+
     def poll(self) -> None:
         """Runs every frame whatever tab is showing; a widget watching a worker it started does it here, never in ``draw_config``."""
 

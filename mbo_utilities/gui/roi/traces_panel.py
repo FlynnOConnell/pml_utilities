@@ -36,7 +36,9 @@ from mbo_utilities.gui.roi._shared import (
     NOISE_LABELS,
     traces_panel_height,
 )
+from mbo_utilities.annotation.domains import drawn_domain_name
 from mbo_utilities.gui.roi_runs import (
+    algo_domain_name,
     component_color,
 )
 from mbo_utilities.lazy_array import base_array
@@ -258,6 +260,50 @@ class TracesPanelMixin:
                 rgb = GROUP_COLORS[len(lines) % len(GROUP_COLORS)]
                 lines.append((f"{t.label} ({t.engine})", t.key, rgb))
         return (header, lines) if lines else None
+
+    def plotted_rois(self) -> tuple[list[int], dict[str, tuple[int, np.ndarray]]]:
+        """``(lines, masks)`` of the rows on the plot, as a pipeline started from here takes them: scan lines by index, each drawn or algo ROI as ``{domain name: (z, mask in the frame)}``."""
+        target = self._plot_lines()
+        lines, masks = [], {}
+        for _label, key, _rgb in [] if target is None else target[1]:
+            where = self._run_target(self.traces.get(key))
+            pair = self._key_to_pair(key)
+            if where is not None and where[0] == "line":
+                lines.append(where[1])
+            elif where is not None and pair is not None and pair[0] < 0:
+                record = self.store.rois[pair[1]]
+                masks[drawn_domain_name(record)] = (
+                    int(self.store.roi_z(pair[1])),
+                    self.store.mask(pair[1]),
+                )
+            elif where is not None and pair is not None:
+                derived = self.derived[pair[0]]
+                ypix, xpix, _lam = derived.footprints[pair[1]]
+                mask = np.zeros(derived.shape, bool)
+                mask[ypix, xpix] = True
+                masks[algo_domain_name(derived, pair[1])] = (int(derived.z), mask)
+        return list(dict.fromkeys(lines)), masks
+
+    def _draw_quick_runs(self) -> None:
+        """One button per pipeline that takes the rows on the plot: it starts on them with its saved settings, or opens its tab when it needs the user first."""
+        if not hasattr(self.host, "_pipeline_instances"):
+            return
+        from mbo_utilities.gui.widgets.pipelines import (
+            open_pipeline,
+            pipeline_instance,
+            quick_pipelines,
+        )
+
+        for cls in quick_pipelines(self.host):
+            imgui.same_line(0, em(0.8))
+            if imgui.small_button(f"Run {cls.name}##traces_run_{cls.name}"):
+                pipeline = pipeline_instance(self.host, cls)
+                pipeline.seed_from_view()
+                if pipeline.start():
+                    self.status = f"{cls.name} started on the ROIs plotted; its traces load here when it finishes"
+                else:
+                    open_pipeline(self.host, cls.name)
+            tooltip(f"Run {cls.name} on the ROIs plotted, with its saved settings.")
 
     def _display(self, key) -> np.ndarray | None:
         """The cached display array of one trace key in the panel's kind, dF/F settings and deflection; None when the row is gone or empty."""
@@ -490,6 +536,7 @@ class TracesPanelMixin:
             tooltip("Mean subtraction, inversion, and the dF/F and z-score settings.")
             below = imgui.get_item_rect_max().y + imgui.get_style().item_spacing.y
             self._draw_trace_settings(rows, imgui.ImVec2(imgui.get_item_rect_min().x, below))
+        self._draw_quick_runs()
         if callable(getattr(self.host, "reference_view", None)):
             imgui.same_line(0, em(0.8))
             if imgui.small_button("Reference image##traces"):

@@ -72,6 +72,7 @@ from mbo_utilities.gui.roi.selection import SelectionMixin
 from mbo_utilities.gui.roi.trace_table import TraceTableMixin
 from mbo_utilities.gui.roi.traces_panel import TracesPanelMixin
 from mbo_utilities.gui.roi_runs import (
+    algo_domain_name,
     DerivedSet,
     run_dir_complete,
     set_color,
@@ -967,11 +968,13 @@ class ManualRoiWidget(
     load_results = load_run
 
     def _run_target(self, trace) -> tuple | None:
-        """The ``_run_kinds`` key of a row a run's trace can join: a drawn ROI's row, or a scan line's own mean."""
+        """The ``_run_kinds`` key of a row a run's trace can join: a drawn ROI's row, an algo ROI's, or a scan line's own mean."""
         if trace is None:
             return None
         if trace.stands_for_roi:
             return ("roi", int(trace.uid), int(trace.z), int(trace.c))
+        if self._set_by_name(trace.source) is not None:
+            return ("algo", trace.source, int(trace.member))
         if trace.engine == "mean" and "line" in trace.extra:
             return ("line", int(trace.z), int(trace.c))
         return None
@@ -995,9 +998,9 @@ class ManualRoiWidget(
     def _attach_run_kinds(self, results, rows) -> None:
         """Hand each one-line ROI of a run its denoised trace as a kind of the ROI's own row.
 
-        A mask domain goes to the drawn ROI it was made from (the same name
-        on the same line), any other one-line domain to the line's own row;
-        a domain of several lines keeps to its run row.
+        A mask domain goes to the drawn or algo ROI it was made from (the
+        same name on the same z), any other one-line domain to the line's own
+        row; a domain of several lines keeps to its run row.
         """
         domains = (results.source or {}).get("domains") or {}
         kind = denoised_kind(results.pipeline)
@@ -1008,18 +1011,21 @@ class ManualRoiWidget(
             target = ("line", int(row.z), int(row.c))
             entry = domains.get(row.label)
             if isinstance(entry, dict) and entry.get("pixels") == "mask":
-                uid = next(
-                    (
-                        r.uid
-                        for i, r in enumerate(self.store.rois)
-                        if drawn_domain_name(r) == row.label
-                        and self.store.roi_z(i) == row.z
-                    ),
-                    None,
-                )
-                if uid is None:
+                made = [
+                    ("roi", int(r.uid), int(row.z), int(row.c))
+                    for i, r in enumerate(self.store.rois)
+                    if drawn_domain_name(r) == row.label
+                    and self.store.roi_z(i) == row.z
+                ] + [
+                    ("algo", s.name, k)
+                    for s in self.derived
+                    if s.z == row.z
+                    for k in range(len(s.footprints))
+                    if algo_domain_name(s, k) == row.label
+                ]
+                if not made:
                     continue
-                target = ("roi", int(uid), int(row.z), int(row.c))
+                target = made[0]
             self._run_kinds[target] = (kind, y, row.frames, row.key)
         for trace in self.traces:
             self._give_run_kinds(trace)
