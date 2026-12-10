@@ -119,16 +119,42 @@ def _use_xwayland_for_pyqt6():
         os.environ["QT_QPA_PLATFORM"] = "xcb"
 
 
-def _configure_qt_backend():
-    """Set up qt backend for rendercanvas if pyqt6 is available.
+def _use_desktop_display():
+    """Name this user's running desktop when the shell names no display, as an ssh login on the machine does."""
+    if not sys.platform.startswith("linux"):
+        return
+    if os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"):
+        return
+    dir_runtime = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
+    sockets_wayland = sorted(p for p in dir_runtime.glob("wayland-*") if p.is_socket())
+    if sockets_wayland:
+        os.environ.setdefault("XDG_RUNTIME_DIR", str(dir_runtime))
+        os.environ["WAYLAND_DISPLAY"] = sockets_wayland[0].name
+    sockets_x11 = sorted(
+        p
+        for p in Path("/tmp/.X11-unix").glob("X*")
+        if p.name[1:].isdigit() and p.is_socket() and p.stat().st_uid == os.getuid()
+    )
+    if sockets_x11:
+        os.environ["DISPLAY"] = f":{sockets_x11[0].name[1:]}"
 
-    must happen before importing fastplotlib to avoid glfw selection.
+
+def _configure_qt_backend():
+    """Pick the window backend: qt when pyqt6 is installed, else glfw.
+
+    must happen before importing fastplotlib, whose loop is the backend rendercanvas.auto
+    resolves at import; left alone, it takes a terminal backend under ssh.
     """
     if os.environ.get("RENDERCANVAS_FORCE_OFFSCREEN"):
         # offscreen/http canvases never touch Qt; importing QtWidgets here
         # would need libGL even on a headless box that doesn't have it
         return
+    _use_desktop_display()
     if importlib.util.find_spec("PyQt6") is None:
+        from mbo_utilities.gui._notebook import in_notebook
+
+        if not in_notebook() and importlib.util.find_spec("glfw") is not None:
+            os.environ.setdefault("RENDERCANVAS_BACKEND", "glfw")
         return
     if os.environ.get("RENDERCANVAS_BACKEND", "qt").lower() not in ("qt", "pyqt6"):
         # the user chose another backend (glfw on a box without qt's xcb libs)

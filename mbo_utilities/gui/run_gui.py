@@ -764,6 +764,9 @@ def _run_gui_impl(
     motion_correction_path: str | Path | None = None,
 ):
     """``run_gui`` after the heavy imports."""
+    if not in_notebook():
+        # the window backend is chosen here, before _gpu_cache imports fastplotlib and fixes its loop
+        from mbo_utilities.gui import _setup  # noqa: F401
     from mbo_utilities.gui import _gpu_cache
     from mbo_utilities.preferences import get_debug_logging, get_gpu_index
 
