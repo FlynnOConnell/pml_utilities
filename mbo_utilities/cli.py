@@ -178,7 +178,7 @@ def main(
     gpu_index_arg=None,
     debug=None,
 ):
-    r"""
+    """
     MBO Utilities - preview and process imaging data.
 
     \b
@@ -379,7 +379,7 @@ def view(
     motion_correction_path=None,
     debug=None,
 ):
-    r"""
+    """
     Open imaging data in the GUI viewer.
 
     \b
@@ -721,7 +721,7 @@ def convert(
     reg_max_xy,
     debug,
 ):
-    r"""
+    """
     Convert imaging data between formats.
 
     If INPUT_PATH and OUTPUT_PATH are provided, runs conversion directly.
@@ -1007,7 +1007,7 @@ def _info_kv(label, value, unit=""):
     help="For .mesc files: which measurement unit to describe (index or key).",
 )
 def info(input_path, metadata, show_all, unit):
-    r"""
+    """
     Show information about an imaging dataset.
 
     \b
@@ -1246,7 +1246,7 @@ def list_formats():
     help="Save output to docs/_images/scanphase/ for documentation.",
 )
 def scanphase(input_path, output_dir, num_tifs, image_format, show, docs, patch_size):
-    r"""
+    """
     Scan-phase analysis for bidirectional scanning data.
 
     Analyzes phase offset to determine optimal correction parameters.
@@ -1366,7 +1366,7 @@ def scanphase(input_path, output_dir, num_tifs, image_format, show, docs, patch_
     help="Remove entries for finished processes.",
 )
 def processes(kill_all, kill, cleanup):
-    r"""
+    """
     Manage background processes (suite2p, save operations, etc.).
 
     \b
@@ -1449,7 +1449,7 @@ def processes(kill_all, kill, cleanup):
     help="Emit render/compute GPU + devices + processes as JSON.",
 )
 def gpu(watch, show_processes, as_json):
-    r"""
+    """
     Show which GPU renders (fastplotlib) and which computes (suite2p /
     cellpose / cupy), plus device memory.
 
@@ -1516,7 +1516,7 @@ def gpu(watch, show_processes, as_json):
     help="MESc measurement unit for the spine pipeline, e.g. MSession_0/MUnit_3.",
 )
 def init(data_path, output_dir, overwrite, unit):
-    r"""
+    """
     Create starter notebooks: the mbo and LBM-Suite2p user guides.
 
     With DATA_PATH, notebooks go in <DATA_PATH>/../scripts and the data path
@@ -1572,7 +1572,7 @@ def init(data_path, output_dir, overwrite, unit):
     help="Re-download even if already present.",
 )
 def download_models(force):
-    r"""
+    """
     Download/repair the cellpose model used by suite2p detection.
 
     \b
@@ -1597,7 +1597,7 @@ def download_models(force):
     help="Shortcut name.",
 )
 def shortcut(name):
-    r"""
+    """
     Create a desktop icon that opens the GUI.
 
     Windows: a .lnk that launches the viewer with no console window.
@@ -1693,7 +1693,7 @@ def curate(path, serve, host, port, channel):
     help="Read the unit through the registration files in its ROI folder.",
 )
 def dashboard(path, unit, channel, registered):
-    r"""Trace figures of a .mesc unit's ROIs, for slides: each line's or
+    """Trace figures of a .mesc unit's ROIs, for slides: each line's or
     patch's mean and every ROI drawn on it, as raw, dF/F or z-score through
     a filter, over windows you mark, exported as PNG, SVG, PDF and CSV.
 
@@ -1791,7 +1791,7 @@ def serve(
     token,
     no_token,
 ):
-    r"""Serve The Studio to browsers from this machine.
+    """Serve The Studio to browsers from this machine.
 
     Each browser session runs the Studio in a process of its own on this
     machine's GPU and data, streamed to the browser over a websocket. The
@@ -2143,7 +2143,7 @@ def vnoiser(
     timepoints,
     registered,
 ):
-    r"""The vnoiser pipeline on a .mesc: domain traces, dF/F and z-score,
+    """The vnoiser pipeline on a .mesc: domain traces, dF/F and z-score,
     wavelet denoising, peaks, written as one
     `<input>.<timestamp>.vnoiser.zarr` beside the input that `mbo curate`
     opens.
@@ -2361,7 +2361,7 @@ def vnoiser(
     "--overwrite", is_flag=True, default=False, help="Replace an existing results file."
 )
 def results(path, out, overwrite):
-    r"""Write a pipeline's output folder as one results zarr.
+    """Write a pipeline's output folder as one results zarr.
 
     PATH is a suite2p or masknmf output folder (one plane dir, or a folder
     of zplaneNN dirs) or the vnoiser pipeline's PF folder. The file holds

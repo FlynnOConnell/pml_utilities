@@ -140,6 +140,8 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "**/__init__.py" = ["F401"]
+# click keeps a help paragraph's line breaks when it starts with a backspace, which a raw docstring cannot hold
+"mbo_utilities/cli.py" = ["D301"]
 
 [tool.setuptools]
 package-dir = {"" = "."}
