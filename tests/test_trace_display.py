@@ -46,11 +46,10 @@ def test_display_kinds_are_the_results_trace_kinds_and_the_one_computed_here():
 
 
 def test_profiles_say_who_measured_a_neuropil():
-    # suite2p measured a real Fneu, the mean engine reads a neuropil ring;
+    # suite2p measured a real Fneu; a mask mean is shown as measured,
     # masknmf's Fneu is zeros and the vnoiser pipeline has none
     assert [p for p, prof in TRACE_PROFILES.items() if SUBTRACTED in prof.kinds] == [
-        "suite2p",
-        "mean",
+        "suite2p"
     ]
     assert trace_profile("vnoiser").default == "denoised"
     assert trace_profile("computed from channel 0") is DEFAULT_TRACE_PROFILE
@@ -144,7 +143,8 @@ def test_vnoiser_rows_show_the_curated_trace_first_and_dff_in_percent():
 
 def test_mean_rows_use_the_rolling_baseline_when_they_know_their_rate():
     row = RoiTrace(uid=1, engine="mean", F=F, Fneu=FNEU, fs=10.0)
-    corr = F - 0.7 * FNEU
+    # a ring measured around the mask is never subtracted
+    corr = F
     expected = dfof_maxmin(corr[None, :], 10.0, 5.0, 0.05)[0] * 100.0
     np.testing.assert_allclose(display_trace(row), expected)
     # without fs the rolling window has no size: the percentile baseline instead
@@ -208,7 +208,7 @@ def test_a_mask_trace_deflected_is_the_mask_mean_of_the_deflected_movie():
 
 
 def test_what_was_measured_from_the_pixels_follows_the_deflection():
-    trace = RoiTrace(uid=1, engine="mean", F=F, Fneu=FNEU)
+    trace = RoiTrace(uid=1, engine="suite2p", F=F, Fneu=FNEU)
     measured = {"raw": F, "neuropil": FNEU, SUBTRACTED: F - 0.7 * FNEU}
     for (subtract, invert), expected in DEFLECTIONS.items():
         for kind, y in measured.items():

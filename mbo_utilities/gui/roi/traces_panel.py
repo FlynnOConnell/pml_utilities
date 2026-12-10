@@ -251,9 +251,10 @@ class TracesPanelMixin:
         have = {key for _label, key, _rgb in lines}
         # a run row whose trace an ROI's own row on the plot already carries
         have |= {
-            self._run_kinds[target][3]
+            self._run_kinds[target][1].key
             for key in list(have)
             if (target := self._run_target(self.traces.get(key))) in self._run_kinds
+            and self._run_kinds[target][0] in self.traces.get(key).kinds
         }
         lines = list(lines)
         for t in holding:

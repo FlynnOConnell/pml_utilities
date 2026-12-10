@@ -723,7 +723,8 @@ carries `RoiTrace.frames`); `load_results` (Load into Traces,
 unit on screen. Domains never stand in for the recording: the ROI slider plots the
 line's own mean (`StandardTraces`) and a run's denoised trace of that line, drawn ROI
 or algo ROI is a kind of the ROI's own row (`denoised (vnoiser)`,
-`ManualRoiWidget._attach_run_kinds`, `RoiTrace.put`); a domain of several lines is
+`ManualRoiWidget._attach_run_kinds`, `RoiTrace.put`; a row read under frame
+averaging or over other frames first takes the run's own raw trace of the ROI); a domain of several lines is
 a line beside it in the same panel (`_vnoiser_rows`, `_with_run_lines`). Under the
 one kind combo a row without the denoised kind picked shows the kind it is made
 from (`denoised_source`), dimmed, and a row without another kind is left out; picking a domain in the trace
@@ -1015,7 +1016,7 @@ re-exported from `gui/manual_roi` and listed in its `__all__`.
   `analysis/dff.py`, all sized in seconds; a row with no `fs` gets a static
   percentile), whether a stored dF/F is percent (`masknmf`) or a fraction (`vnoiser`,
   `suite2p`; the plot is always percent), the raw `unit`, and, only when the pipeline
-  measured a real `Fneu` (`suite2p`, `mean`; never `masknmf`, whose `Fneu` is zeros),
+  measured a real `Fneu` (`suite2p`; never a mask `mean`, shown as measured, nor `masknmf`, whose `Fneu` is zeros),
   `neuropil` and `SUBTRACTED` with its `neuropil_coeff`. A denoised trace is named
   by what made it (`denoised_kind`: `denoised (vnoiser)`): a row carrying a
   `denoised` trace offers it under its pipeline's name with no code, a row another
