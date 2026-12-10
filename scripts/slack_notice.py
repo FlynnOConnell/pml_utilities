@@ -2,7 +2,7 @@
 
 Run by the ``slack`` job of ``.gitlab-ci.yml`` on GitLab's own variables; the
 channel is the one the webhook in ``SLACK_WEBHOOK_URL`` was made for. A release
-tag posts the install line and the tag's section of ``CHANGELOG.md``, a merge
+tag posts the install steps and the tag's section of ``CHANGELOG.md``, a merge
 commit one line.
 
 usage:
@@ -15,12 +15,18 @@ import re
 import urllib.request
 from pathlib import Path
 
-INSTALL = 'uv pip install "pml_utilities[all] @ git+{project_url}.git@{tag}"'
+# pml_envs installs the suite and locks this repository's commit, so a release reaches people through it
+INSTALL = (
+    "Update: PML Studio &gt; Settings &gt; Environment &gt; Update and restart, or `pml-envs update`\n"
+    "New install, Windows: `irm https://gitlab.com/losonczylab/pml_envs/-/raw/main/scripts/install.ps1 | iex`\n"
+    "New install, Linux and macOS: "
+    "`curl -fsSL https://gitlab.com/losonczylab/pml_envs/-/raw/main/scripts/install.sh | bash`"
+)
 MERGE_REQUEST = re.compile(r"^See merge request \S+!(\d+)$", re.MULTILINE)
 
 
-def release_notice(tag: str, changelog: str, project_url: str) -> str:
-    """The Slack message for release ``tag``: its name, the install line and the tag's section of ``changelog``."""
+def release_notice(tag: str, changelog: str) -> str:
+    """The Slack message for release ``tag``: its name, the install steps and the tag's section of ``changelog``."""
     section = re.search(
         rf"^## {re.escape(tag)}(?=\s)[^\n]*\n(.*?)(?=^## |\Z)", changelog, re.MULTILINE | re.DOTALL
     )
@@ -30,7 +36,7 @@ def release_notice(tag: str, changelog: str, project_url: str) -> str:
     notes = re.sub(r"\*\*(.+?)\*\*", r"*\1*", notes)
     notes = re.sub(r"\[([^\]]+)\]\(([^)]+)\)", r"<\2|\1>", notes)
     notes = re.sub(r"^- ", "• ", notes, flags=re.MULTILINE)
-    return f"*pml_utilities {tag}*\n```{INSTALL.format(project_url=project_url, tag=tag)}```\n{notes}"
+    return f"*pml_utilities {tag}*\n{INSTALL}\n{notes}"
 
 
 def merge_notice(message: str, project_url: str, merged_by: str) -> str:
@@ -48,7 +54,7 @@ def main() -> int:
     tag = os.environ.get("CI_COMMIT_TAG")
     if tag:
         changelog = (Path(__file__).parent.parent / "CHANGELOG.md").read_text(encoding="utf-8")
-        text = release_notice(tag, changelog, os.environ["CI_PROJECT_URL"])
+        text = release_notice(tag, changelog)
     else:
         text = merge_notice(
             os.environ["CI_COMMIT_MESSAGE"], os.environ["CI_PROJECT_URL"], os.environ["GITLAB_USER_NAME"]

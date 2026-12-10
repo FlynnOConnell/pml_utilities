@@ -47,8 +47,9 @@ pages:
     paths:
       - public
 
-# Slack, #3_pml-studio. A release tag (v4.1.0) posts the install line and the
-# tag's section of CHANGELOG.md, and fails when the changelog has none. A merge
+# Slack, #3_pml-studio. A release tag (v4.1.0) posts the pml_envs update and
+# install steps and the tag's section of CHANGELOG.md, and fails when the
+# changelog has none; tag after pml_envs locks the release's commit. A merge
 # request merged into main posts one line: its number and title, linked, and
 # who merged it; that one is allowed to fail, so a Slack error never fails
 # main's pipeline or holds the docs deploy. Needs one masked CI variable
