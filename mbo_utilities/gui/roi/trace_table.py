@@ -164,6 +164,8 @@ class TraceTableMixin:
             if name == "source":
                 trace = self.traces.get(item[1])
                 scanned = trace is not None and trace.engine == "mean" and "line" in trace.extra
+                if trace is not None and "unit" in trace.extra:
+                    return trace.engine
                 return ("scan" if scanned else source or engine) + self._denoised_tag([item[1]])
             if name == "z":
                 return z

@@ -240,16 +240,22 @@ class TracesPanelMixin:
         return holding, runs[run], run
 
     def _with_run_lines(self, target):
-        """``target`` (``_plot_lines``) with the rows of the vnoiser run that hold the ROI on screen added to its lines."""
-        if not self.show_traces:
+        """``target`` (``_plot_lines``) with the run's rows that hold a scan line on the plot added beside it; nothing is added to an empty plot or to another ROI's."""
+        if not self.show_traces or target is None:
             return target
-        holding, _every, _run = self._vnoiser_rows()
-        header, lines = (
-            (self._axis_tag("z", int(self.slice.z or 0)), [])
-            if target is None
-            else target
-        )
+        header, lines = target
         have = {key for _label, key, _rgb in lines}
+        plotted = {
+            where[1]
+            for key in have
+            if (where := self._run_target(self.traces.get(key))) is not None
+            and where[0] == "line"
+        }
+        holding = [
+            t
+            for t in self._vnoiser_rows()[1]
+            if plotted & set(t.extra.get("lines") or [t.extra.get("line", t.z)])
+        ]
         # a run row whose trace an ROI's own row on the plot already carries
         have |= {
             self._run_kinds[target][1].key

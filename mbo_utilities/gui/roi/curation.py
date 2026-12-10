@@ -287,7 +287,8 @@ class CurationMixin:
         self._note_hover()
         if self.order.range_column is not None:
             self._draw_filter()
-        footer = imgui.get_frame_height_with_spacing() * 2.5
+        labelled = self.selected >= 0 and len(self.buffer) <= 1
+        footer = imgui.get_frame_height_with_spacing() * (3.5 if labelled else 2.5)
         lines = self._line_rows()
         if imgui.begin_child("##roi_table", imgui.ImVec2(0, -footer)):
             if self.rows or self.pixels or lines:
@@ -318,7 +319,7 @@ class CurationMixin:
                 imgui.text_disabled("no ROIs yet: draw (a) a region and add it (r)")
         imgui.end_child()
         imgui.separator()
-        if self.selected >= 0 and len(self.buffer) <= 1:
+        if labelled:
             imgui.set_next_item_width(-1)
             changed, self._note_buf = imgui.input_text_with_hint(
                 "##roi_label", f"label of ROI {self.selected}", self._note_buf

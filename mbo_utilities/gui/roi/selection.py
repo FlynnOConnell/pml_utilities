@@ -348,12 +348,29 @@ class SelectionMixin:
         self.status = f"deleted ROI {index}"
 
     def delete_selected(self):
-        """Delete (d): the active drawn ROI, else the active pixel average, else mark the selected algo ROIs (unmark when all are), stepping on from a single mark.
+        """Delete (d): the active drawn ROI, else the picked rows of a run, else the active pixel average, else mark the selected algo ROIs (unmark when all are), stepping on from a single mark.
 
         A group of drawn ROIs is never deleted at once.
         """
         if self.selected >= 0:
             self.delete_roi(self.selected)
+            return
+        picked = [
+            key
+            for key in (self.trace_sel if self.trace_picked else ())
+            if "unit" in self.traces.get(key).extra
+        ]
+        if picked:
+            # a run's rows leave the table; the run's file stays on disk
+            for key in picked:
+                self.delete_trace_row(key)
+            self._run_kinds = {
+                target: got
+                for target, got in self._run_kinds.items()
+                if got[1].key not in picked
+            }
+            self.trace_picked = False
+            self.status = f"removed {len(picked)} run row(s) from the table"
             return
         if self.active_pixel is not None:
             self._snapshot()

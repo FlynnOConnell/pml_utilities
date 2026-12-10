@@ -905,7 +905,16 @@ class ManualRoiWidget(
                     continue
                 rows = self._line_unit_rows(results, unit, file, with_members=False)
                 if rows:
-                    self.traces.drop_source(f"{file.name}/{unit.name}")
+                    # the newest run of a pipeline is the one on the table: an earlier one's rows go
+                    for earlier in {
+                        t.source
+                        for t in self.traces
+                        if t.engine == results.pipeline and t.extra.get("unit") == unit.name
+                    }:
+                        self.traces.drop_source(earlier)
+                    self._run_kinds = {}
+                    for trace in self.traces:
+                        trace.kinds.pop(denoised_kind(results.pipeline), None)
                     for trace in rows:
                         self.traces.add(trace)
                     self._attach_run_kinds(results, rows)
