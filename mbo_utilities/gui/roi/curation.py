@@ -46,6 +46,11 @@ from mbo_utilities.annotation.paths import roi_folder
 OPACITY_WHEEL_STEP = 0.05
 
 
+def roi_row_label(item) -> str:
+    """The id cell of a table row: ``ROI 3``."""
+    return f"ROI {item}"
+
+
 class CurationMixin:
     """The Curate and ROIs tabs: overlay, selection, labels, on-disk and exchange rows, and the table."""
 
@@ -303,6 +308,7 @@ class CurationMixin:
                     on_ctrl_select=self._table_ctrl,
                     on_shift_select=self._table_shift,
                     row_color=self._table_color,
+                    row_label=roi_row_label,
                     prefix_rows=[
                         *((("px", *pid), f"px {pid[1]},{pid[2]}") for pid in self.pixels),
                         *((("trace", key), self.traces.get(key).name) for key in lines),
@@ -312,6 +318,16 @@ class CurationMixin:
                 imgui.text_disabled("no ROIs yet: draw (a) a region and add it (r)")
         imgui.end_child()
         imgui.separator()
+        if self.selected >= 0 and len(self.buffer) <= 1:
+            imgui.set_next_item_width(-1)
+            changed, self._note_buf = imgui.input_text_with_hint(
+                "##roi_label", f"label of ROI {self.selected}", self._note_buf
+            )
+            tooltip("This ROI's label, shown in the table's label column.")
+            if changed:
+                self.store.set_note(self.selected, self._note_buf)
+            if imgui.is_item_deactivated_after_edit():
+                self._autosave()
         imgui.push_text_wrap_pos(0)
         imgui.text_disabled(self._selection_status())
         picked = [key for key in lines if key in self.trace_sel]
@@ -571,15 +587,6 @@ class CurationMixin:
         if flipped:
             self._region_key = None
         help_mark("The side of the drawn polygon that is selected.")
-        if self.selected >= 0 and len(self.buffer) <= 1:
-            imgui.set_next_item_width(-1)
-            changed, self._note_buf = imgui.input_text_with_hint(
-                "##roi_note", "note", self._note_buf
-            )
-            if changed:
-                self.store.set_note(self.selected, self._note_buf)
-            if imgui.is_item_deactivated_after_edit():
-                self._autosave()
 
     def _selection_status(self) -> str:
         """Masknmf's footer names the group or the selection, else the first step."""

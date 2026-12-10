@@ -603,8 +603,8 @@ def test_rois_drawn_in_the_roi_tool_become_domains(patch):
     widget._ensure_state()
     drawn = widget.drawn_domains()
     assert [(r.name, r.rois, r.pixels) for r in drawn] == [
-        ("soma", [0], "mask"),
-        (f"drawn{store.rois[1].uid}", [0], "mask"),
+        (f"uid{store.rois[0].uid}", [0], "mask"),
+        (f"uid{store.rois[1].uid}", [0], "mask"),
     ]
     assert len(drawn[0].mask[0]) == 36 and drawn[1].mask == {0: [0, 1, 20, 21]}
     # another recording on screen: its ROIs are not this scan's

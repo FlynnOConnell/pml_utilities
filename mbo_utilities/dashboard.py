@@ -468,7 +468,7 @@ def load_rows(
                 z=store.roi_z(i),
                 c=int(channel),
                 source="drawn",
-                label=record.note or f"drawn {record.uid}",
+                label=record.note or f"ROI {i}",
                 fs=fs,
                 F=np.asarray(trace, np.float32),
                 extra={"unit": "photons"},

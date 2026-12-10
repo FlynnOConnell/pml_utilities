@@ -1087,7 +1087,7 @@ class VnoiserPipelineWidget(PipelineWidget):
         return None
 
     def drawn_domains(self) -> list[DomainRow]:
-        """The ROI tool's ROIs on the recording on screen as one mask domain each, named by note or ``drawn<uid>``; [] without the tool or with another recording on screen."""
+        """The ROI tool's ROIs on the recording on screen as one mask domain each, named ``uid<uid>``; [] without the tool or with another recording on screen."""
         widget = self.parent.manual_roi
         arr = self._array()
         if widget is None or arr is None:
@@ -1320,7 +1320,7 @@ class VnoiserPipelineWidget(PipelineWidget):
         imgui.end_disabled()
         if imgui.is_item_hovered(imgui.HoveredFlags_.allow_when_disabled):
             imgui.set_tooltip(
-                "Add each ROI drawn in the ROI tool as a domain, named by its note."
+                "Add each ROI drawn in the ROI tool as a domain, named by its id."
             )
 
     def _draw_domains_block(self) -> None:

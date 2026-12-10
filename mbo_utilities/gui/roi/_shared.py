@@ -194,8 +194,7 @@ _HELP_STEPS = (
     "at once. Ctrl+Z undoes, d deletes the selection.",
     "Label ROIs with the class buttons or keys 1-9 (0 clears); u jumps to "
     "the next unlabeled one and, with center on (f), labeling steps there on its own.",
-    "The Traces panel's Trace button sets the slice a drawn ROI is read "
-    "from, its drawn slice or the slice on screen, and traces the listed ROIs again. "
+    "The Traces panel's Trace button holds the dF/F and z-score settings. "
     "Detection and demixing run from the Process tab.",
     "Selecting an ROI plots every measurement of it: on which z-plane and "
     "channel, with which engine. Re-running one replaces it.",

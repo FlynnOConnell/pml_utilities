@@ -601,7 +601,7 @@ pipelines use the same path; nothing is hardcoded by name.
   the viewer shows (the recording on screen, the slice its sliders are on);
   `open_pipeline(..., seed=True)` calls it first, and `quick_pipelines(host)` lists
   the pipelines that apply and set it, which is how the MESc tab header and `Shift+P`
-  offer "vnoiser on MUnit_3" without naming a pipeline. `start()` runs the
+  offer `vnoiser` for the unit on screen without naming a pipeline. `start()` runs the
   selection as it stands without the tab on screen and returns False when the user
   has to set something first.
 
@@ -1072,8 +1072,9 @@ re-exported from `gui/manual_roi` and listed in its `__all__`.
   both under one bar (`draw_rois`).
 - **Draw -> trace.** `ManualRoiWidget(auto_trace=True)` traces every ROI the moment it
   is added (its mean at the trace coordinates); no tab is selected for the user and no
-  switch turns it off. The Traces panel's **Trace** window sets where a drawn ROI
-  is read (`run_where`) and traces the listed ROIs again.
+  switch turns it off. A row of the ROIs table is `ROI N` (`roi_row_label`), its
+  label the ROI's note, typed under the table; a run names a drawn ROI
+  `uid<uid>` (`drawn_domain_name`), never by its label.
 - **CSV export.** `annotation/traces.export_traces` is one CSV, `time_s` or `frame`
   then one column per row named by `RoiTrace.name`. The ROIs tab's exchange row runs
   it through `ManualRoiWidget.exchange(kind, path)`.
@@ -1147,7 +1148,7 @@ re-exported from `gui/manual_roi` and listed in its `__all__`.
   rewrote on its next poll (`_adopt_domain_file`). The `RTMC` cell is `yes` or `no`
   (`rtmc_on`: `list_mesc_units`' `rtmc` or `rtmc_armed`), detail on hover. Every header carries its meaning
   (`COLUMN_HELP`). The header's second line is the unit on screen and its actions:
-  one button per `quick_pipelines` entry (`vnoiser on MUnit_3`) that opens the
+  one button per `quick_pipelines` entry (`vnoiser`) that opens the
   pipeline seeded from the unit and sliders on screen (§7.2), and `Registration`.
   That button, a row's `registered` cell and File > Registration open the
   Registration window on the unit (`pipelines/registration.py`: `open_registration`,

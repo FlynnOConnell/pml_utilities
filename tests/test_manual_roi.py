@@ -1805,7 +1805,7 @@ class TestTracesTab:
         widget.select_roi(0)
         header, lines = widget._plot_lines()
         assert header == "ROI 0"
-        assert [label for label, _key, _rgb in lines] == ["mean", "mean c2", "suite2p"]
+        assert [label for label, _key, _rgb in lines] == ["ROI 0", "ROI 0 c2", "ROI 0 suite2p"]
 
     def test_deleting_a_derived_trace_row_marks_the_component(self, widget):
         widget._add_derived(
@@ -3138,11 +3138,11 @@ class TestSliderRoles:
             np.testing.assert_allclose(
                 trace.F, expected[:, mask].mean(axis=1), rtol=1e-5
             )
-            assert w._trace_label(trace) == "mean"
+            assert w._trace_label(trace) == "ROI 0"
             other = RoiTrace(
                 uid=w.store.rois[0].uid, z=1, c=0, F=np.ones(4, np.float32)
             )
-            assert w._trace_label(other) == "mean ROI 2 Channel 1"
+            assert w._trace_label(other) == "ROI 0 ROI 2 Channel 1"
         finally:
             iw.close()
 
