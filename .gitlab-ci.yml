@@ -47,16 +47,19 @@ pages:
     paths:
       - public
 
-# one line in Slack for every merge request merged into main: its number and
-# title, linked, and who merged it. allowed to fail, so a Slack error never
-# fails main's pipeline or holds the docs deploy. Needs one masked CI variable
-# (without it the job is not created); it can be protected only once main is a
-# protected branch:
+# Slack, #3_pml-studio. A release tag (v4.1.0) posts the install line and the
+# tag's section of CHANGELOG.md, and fails when the changelog has none. A merge
+# request merged into main posts one line: its number and title, linked, and
+# who merged it; that one is allowed to fail, so a Slack error never fails
+# main's pipeline or holds the docs deploy. Needs one masked CI variable
+# (without it the job is not created); it can be protected only once main and
+# the release tags are protected:
 #   SLACK_WEBHOOK_URL  incoming webhook of the Slack app, made for #3_pml-studio
 slack:
   image: python:3.12-alpine
   rules:
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $SLACK_WEBHOOK_URL && $CI_COMMIT_MESSAGE =~ /See merge request/
-  allow_failure: true
+    - if: $SLACK_WEBHOOK_URL && $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/
+    - if: $SLACK_WEBHOOK_URL && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_MESSAGE =~ /See merge request/
+      allow_failure: true
   script:
-    - python scripts/slack_merge_notice.py
+    - python scripts/slack_notice.py
