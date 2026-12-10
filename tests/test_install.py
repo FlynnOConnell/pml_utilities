@@ -80,6 +80,13 @@ class TestDriverCuda:
         monkeypatch.setattr(gpu, "_run", lambda cmd, timeout=5: banner)
         assert gpu.driver_cuda() == "12.6"
 
+    def test_parses_the_banner_of_driver_615(self, monkeypatch):
+        from mbo_utilities import gpu
+
+        banner = "| NVIDIA-SMI 615.78.08  KMD Version: 615.78.08  CUDA UMD Version: 13.4  |\n"
+        monkeypatch.setattr(gpu, "_run", lambda cmd, timeout=5: banner)
+        assert gpu.driver_cuda() == "13.4"
+
     def test_no_driver(self, monkeypatch):
         from mbo_utilities import gpu
 

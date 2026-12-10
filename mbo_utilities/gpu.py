@@ -67,10 +67,9 @@ def driver_cuda() -> str | None:
     out = _run(["nvidia-smi"])
     if not out:
         return None
-    for line in out.splitlines():
-        if "CUDA Version" in line:
-            return line.split("CUDA Version:")[-1].split()[0].strip("| ")
-    return None
+    # driver 615 prints "CUDA UMD Version" where earlier ones print "CUDA Version"
+    found = re.search(r"CUDA(?: UMD)? Version:\s*([\d.]+)", out)
+    return found.group(1) if found else None
 
 
 def _smi_number(s: str) -> float | None:
