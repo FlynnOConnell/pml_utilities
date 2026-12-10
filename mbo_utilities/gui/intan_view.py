@@ -16,7 +16,9 @@ from imgui_bundle import imgui, imgui_ctx
 
 from mbo_utilities.analysis.pulses import recording_train
 from mbo_utilities.arrays.intan import CLOCK_SLACK_S, find_intan, intan_clock, rhd_started
+from mbo_utilities.gui.imgui.summary import GpuImage
 from mbo_utilities.gui.intan_panel import ERROR, IntanPanel
+from mbo_utilities.gui.launch import launch_window
 from mbo_utilities.gui.playhead import TimeAxis
 from mbo_utilities.gui.widgets.widget_toggles import set_widget_enabled, widget_enabled
 from mbo_utilities.lazy_array import base_array
@@ -26,7 +28,8 @@ __all__ = ["IntanView", "draw_intan_window", "open_intan_view"]
 
 WINDOW_EM = (90, 36)
 LEFT_RATIO = 0.32
-RECORDINGS_RATIO = 0.3
+RECORDINGS_RATIO = 0.12
+CAMERA_RATIO = 0.33
 # the share of the recording on screen the traces show on either side of it
 MARGIN = 0.1
 
@@ -43,6 +46,8 @@ class IntanView:
     def __init__(self, parent: Any):
         self.parent = parent
         self.panel = IntanPanel()
+        self.panel.texture = self._texture
+        self._frame: GpuImage | None = None
         # intan seconds against the playhead's clock, once the frame-clock train is found
         self.axis: TimeAxis | None = None
         self.note = ""
@@ -51,8 +56,20 @@ class IntanView:
         self._intan = None
         self._linked = False
 
+    def _texture(self, pixels):
+        """``pixels`` (Y, X) uint8 as this window's one camera texture, on the Studio's imgui backend."""
+        if self._frame is None:
+            backend = self.parent.image_widget.figure.imgui_renderer.backend
+            self._frame = GpuImage(backend, pixels, "gray", 0.0, 255.0)
+        else:
+            self._frame.ensure(pixels, "gray", 0.0, 255.0)
+        return self._frame.ref
+
     def close(self) -> None:
         self.panel.close()
+        if self._frame is not None:
+            self._frame.destroy()
+            self._frame = None
 
     def open(self, path) -> None:
         """Show the Intan recording ``path`` is part of, in place of the one found beside the recording on screen."""
@@ -124,6 +141,13 @@ class IntanView:
         name = "" if intan is None else f": {intan.filenames[0].stem}"
         visible, opened = imgui.begin(f"Intan{name}###intan", True)
         if visible:
+            if intan is not None:
+                if imgui.small_button("pop out"):
+                    launch_window(
+                        "mbo_utilities.gui.intan_app", [str(intan.filenames[0])], "intan"
+                    )
+                imgui.set_item_tooltip("open this recording in a window of its own, off the playhead")
+                imgui.same_line()
             imgui.text_disabled(self.panel.summary())
             imgui.same_line()
             if self.panel.error:
@@ -134,6 +158,9 @@ class IntanView:
             with imgui_ctx.begin_child("##left", imgui.ImVec2(avail.x * LEFT_RATIO, 0)):
                 with imgui_ctx.begin_child("##recordings", imgui.ImVec2(0, avail.y * RECORDINGS_RATIO)):
                     self.panel.draw_recordings()
+                if self.panel.video is not None:
+                    with imgui_ctx.begin_child("##camera", imgui.ImVec2(0, avail.y * CAMERA_RATIO)):
+                        self.panel.draw_video()
                 self.panel.draw_channels()
             imgui.same_line()
             with imgui_ctx.begin_child("##traces"):

@@ -43,6 +43,8 @@ NOTCH_HZ = {0: 0, 1: 50, 2: 60}
 INTAN_FOLDERS = ("intan", "lfp", "eeg")
 # how far apart the clocks of the Intan computer and another acquisition computer may be
 CLOCK_SLACK_S = 60.0
+# a session folder's .rhd files are looked for this many folders down
+NEAR_DEPTH = 3
 
 
 def _qstring(f) -> str:
@@ -246,6 +248,27 @@ def find_intan(recording, started: datetime) -> Path | None:
         if outside <= CLOCK_SLACK_S:
             fits.append((outside, group[0]["path"]))
     return min(fits, key=lambda fit: fit[0], default=(0.0, None))[1]
+
+
+def rhd_near(path) -> Path:
+    """The ``.rhd`` file or folder of them that ``path`` leads to.
+
+    A ``.rhd`` file or a folder holding some is itself. Any other folder
+    gives the first folder with ``.rhd`` files up to ``NEAR_DEPTH`` folders
+    inside it (a session folder); any other file (the session's ``.mesc``)
+    the same from its own folder, then from the folder above. ``path`` when
+    none is found.
+    """
+    path = Path(path)
+    if path.suffix.lower() == ".rhd":
+        return path
+    starts = [path] if path.is_dir() else [path.parent, path.parent.parent]
+    for start in starts:
+        for depth in range(NEAR_DEPTH + 1):
+            found = sorted(start.glob("*/" * depth + "*.rhd"))
+            if found:
+                return found[0].parent
+    return path
 
 
 class IntanArray(ReductionMixin, LazyArray):

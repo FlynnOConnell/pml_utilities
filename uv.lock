@@ -4134,6 +4134,7 @@ dependencies = [
     { name = "scipy" },
     { name = "tifffile" },
     { name = "tqdm" },
+    { name = "tzdata", marker = "sys_platform == 'win32'" },
     { name = "zarr" },
 ]
 
@@ -4175,6 +4176,7 @@ all = [
     { name = "wgpu" },
 ]
 annotate = [
+    { name = "av" },
     { name = "cmap" },
     { name = "fastplotlib", extra = ["imgui"] },
     { name = "glfw" },
@@ -4195,6 +4197,7 @@ dask = [
     { name = "dask" },
 ]
 gui = [
+    { name = "av" },
     { name = "cmap" },
     { name = "fastplotlib", extra = ["imgui"] },
     { name = "glfw" },
@@ -4250,6 +4253,7 @@ server = [
     { name = "wgpu" },
 ]
 suite2p = [
+    { name = "av" },
     { name = "cmap" },
     { name = "fastplotlib", extra = ["imgui"] },
     { name = "glfw" },
@@ -4322,6 +4326,7 @@ suite2p = [
 
 [package.metadata]
 requires-dist = [
+    { name = "av", marker = "extra == 'gui'", specifier = ">=14" },
     { name = "av", marker = "extra == 'server'", specifier = ">=14" },
     { name = "click" },
     { name = "cmap", marker = "extra == 'gui'", specifier = ">=0.7.2" },
@@ -4365,6 +4370,7 @@ requires-dist = [
     { name = "suite2p", marker = "extra == 'suite2p'", specifier = ">=1.1.0" },
     { name = "tifffile", specifier = ">=2025.3.30" },
     { name = "tqdm" },
+    { name = "tzdata", marker = "sys_platform == 'win32'" },
     { name = "uvicorn", marker = "extra == 'server'", specifier = ">=0.30" },
     { name = "websockets", marker = "extra == 'server'", specifier = ">=13" },
     { name = "wgpu", marker = "extra == 'gui'", specifier = ">=0.30.1" },
