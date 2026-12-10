@@ -62,6 +62,8 @@ logger = log.get("gui.gateway")
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8800
 WIDGETS = ("preview", "manualroi", "none")
+# a session's widget may name a window of its own instead: window_server runs it
+WINDOWS = ("intan",)
 # a folder of thousands of tiffs lists this many; the path field takes the rest
 MAX_ENTRIES = 2000
 KEEP_EXITED = 20
@@ -242,8 +244,8 @@ class Gateway:
         p = Path(str(path)).expanduser()
         if not p.exists():
             raise FileNotFoundError(f"not found on {socket.gethostname()}: {p}")
-        if widget not in WIDGETS:
-            raise ValueError(f"widget must be one of {', '.join(WIDGETS)}")
+        if widget not in WIDGETS + WINDOWS:
+            raise ValueError(f"widget must be one of {', '.join(WIDGETS + WINDOWS)}")
         if len(self.live()) >= self.max_sessions:
             raise SessionLimitError(
                 f"Maximum number of users ({self.max_sessions}) reached. "
@@ -254,15 +256,16 @@ class Gateway:
         key = secrets.token_urlsafe(24)
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         log_file = get_mbo_dirs()["logs"] / f"{stamp}_studio_{sid}.log"
+        if widget in WINDOWS:
+            server = ["mbo_utilities.gui.window_server", widget, str(p)]
+        else:
+            server = ["mbo_utilities.gui.studio_server", str(p), "--widget", widget]
         cmd = [
             sys.executable,
             "-m",
-            "mbo_utilities.gui.studio_server",
-            str(p),
+            *server,
             "--port",
             str(port),
-            "--widget",
-            widget,
             "--quality",
             str(self.quality),
             "--bitrate",
@@ -749,6 +752,7 @@ _LAUNCHER = Template(
                 <option value='preview'>preview</option>
                 <option value='manualroi'>manual ROIs</option>
                 <option value='none'>no widget</option>
+                <option value='intan'>Intan window</option>
             </select>
             <button class='primary' id='open'>open</button>
         </div>

@@ -180,7 +180,7 @@ def test_viewers_need_masknmf(run_dir):
     viewers = MasknmfViewers(
         run_dir / "calcium_spine_demixing.hdf5", device="cpu", raw_path="x.tif"
     )
-    assert viewers.timings.shape == (T,) and viewers.timings[1] == pytest.approx(
+    assert viewers.timings(T).shape == (T,) and viewers.timings(T)[1] == pytest.approx(
         1 / 19.66
     )
     assert KINDS == ("demixing", "classification")

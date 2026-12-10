@@ -541,6 +541,18 @@ def set_roi_folder(path: str | Path) -> None:
     _set_option("roi_folder", str(path))
 
 
+def get_intan_zone() -> str:
+    """IANA zone the Intan computer's clock is set to (``America/New_York``);
+    "" is this machine's own.
+    """
+    return str(_get_options().get("intan_zone", ""))
+
+
+def set_intan_zone(zone: str) -> None:
+    """Persist the Intan computer's zone ("" for this machine's own)."""
+    _set_option("intan_zone", str(zone))
+
+
 def get_s2p_torch_device() -> str:
     """Return the persisted suite2p torch device ('cuda'/'cpu'/'mps'/'cuda:N')."""
     return str(_get_options().get("s2p_torch_device", "cuda"))

@@ -316,12 +316,6 @@ class ManualRoiWidget(
         self.trace_subtract = "viewer"  # DEFLECTION_MODES
         self.trace_invert = "viewer"
         self._trace_settings_open = False
-        self.show_vnoiser = (
-            True  # the vnoiser run of the recording on screen, a panel under the traces
-        )
-        self._vnoiser_kind: str | None = None
-        self._vnoiser_lines_key = None
-        self._trace_unit: tuple = (None, False)
         self.show_traces = (
             True  # off, selecting only highlights (masknmf's show selected traces)
         )

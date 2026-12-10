@@ -654,6 +654,10 @@ class MescTabWidget(Widget):
             if imgui.button("Dashboard##mesc_dashboard"):
                 from mbo_utilities.gui.dashboard_app import launch_dashboard
 
+                # the dashboard reads drawn ROIs from the rois zarr, so the ones on screen are saved first
+                drawn = getattr(self.parent, "manual_roi", None)
+                if drawn is not None and drawn.n_rois:
+                    drawn.save()
                 # its module brings hello_imgui; the window is its own process
                 launch_dashboard(
                     mesc.filenames[0],

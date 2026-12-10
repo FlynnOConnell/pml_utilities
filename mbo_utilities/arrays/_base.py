@@ -206,9 +206,13 @@ def _imwrite_base(
     )
 
     outpath = Path(outpath)
-    outpath.mkdir(parents=True, exist_ok=True)
-
     ext_clean = ext.lower().lstrip(".")
+    if ext_clean not in ("zarr", "h5", "hdf5", "npy") and arr._shape5d()[3:] == (1, 1):
+        raise ValueError(
+            f"{type(arr).__name__} is a time series with no image to write as {ext}; "
+            "write it as .zarr, .h5 or .npy"
+        )
+    outpath.mkdir(parents=True, exist_ok=True)
 
     _roi_sel = getattr(arr, "roi", None)
     _split = isinstance(_roi_sel, (list, tuple)) or (

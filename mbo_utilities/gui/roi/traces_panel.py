@@ -16,6 +16,7 @@ from masknmf.visualization.rois import MARKED_COLOR
 
 from mbo_utilities.analysis.dff import NOISE_ESTIMATES
 from mbo_utilities.annotation import (
+    DENOISED,
     DISPLAY_KINDS,
     DffSettings,
     RoiTrace,
@@ -132,9 +133,15 @@ class TracesPanelMixin:
             self._redisplay()
 
     def kind_options(self, rows) -> tuple[str, ...]:
-        """Every kind any of ``rows`` can show, in ``DISPLAY_KINDS`` order."""
-        offered = {kind for trace in rows for kind in available_kinds(trace)}
-        return tuple(kind for kind in DISPLAY_KINDS if kind in offered)
+        """Every kind any of ``rows`` can show, in ``DISPLAY_KINDS`` order, the denoised kinds where ``denoised`` is."""
+        offered = dict.fromkeys(kind for trace in rows for kind in available_kinds(trace))
+        out = []
+        for kind in DISPLAY_KINDS:
+            if kind == DENOISED:
+                out += [k for k in offered if k.startswith(DENOISED)]
+            elif kind in offered:
+                out.append(kind)
+        return tuple(out)
 
     def plot_y_label(self, rows) -> str:
         """The y axis label of what the rows show: one when they agree, else joined."""
@@ -152,7 +159,6 @@ class TracesPanelMixin:
         self._trace_stats.clear()
         self._trace_window_cache.clear()
         self._plot_lines_key = None
-        self._vnoiser_lines_key = None
 
     def _window_spec(self) -> tuple[str, int]:
         """``(projection, size)`` of the viewer's window function.
@@ -228,6 +234,24 @@ class TracesPanelMixin:
             if line in (t.extra.get("lines") or [t.extra.get("line", t.z)])
         ]
         return holding, runs[run], run
+
+    def _with_run_lines(self, target):
+        """``target`` (``_plot_lines``) with the rows of the vnoiser run that hold the ROI on screen added to its lines."""
+        if not self.show_traces:
+            return target
+        holding, _every, _run = self._vnoiser_rows()
+        header, lines = (
+            (self._axis_tag("z", int(self.slice.z or 0)), [])
+            if target is None
+            else target
+        )
+        have = {key for _label, key, _rgb in lines}
+        lines = list(lines)
+        for t in holding:
+            if t.key not in have:
+                rgb = GROUP_COLORS[len(lines) % len(GROUP_COLORS)]
+                lines.append((f"{t.label} ({t.engine})", t.key, rgb))
+        return (header, lines) if lines else None
 
     def _display(self, key) -> np.ndarray | None:
         """The cached display array of one trace key in the panel's kind, dF/F settings and deflection; None when the row is gone or empty."""
@@ -389,7 +413,8 @@ class TracesPanelMixin:
         traces) on the viewer's frames, the playhead bound to the viewer's t.
         """
         self._note_hover()
-        target = self._plot_lines()
+        own = self._plot_lines()
+        target = self._with_run_lines(own)
         motion = self.motion if self.motion else None
         behavior = self.behavior if self.behavior else None
         imgui.begin_disabled(motion is None)
@@ -423,15 +448,26 @@ class TracesPanelMixin:
         kinds = self.kind_options(rows)
         if kinds:
             imgui.same_line(0, em(0.8))
-            shown = [displayed_kind(t, self.kind) for t in rows]
-            current = self.kind if self.kind in kinds else shown[0]
-            imgui.set_next_item_width(em(9))
+            current = (
+                self.kind if self.kind in kinds else displayed_kind(rows[0], self.kind)
+            )
+            imgui.set_next_item_width(em(12))
             changed, sel = imgui.combo(
                 "##trace_kind", kinds.index(current), list(kinds)
             )
-            tooltip("The trace kind plotted. A row without it shows its pipeline's default.")
+            tooltip("The trace kind plotted. A row without it is left out.")
             if changed:
-                self.kind = kinds[sel]
+                current = kinds[sel]
+            if changed or self.kind is None:
+                self.kind = current
+            # one kind in the box: a row that would show another is left out
+            shown = [
+                line
+                for line, t in zip(target[1], rows)
+                if displayed_kind(t, self.kind) == current
+            ]
+            target = (target[0], shown)
+            rows = [self.traces.get(key) for _label, key, _rgb in shown]
             imgui.same_line(0, em(0.4))
             changed, on = imgui.checkbox("flip##trace_flip", self.flip)
             if changed:
@@ -443,45 +479,14 @@ class TracesPanelMixin:
             tooltip("Mean subtraction, inversion, and the dF/F and z-score settings.")
             below = imgui.get_item_rect_max().y + imgui.get_style().item_spacing.y
             self._draw_trace_settings(rows, imgui.ImVec2(imgui.get_item_rect_min().x, below))
-        vholding, vevery, vrun = self._vnoiser_rows()
-        show_vnoiser = vrun is not None and self.show_vnoiser
-        if vrun is not None or self._shows_trace_unit():
-            imgui.same_line(0, em(0.8))
-            imgui.begin_disabled(vrun is None)
-            changed, on = imgui.checkbox("vnoiser", show_vnoiser)
-            if changed:
-                self.show_vnoiser = on
-            imgui.end_disabled()
-            unit = self.unit or "this recording"
-            if vrun is None:
-                tooltip(f"No vnoiser run of {unit} is loaded.")
-            elif vholding:
-                tooltip(
-                    f"Plot {', '.join(t.label for t in vholding)} from {Path(vrun).name} under the trace."
-                )
-            else:
-                tooltip(f"No domain of {Path(vrun).name} holds ROI {self.slice.z}.")
-            if show_vnoiser:
-                vkinds = self.kind_options(vevery)
-                current = (
-                    self._vnoiser_kind
-                    if self._vnoiser_kind in vkinds
-                    else displayed_kind(vevery[0])
-                )
-                imgui.same_line(0, em(0.4))
-                imgui.set_next_item_width(em(7))
-                changed, sel = imgui.combo(
-                    "##vnoiser_kind", vkinds.index(current), list(vkinds)
-                )
-                tooltip("The trace kind the vnoiser panel plots.")
-                if changed:
-                    self._vnoiser_kind = vkinds[sel]
         if callable(getattr(self.host, "reference_view", None)):
             imgui.same_line(0, em(0.8))
             if imgui.small_button("Reference image##traces"):
                 self.host.reference_view()
             tooltip("Show the ROIs on the image they were drawn on.")
-        spike_target = self._spike_target(rows)
+        spike_target = self._spike_target(
+            [] if own is None else [self.traces.get(key) for _label, key, _rgb in own[1]]
+        )
         if spike_target is not None:
             imgui.same_line(0, em(0.8))
             if imgui.small_button("Spike average##traces"):
@@ -512,12 +517,7 @@ class TracesPanelMixin:
             )
         show_motion = motion is not None and self.show_motion
         show_behavior = behavior is not None and self.show_behavior
-        if (
-            target is None
-            and not show_motion
-            and not show_behavior
-            and not show_vnoiser
-        ):
+        if target is None and not show_motion and not show_behavior:
             # nothing to plot: the panel is its row of controls, the plot empty for when it comes back
             self._traces_panel.height = int(imgui.get_frame_height_with_spacing())
             traces_panel = self._traces_panel_name()
@@ -526,35 +526,12 @@ class TracesPanelMixin:
                 self.trace_plot.set(traces_panel, [])
                 self._plot_mode([])
             return
-        self._traces_panel.height = traces_panel_height(
-            show_motion, show_vnoiser, show_behavior
-        )
+        self._traces_panel.height = traces_panel_height(show_motion, show_behavior)
         if self.strip.collapsed or self.tdim is None:
             return
-        vkind = None
-        vpanel = None
-        if show_vnoiser:
-            vkind = displayed_kind(vevery[0], self._vnoiser_kind)
-            vpanel = f"vnoiser {y_label(vevery[0], vkind)}"
-        self._sync_plot(rows, vpanel)
+        self._sync_plot(rows)
         plot = self.trace_plot
         nt = len(plot.x)
-        if vpanel is not None:
-            vkey = (tuple(t.key for t in vholding), vkind, self._plot_frames)
-            if vkey != self._vnoiser_lines_key:
-                self._vnoiser_lines_key = vkey
-                vlines = []
-                for i, t in enumerate(vholding):
-                    y = display_trace(t, vkind)
-                    if y is None:
-                        continue
-                    rgb = (
-                        GROUP_COLORS[i % len(GROUP_COLORS)]
-                        if len(vholding) > 1
-                        else None
-                    )
-                    vlines.append((t.label, self._on_frames(t.key, y, nt), rgb))
-                plot.set(vpanel, vlines)
         lines_key = (
             None
             if target is None
@@ -582,21 +559,6 @@ class TracesPanelMixin:
         moved = plot.draw()
         if moved is not None:
             self.playhead.seek(self.viewer_axis().seconds(moved), source="trace_plot")
-
-    def _shows_trace_unit(self) -> bool:
-        """True when the recording on screen is a MESc scan vnoiser can run on and the widget sits in a viewer with a Process tab."""
-        from mbo_utilities.arrays.mesc import MescArray, is_trace_unit, list_mesc_units
-
-        src = base_array(self.iw.data[0]) if self.iw.data else None
-        if self.host is None or not isinstance(src, MescArray):
-            return False
-        if (
-            self._trace_unit[0] is not src
-        ):  # the unit table is read once per recording shown
-            rows = list_mesc_units(src.filenames[0])
-            row = next((u for u in rows if u["key"] == src.unit_key), None)
-            self._trace_unit = (src, row is not None and is_trace_unit(row))
-        return self._trace_unit[1]
 
     def _draw_trace_settings(self, rows, pos) -> None:
         """The Trace settings window, opened at ``pos``: mean subtraction and
@@ -775,28 +737,21 @@ class TracesPanelMixin:
         return lines
 
     def _traces_panel_name(self) -> str | None:
-        """The trace plot's panel the selection's rows go in: after the motion
-        correction, before the vnoiser run's.
-        """
+        """The trace plot's panel the rows go in: after the motion correction."""
         if self.trace_plot is None:
             return None
         panels = self.trace_plot.panels
         return panels[1] if self._motion_panel and len(panels) > 1 else panels[0]
 
-    def _sync_plot(self, rows, vnoiser_panel: str | None = None) -> None:
+    def _sync_plot(self, rows) -> None:
         """Build or reset the trace plot for the frames and panels on screen
-        (the motion correction, the rows, the vnoiser run's own panel), then
-        put the motion's lines in.
+        (the motion correction, the rows), then put the motion's lines in.
         """
         nt, timings = self._plot_axis()
         motion = bool(self.motion) and self.show_motion
         traces_panel = self.plot_y_label(rows) if rows else "traces"
         self._motion_panel = motion
-        panels = (
-            ((self.motion.y_label,) if motion else ())
-            + (traces_panel,)
-            + ((vnoiser_panel,) if vnoiser_panel else ())
-        )
+        panels = ((self.motion.y_label,) if motion else ()) + (traces_panel,)
         key = (
             nt,
             None if timings is None else float(timings[-1]),
@@ -829,7 +784,6 @@ class TracesPanelMixin:
             self._plot_frames = key
             self._motion_key = None
             self._plot_lines_key = None
-            self._vnoiser_lines_key = None
             if self.behavior and self.show_behavior:
                 axis = self.viewer_axis()
                 for i, (name, spans) in enumerate(

@@ -29,6 +29,8 @@ from mbo_utilities.analysis.filters import gaussian
 
 __all__ = [
     "DEFAULT_TRACE_PROFILE",
+    "DENOISED",
+    "DENOISERS",
     "DFF_METHODS",
     "DISPLAY_KINDS",
     "DffSettings",
@@ -39,9 +41,12 @@ __all__ = [
     "computed_dff",
     "computed_zscore",
     "deflect",
+    "denoised_kind",
     "display_trace",
     "displayed_kind",
+    "register_denoiser",
     "register_trace_profile",
+    "smoothed",
     "trace_profile",
     "y_label",
 ]
@@ -59,6 +64,9 @@ DISPLAY_KINDS: dict[str, str] = {
     SUBTRACTED: "F - Fneu",
     "spikes": "spikes (a.u.)",
 }
+
+# the kind every denoised trace is a variant of; each variant is named by what made it
+DENOISED = "denoised"
 
 # measured from the pixels, in the profile's unit
 MEASURED = ("raw", "neuropil", SUBTRACTED)
@@ -131,7 +139,7 @@ class TraceProfile:
 
 
 DEFAULT_TRACE_PROFILE = TraceProfile(
-    pipeline="", kinds=("dff", "zscore", "raw"), default="dff"
+    pipeline="", kinds=("dff", "denoised", "zscore", "raw"), default="dff"
 )
 
 TRACE_PROFILES: dict[str, TraceProfile] = {
@@ -146,7 +154,7 @@ TRACE_PROFILES: dict[str, TraceProfile] = {
     # masknmf: norm_traces in percent; its Fneu is zeros, so nothing to subtract
     "masknmf": TraceProfile(
         pipeline="masknmf",
-        kinds=("dff", "zscore", "raw"),
+        kinds=("dff", "denoised", "zscore", "raw"),
         default="dff",
         dff=DffSettings(method="percentile"),
     ),
@@ -167,6 +175,49 @@ TRACE_PROFILES: dict[str, TraceProfile] = {
 }
 
 
+def denoised_kind(name: str) -> str:
+    """The kind of the denoised trace ``name`` made: ``denoised (vnoiser)``."""
+    return f"{DENOISED} ({name})"
+
+
+def smoothed(y: np.ndarray, fs: float | None, settings: DffSettings) -> np.ndarray:
+    """``y`` under a Gaussian of ``settings.sigma_s`` seconds, at least one sample (one sample when ``fs`` is unknown)."""
+    sigma = max(1.0, settings.sigma_s * float(fs)) if fs else 1.0
+    return gaussian(np.asarray(y)[None, :], sigma, axis=1)[0].astype(np.float32)
+
+
+# denoised kind -> (source kind, compute, engines); a `denoised` trace a row carries needs no entry
+DENOISERS: dict[str, tuple] = {}
+
+
+def register_denoiser(name: str, source: str = "raw", compute=None, engines=None) -> None:
+    """Offer ``denoised (name)`` for every row that shows ``source``.
+
+    A row that carries a ``denoised`` trace (a results file's ``traces/denoised``)
+    already offers it as ``denoised (<its pipeline>)``; this is for a pipeline
+    whose denoised trace is stored under another kind, and for one computed here.
+
+    Parameters
+    ----------
+    name : str
+        What made the trace: a pipeline (``masknmf``) or a method (``gaussian``).
+    source : str
+        The kind it is made from, any kind but a denoised one.
+    compute : callable, optional
+        ``compute(y, fs, settings)`` of the source as displayed, with the
+        row's rate and the panel's ``DffSettings``. None: the stored source is
+        the denoised trace.
+    engines : tuple of str, optional
+        The pipelines whose rows offer it. None: every row.
+    """
+    DENOISERS[denoised_kind(name)] = (source, compute, engines)
+
+
+# masknmf's raw trace is its demixed, denoised component
+register_denoiser("masknmf", source="raw", engines=("masknmf",))
+register_denoiser("gaussian", source="dff", compute=smoothed)
+
+
 def register_trace_profile(profile: TraceProfile) -> None:
     """Make ``profile`` the one rows with ``engine == profile.pipeline`` use."""
     TRACE_PROFILES[profile.pipeline] = profile
@@ -180,33 +231,49 @@ def trace_profile(engine: str) -> TraceProfile:
 def available_kinds(trace) -> tuple[str, ...]:
     """The kinds ``trace`` can show, in its profile's order: the arrays it
     carries, ``dff`` and ``zscore`` whenever it has a raw trace to compute
-    them from, and ``SUBTRACTED`` whenever it has both a raw trace and a
-    neuropil.
+    them from, ``SUBTRACTED`` whenever it has both a raw trace and a
+    neuropil, and its denoised kinds (the ``denoised`` trace it carries, named
+    after its pipeline, then each of ``DENOISERS`` whose source it shows)
+    where the profile lists ``denoised``, else last.
     """
     profile = trace_profile(trace.engine)
     out = []
     for kind in profile.kinds:
         if kind == SUBTRACTED:
             has = trace.F is not None and trace.Fneu is not None
+        elif kind == DENOISED:
+            has = False
         else:
             has = trace.array(kind) is not None or (
                 kind in COMPUTED and trace.F is not None
             )
         if has:
             out.append(kind)
-    return tuple(out)
+    denoised = [denoised_kind(trace.engine)] * (trace.array(DENOISED) is not None)
+    for kind, (source, _compute, engines) in DENOISERS.items():
+        applies = engines is None or trace.engine in engines
+        if applies and source in out and kind not in denoised:
+            denoised.append(kind)
+    at = profile.kinds.index(DENOISED) if DENOISED in profile.kinds else len(out)
+    at = sum(kind in out for kind in profile.kinds[:at])
+    return tuple(out[:at] + denoised + out[at:])
 
 
 def displayed_kind(trace, kind: str | None = None) -> str | None:
     """The kind :func:`display_trace` shows for ``kind``: ``kind`` when the
     row has it, else the profile's default, else the first it has.
+    ``denoised`` is the row's own pipeline's (``denoised (vnoiser)``).
     """
     kinds = available_kinds(trace)
     if not kinds:
         return None
+    if kind == DENOISED:
+        kind = denoised_kind(trace.engine)
     if kind in kinds:
         return kind
     default = trace_profile(trace.engine).default
+    if default == DENOISED:
+        default = denoised_kind(trace.engine)
     return default if default in kinds else kinds[0]
 
 
@@ -301,7 +368,9 @@ def display_trace(
     None, :func:`computed_dff`) from the ``SUBTRACTED`` trace when the row
     has one, the raw trace otherwise; ``zscore`` likewise the row's own, else
     :func:`computed_zscore` of that dF/F. Every other kind is the array the
-    row carries under that name.
+    row carries under that name. A denoised kind is the ``denoised`` trace
+    the row carries when it is its own pipeline's, else its ``DENOISERS``
+    entry: the stored source, or ``compute`` of the source as displayed.
 
     ``subtract`` and ``invert`` are the viewer's Mean Subtraction and Invert
     Deflection, applied with :func:`deflect` to what was measured from the
@@ -320,8 +389,17 @@ def display_trace(
     if shown in MEASURED:
         return deflect(_measured(trace, shown), subtract, invert != flip)
     sign = np.float32(-1.0 if flip else 1.0)
-    own = trace.array(shown)
     profile = trace_profile(trace.engine)
+    if shown.startswith(DENOISED):
+        own = trace.array(DENOISED)
+        if own is None or shown != denoised_kind(trace.engine):
+            source, compute, _engines = DENOISERS[shown]
+            own = trace.array(source)
+            if compute is not None:
+                y = display_trace(trace, source, settings, subtract, invert)
+                own = compute(y, trace.fs, settings or profile.dff)
+        return sign * np.asarray(own, np.float32)
+    own = trace.array(shown)
     if own is not None:
         own = np.asarray(own, np.float32)
         if shown == "dff" and not profile.dff_percent:
@@ -354,6 +432,8 @@ def y_label(
     shown = displayed_kind(trace, kind)
     if shown is None:
         return ""
+    if shown.startswith(DENOISED):
+        return f"-{shown}" if flip else shown
     computed = shown in COMPUTED and trace.array(shown) is None
     if shown in MEASURED or computed:
         invert = invert != flip

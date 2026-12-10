@@ -8,7 +8,7 @@ from typing import Any
 import numpy as np
 from imgui_bundle import portable_file_dialogs as pfd
 
-from mbo_utilities.arrays import ScanImageArray
+from mbo_utilities.arrays import IntanArray, ScanImageArray
 from mbo_utilities.gui._files import PathPrompt, draw_path_prompt
 from mbo_utilities.lazy_array import base_array
 from mbo_utilities.metadata.base import PROVENANCE_PATH_KEYS
@@ -262,9 +262,15 @@ def _try_hydrate_s2p_from_binary(parent: Any, path: str | Path | None) -> bool:
 
 
 def check_file_dialogs(parent: Any):
-    """Draw the open prompts, and load whatever a native dialog returned."""
+    """Draw the open prompts, load whatever a native dialog returned, and log a window :func:`load_new_data` launched that died on a traceback."""
     _draw_open_prompts(parent)
     file_prompt, folder_prompt = open_prompts(parent)
+    for window in list(getattr(parent, "_launched_windows", ())):
+        state = window.poll()
+        if state is not None:
+            parent._launched_windows.remove(window)
+            if state:
+                parent.logger.error(state)
 
     if parent._file_dialog is not None and parent._file_dialog.ready():
         result = parent._file_dialog.result()
@@ -350,8 +356,13 @@ def swap_viewer_array(parent: Any, arr, title: str | None = None) -> None:
 
 
 def load_new_data(parent: Any, path: str):
-    """Open ``path`` in the running viewer: new array, viewer class, widgets and ROI tool; the status line reports the outcome."""
+    """Open ``path`` in the running viewer: new array, viewer class, widgets and ROI tool; the status line reports the outcome.
+
+    A results file masknmf's viewer opens goes to that viewer in a process of its own, and the viewer here keeps its data.
+    """
     from mbo_utilities.arrays import TiffArray
+    from mbo_utilities.arrays.masknmf_run import viewer_file
+    from mbo_utilities.gui.intan_view import open_intan_view
     from mbo_utilities.gui.run_gui import _squeeze_for_viewer, _wrap_for_viewer
     from mbo_utilities.gui.viewers import TimeSeriesViewer, get_viewer_class
     from mbo_utilities.gui.widgets.pipelines.isoview import maybe_spawn_raw_projections
@@ -360,10 +371,26 @@ def load_new_data(parent: Any, path: str):
     if not path_obj.exists():
         parent.logger.error(f"Path does not exist: {path}")
         return
+    if path_obj.is_file() and viewer_file(path_obj) is not None:
+        from mbo_utilities.gui.launch import LaunchedWindow
+        from mbo_utilities.gui.masknmf_vis import launch_masknmf_viewer
+
+        pid, log_name = launch_masknmf_viewer(path_obj)
+        parent._launched_windows = [
+            *getattr(parent, "_launched_windows", ()),
+            LaunchedWindow(pid, log_name, "masknmf viewer"),
+        ]
+        parent.logger.info(f"{path_obj.name} opens in masknmf's viewer, a window of its own (PID {pid})")
+        return
 
     try:
         parent.logger.info(f"Loading data from: {path}")
-        raw_data = _wrap_for_viewer(imread(path), parent.logger)
+        opened = imread(path)
+        if isinstance(opened, IntanArray):
+            # a time series has no image for the viewer: it opens beside the recording on screen
+            open_intan_view(parent, opened.source_path)
+            return
+        raw_data = _wrap_for_viewer(opened, parent.logger)
         new_data = _squeeze_for_viewer(raw_data)
         _reset_per_data_state(parent)
 

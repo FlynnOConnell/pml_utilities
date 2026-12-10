@@ -21,7 +21,7 @@ pml_utilities/
 │   ├── arrays/               # one LazyArray subclass per format + read-time views
 │   │   ├── _base.py          # _imwrite_base, ReductionMixin, TiffReaderMixin, DIMS
 │   │   ├── features/         # dims, tags, slicing, selection, roi, phase, frame average, stats
-│   │   ├── tiff.py zarr.py h5.py bruker.py numpy.py bin.py mesc.py suite2p.py mp4.py
+│   │   ├── tiff.py zarr.py h5.py bruker.py numpy.py bin.py mesc.py suite2p.py mp4.py intan.py
 │   │   └── isoview/          # IsoView light-sheet trees (four layouts, one class)
 │   ├── metadata/             # canonical vocabulary, alias resolution, OutputMetadata
 │   ├── pipeline_registry.py  # PipelineInfo + entry-point loading
@@ -35,11 +35,12 @@ pml_utilities/
 │   │   ├── gateway.py        # `mbo serve`: launcher + one studio_server process per browser session
 │   │   ├── studio_server.py  # one Studio on a BrowserCanvas (canvas_server.py), served over http
 │   │   ├── playhead.py       # one time in seconds shared by every view (§7.6)
+│   │   ├── intan_panel.py    # an Intan recording's panels (recordings, channels, traces), drawn into any window; intan_app.py docks them in a window of their own (`mbo intan`), intan_view.py in a window of the Studio on its playhead (§7.6)
 │   │   ├── stack_annotate.py # `mbo stack-annotate`: XY, XZ, YZ and 3D views of a Z-stack over the ROI tool, a brush on all three planes (masknmf's `paint_disk` / `apply_brush`), the trace (stack_trace_layer.py), a MESc scan's ROIs placed on it (stack_scan_layer.py)
 │   │   ├── widgets/pipelines # Run tab: one PipelineWidget per pipeline
 │   │   ├── tasks.py          # worker task table: task_<name>(args, logger)
 │   │   └── _worker.py        # python -m mbo_utilities.gui._worker <task_type> <args_json>
-│   ├── analysis/             # scan-phase, linescan, phasecorr math, MESc stack placement; filters.py: zero-phase trace filters sized in Hz and ms; trace_readouts.py: spectrum, correlation, triggered average, d', motion coupling; neurite_tracing.py: one z-stack channel traced into paths and link proposals (skan)
+│   ├── analysis/             # scan-phase, linescan, phasecorr math, MESc stack placement; filters.py: zero-phase trace filters sized in Hz and ms; trace_readouts.py: spectrum, correlation, triggered average, d', motion coupling; neurite_tracing.py: one z-stack channel traced into paths and link proposals (skan); pulses.py: the pulse trains on a digital line and the one a recording's frames clocked
 │   ├── annotation/           # GUI-free manual-ROI model: label store, trace table, RoiModel, NGFF labels zarr; slow / fast event curation; the domain file; the trace zarr of `mbo stack-annotate` (neurite_trace.py)
 │   ├── cli.py                # `mbo` (click)
 │   └── assets/docs/          # in-app help pages
@@ -157,6 +158,7 @@ Format-specific labels win over the rank guess:
 | Multi-file TIFF | `planeNN` in the filename groups files onto Z; otherwise files concatenate along T; `roiN` yields one array per ROI. |
 | Suite2p dir | `ops.npy` per plane dir, or suite2p 1.0's `settings.npy` + `reg_outputs.npy` + `detect_outputs.npy` read as one ops dict (`file_io.load_plane_ops`; `ops.npy` wins when both exist; raw binary `data_raw.bin` or `raw_data.bin`); plane dirs stack onto Z; T comes from the binary's file size, not `ops["nframes"]`. |
 | MESc | `MethodType`: 1 timeseries `(T, C, 1, Y, X)`; 2 z-stack `(1, C, Z, Y, X)`; 6/7 linescan `(T, C, R, n_lines, width)`; 8 chessboard and 9/10 ribbon `(T, C, R, Y, X)`; 11 multicube has real depth on Z. `metadata["mesc_z_axis_meaning"]` says whether Z is `roi_index`, `depth` or `none`. |
+| Intan RHD | no image: `(T, C, 1, 1, 1)` float32, T the samples at the amplifier rate, C the amplifier channels (µV), board ADC inputs (V) and digital inputs (0 / 1) named by `channel_names`, `channel_units`, `channel_kinds`. A recording is the files of one folder whose timestamps continue (`intan.rhd_recordings`); a file opens the recording it is part of, a folder its first. |
 | Bruker HDF5 | the dataset's HDF5 dimension labels (`t z y x c`); `element_size_um` in the stored order of the spatial axes. |
 | lab4 H5 | `/imaging/data` is `TZYXC` (`TRYXC` for an AOD scan, ROIs on Z) unless HDF5 dimension labels say otherwise; claimed when `/imaging` carries `frame_rate_hz` (`Lab4H5Array`). |
 | H5 | dataset rank per the table; `imaging/data` 5D is `TZYXC` (Mini2P); a 4D dataset with `scan_mode` + `n_channel == shape[-1]` is `TYXC`. |
@@ -219,15 +221,16 @@ never branch on rank.
 3. Every class in the `mbo_utilities.lazy_arrays` entry-point group (plus
    `register_array_class` calls) is asked `can_open(path)` in descending `PRIORITY`;
    ties keep entry-point order; first `True` wins. Today: `IsoviewArray` 90,
-   `MasknmfRunArray` 75, `ResultsArray` 70, `Lab4H5Array` 65, `MescArray` 60,
+   `MasknmfRunArray` 75, `ResultsArray` 70, `Lab4H5Array` 65, `MescArray` 60, `IntanArray` 55,
    `BrukerArray` 60, everything else 50 (the ScanImage subclasses too: a file is
    part of one acquisition, so a folder concatenates; `ScanImageArray` 40,
    `TiffArray` 30).
 4. Inputs no class claims (file lists, `.bin`, `.klb`, `.mp4`, `reg_tif/`, mixed
    directories) fall through to the legacy chain in `reader._imread_impl`.
 5. A directory or list of files a class above 50 claims (Bruker h5, MESc: whole
-   recordings each) opens one through that class, the first by name for a directory
-   and the first listed for a list, and logs the rest (`reader._open_first_recording`);
+   recordings each) opens one through the class of the highest `PRIORITY` among them,
+   the first by name for a directory and the first listed for a list, and logs the
+   files it does not hold (`reader._open_first_recording`);
    it never reaches a suffix reader that would guess the axes and never concatenates.
    A directory or list of suffix-level files (TIFF, plain h5) still concatenates
    through the legacy chain.
@@ -265,6 +268,9 @@ metadata placement are fixed:
   source_dims, selections)` so `dz`, `fs`, `num_zplanes`, `num_timepoints`, `Lx`, `Ly`
   follow the selection (§6.6). Never re-stamp those by hand.
 - Reading any written file back yields the 5D shape it was written from.
+- An array whose frames are one pixel is a time series: `.zarr` and `.h5` chunk it
+  along T (`_writers.SAMPLE_CHUNK_BYTES` per chunk), `.npy` writes it as is, and
+  `.tiff`, `.bin` and `.mp4` raise.
 
 Pinned by `tests/test_roundtrip.py`, `tests/test_zarr_chunking.py`,
 `tests/local/test_metadata_carrythrough.py`.
@@ -712,8 +718,9 @@ lines are the recording's own rows; `extra["source_unit"]`; a frame-window run
 carries `RoiTrace.frames`); `load_results` (Load into Traces,
 `_adopt_finished_runs`, a `--pkl` PF folder) loads only the scan that processed the
 unit on screen. Domains never stand in for the recording: the ROI slider plots the
-line's own mean (`StandardTraces`) and the domain holding it is the Traces panel's
-**vnoiser** panel (`ManualRoiWidget._vnoiser_rows`); picking a domain in the trace
+line's own mean (`StandardTraces`) and the domain holding it is a line beside it in
+the same panel (`ManualRoiWidget._vnoiser_rows`, `_with_run_lines`), under the one
+kind combo, which leaves out a row without the kind picked; picking a domain in the trace
 table moves the slider to its first line. The Traces tab starts no run; a run the
 vnoiser tab started loads
 into the Traces tab when its worker finishes (`VnoiserPipelineWidget.poll` →
@@ -779,34 +786,42 @@ files keep their own names (`demixing_results.hdf5`, `PF/`, `norm_traces.npy`).
 
 MaskNMF is the exception: pml_utilities only prepares the data, and masknmf's own
 pipeline class runs it. The widget holds masknmf's Parameters popup
-(`masknmf.visualization.imgui.parameters.Parameters`); the worker calls
+(`masknmf.visualization.imgui.parameters.Parameters`) and draws the pipeline's run
+arguments (`stop_after`, `exclude_initial_frames`) under **Run** with its
+`draw_param`; the worker calls
 `masknmf.pipeline.run_planes(arr, save_path, config, runtime, run_args, ...)`, which
 for each plane builds `plane_view` (the plane, channel and frames picked, the read
 features applied, a `(T, Y, X)` `PlaneMovie`), records it in `pipeline.inputs`, runs
-`PipelineCls.from_config(...).run(view, frame_rate, ...)`, then writes the results
-zarr with `masknmf.outputs.write_results`:
+`PipelineCls.from_config(...).run(...)` with the view as the pipeline's first movie
+argument (`data`; `glutamate_channel`, with `calcium_channel=None`), then writes the
+results zarr with `masknmf.outputs.write_results`:
 
 ```
 <save_path>/
   masknmf_config.json    the Parameters config the run took
   zplane01/
     20261119T183740_two-photon-calcium/   masknmf's run folder
-      results.hdf5        masknmf's stage groups
-      config.json         pipeline, configs, inputs.data (path, reader_kwargs,
+      results.hdf5        masknmf's stage groups (`results.glutamate.hdf5` from its glutamate
+                          pipeline; `arrays.masknmf_run.run_results` finds either)
+      config.json         pipeline, configs, inputs.<movie argument> (path, reader_kwargs,
                           read_features, plane, z, c, frames | tp_indices, fs), run, timings
       <folder name>.log   masknmf's log
       <stem>.<stamp>.masknmf.zarr   the results file (§7.5) when demixing ran
 ```
 
 - `MasknmfRunArray` (`imread(<run folder>)`) re-opens the recording from
-  `inputs.data` (older runs: `inputs.movie`; `arrays.masknmf_run.run_movie`) and
+  `inputs.<movie argument>` (older runs: `inputs.movie`; `arrays.masknmf_run.run_movie`) and
   replays the stored shifts, so the registered movie is never on disk. With Invert
   Deflection `plane_view` hands masknmf the uninverted movie and the run takes
   `indicator_polarity="negative"` (`2 * mean - x` holds a still mean against a
   moving frame, so registering it leaves motion behind).
-- **View results** launches `masknmf view` on the newest run that demixed. A run
-  folder opens in the Studio (`MasknmfRunArray`), or in masknmf's demixing viewer when
-  its `results.hdf5` holds a `DemixingResults` (`arrays.masknmf_run.run_demixing`).
+- **View results** opens the newest run's results file in masknmf's viewer, a process
+  of its own (`gui.masknmf_vis.launch_masknmf_viewer`: `mbo view <file>`), at the
+  stage the run stopped (`masknmf.io.OpenedResults`: demixing, else the compression,
+  else the registration) with the recording as the raw movie; File > Open on a
+  results file does the same (`arrays.masknmf_run.viewer_file`). A run folder opens
+  in the Studio (`MasknmfRunArray`), or in masknmf's viewer when its results file
+  holds a `DemixingResults`.
 - **Spike-triggered average** (`analysis/spike_average.SpikeSource`): one ROI of any
   run's `results` (§7.5) over the movie it was measured on (the run array's own movie
   at the unit's z, or a line unit's first line, cut to the frames its source block
@@ -991,7 +1006,12 @@ re-exported from `gui/manual_roi` and listed in its `__all__`.
   percentile), whether a stored dF/F is percent (`masknmf`) or a fraction (`vnoiser`,
   `suite2p`; the plot is always percent), the raw `unit`, and, only when the pipeline
   measured a real `Fneu` (`suite2p`, `mean`; never `masknmf`, whose `Fneu` is zeros),
-  `neuropil` and `SUBTRACTED` with its `neuropil_coeff`. A row carries every kind in
+  `neuropil` and `SUBTRACTED` with its `neuropil_coeff`. A denoised trace is named
+  by what made it (`denoised_kind`: `denoised (vnoiser)`): a row carrying a
+  `denoised` trace offers it under its pipeline's name with no code, and
+  `register_denoiser(name, source, compute, engines)` adds one stored under another
+  kind (`masknmf`: its `raw`) or computed here from a displayed kind (`gaussian`:
+  `smoothed` dF/F over `DffSettings.sigma_s`). A row carries every kind in
   `kinds` (`RoiTrace.array(kind)`), and the panel and the trace table read every row
   through `display_trace(trace, kind, settings, subtract, invert, flip)`; nothing
   else decides what is subtracted or inverted (no neuropil checkbox, no second line
@@ -1149,10 +1169,26 @@ re-exported from `gui/manual_roi` and listed in its `__all__`.
   window as the offset), the plot's unit (`plot_axis`: frames, seconds or ms).
   `TimeAxis.on(other)` gives the `(xscale, xstart)` a row is plotted with, so a
   windowed trace sits where it was recorded. The trace plot and the motion plot seek
-  the playhead; the widget's handler moves the viewer's T, whose indices event snaps
+  the playhead; the host's handler (`PreviewDataWidget._on_playhead`; the ROI
+  widget's on a bare viewer) moves the viewer's T, whose indices event snaps
   the playhead to the frame. The ROI widget shares its host's playhead
-  (`PreviewDataWidget.playhead`). A new time-bound view subscribes to the playhead;
-  it never reads another view's cursor.
+  (`PreviewDataWidget.playhead`). A new time-bound view subscribes to the playhead
+  or reads its time each frame; it never reads another view's cursor.
+- **Intan window.** `gui/intan_view.IntanView` is the Studio's window over an
+  `IntanPanel` (Widgets > Intan, on by default; File > Open of a `.rhd` opens one by
+  hand). The recording on screen finds its Intan recording by `start_time`, read
+  as the Intan computer's clock showed it (`intan_clock`: a `.rhd` name carries
+  that clock's time and no zone; the `intan_zone` preference names the zone, this
+  machine's own when empty)
+  (`arrays.intan.find_intan`: its folder, one up, folders named `intan*`, `lfp*`,
+  `eeg*` and the folders inside those; the one running then, clocks up to
+  `CLOCK_SLACK_S` apart, of several the nearest). Its clock is the train on any
+  digital input as long as the recording (`analysis.pulses.recording_train`:
+  `nt / fs` within 0.1 %, starting within `CLOCK_SLACK_S` of the start by the two
+  wall clocks, of several the nearest), held as
+  `TimeAxis(1.0, -start)`: the panel shades the train, keeps its cursor on the
+  playhead and a drag of the cursor seeks the playhead. No train of that length
+  leaves the window unlinked and says so. Nothing here names an imaging format.
 - **Slice.** `gui/slice.Slice` is the slice on screen the same way: every slider's
   0-based index by the viewer's dim name (`positions`), which array axis each slider
   scrolls (`roles`, from `viewer_roles`: the squeeze wrapper's kept axes when the

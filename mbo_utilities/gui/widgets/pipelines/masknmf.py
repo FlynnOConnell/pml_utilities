@@ -11,6 +11,7 @@ window.
 """
 
 import re
+import time
 from pathlib import Path
 from typing import Any
 
@@ -45,6 +46,8 @@ _RUN_W = 220
 _BTN_W = 90
 
 PIPELINE_INITIAL = "two-photon-calcium"
+# masknmf run arguments set elsewhere in this tab: the recording's frame rate, Invert deflection's polarity; resume is not offered
+_RUN_ARGS_SET_HERE = ("frame_rate", "indicator_polarity", "resume")
 
 _HAS_MASKNMF: bool | None = None
 
@@ -123,6 +126,9 @@ class MaskNMFPipelineWidget(PipelineWidget):
         self._masknmf_z_parsed = self._masknmf_c_parsed = None
         # the windows View results and Spike average started, until they exit
         self._windows: list = []
+        # the workers Run started, until each ends
+        self._spawned: set[int] = set()
+        self._polled = 0.0
 
     @property
     def parameters(self):
@@ -203,6 +209,7 @@ class MaskNMFPipelineWidget(PipelineWidget):
         self._draw_slice_row()
         imgui.spacing()
         self._draw_pipeline_row()
+        self._draw_run_arguments()
         self.parameters.draw()
         imgui.spacing()
         self._draw_modified_table()
@@ -225,6 +232,15 @@ class MaskNMFPipelineWidget(PipelineWidget):
         if imgui.button("Parameters##masknmf_parameters", imgui.ImVec2(_BTN_W * 1.3, 0)):
             self.parameters.open()
         set_tooltip("masknmf's parameters: a column per stage, the runtime under them.", show_mark=False)
+
+    def _draw_run_arguments(self) -> None:
+        """The pipeline's run arguments this tab does not set itself (stop after, the frames left out), each drawn by masknmf's own widget."""
+        params = [p for p in self.parameters.spec.run_scalars if p.field not in _RUN_ARGS_SET_HERE]
+        if not params:
+            return
+        imgui.text_colored(_SUB_COLOR, "Run")
+        for param in params:
+            self.parameters.draw_param(param=param)
 
     def _draw_modified_table(self) -> None:
         """The parameters that differ from the pipeline's defaults, one row each."""
@@ -402,7 +418,7 @@ class MaskNMFPipelineWidget(PipelineWidget):
             imgui.begin_disabled()
         view = imgui.button("View results##masknmf_view", imgui.ImVec2(_BTN_W * 1.5, 0))
         set_tooltip(
-            "Open the last run that demixed in masknmf's viewer.",
+            "Open the last run in masknmf's viewer, at the stage it stopped.",
             show_mark=False,
         )
         imgui.same_line()
@@ -425,13 +441,15 @@ class MaskNMFPipelineWidget(PipelineWidget):
             (p.stat().st_mtime, p.parent)
             for p in Path(self._outdir).glob("**/config.json")
         )
-        from mbo_utilities.arrays.masknmf_run import run_demixing
+        from mbo_utilities.arrays.masknmf_run import run_demixing, run_results
 
-        written = [(t, run) for t, run in written if run_demixing(run)]
+        # the spike average reads demixed signals; masknmf's viewer opens a run at whatever stage it stopped
+        results = run_demixing if sta else run_results
+        written = [(t, run) for t, run in written if results(run)]
         if not written:
-            self._last_status = f"No run folder that demixed in {self._outdir} yet."
+            self._last_status = f"No run folder {'that demixed ' if sta else ''}in {self._outdir} yet."
             return
-        from mbo_utilities.gui.launch import LaunchedWindow, launch_window
+        from mbo_utilities.gui.launch import LaunchedWindow
 
         run = written[-1][1]
         # its own process: a second figure built inside this imgui frame crashes imgui
@@ -441,8 +459,9 @@ class MaskNMFPipelineWidget(PipelineWidget):
             pid, log_name = launch_spike_average(run)
             self._windows.append(LaunchedWindow(pid, log_name, "Spike average"))
         else:
-            log_name = f"masknmf_view_{run.name}"
-            pid = launch_window("masknmf.cli", ["view", str(run_demixing(run))], log_name)
+            from mbo_utilities.gui.masknmf_vis import launch_masknmf_viewer
+
+            pid, log_name = launch_masknmf_viewer(results(run))
             self._windows.append(LaunchedWindow(pid, log_name, "masknmf viewer"))
         self._last_status = f"Opening {run.name} in its own window (PID {pid})."
 
@@ -497,9 +516,26 @@ class MaskNMFPipelineWidget(PipelineWidget):
                 started.append(pid)
 
         if started:
+            self._spawned.update(started)
             self._last_status = f"Started {len(started)} job(s) (PID {started[0]})"
         else:
             self._last_status = "Failed to start worker."
+
+    def poll(self) -> None:
+        """Once a second, whatever tab is showing: the status row says when a worker this tab started has ended."""
+        if not self._spawned or time.monotonic() - self._polled < 1.0:
+            return
+        self._polled = time.monotonic()
+        from mbo_utilities.gui.widgets.process_manager import get_process_manager
+
+        for info in get_process_manager().get_running():
+            if info.pid not in self._spawned or info.status == "running":
+                continue
+            self._spawned.discard(info.pid)
+            if info.status == "completed":
+                self._last_status = f"{info.description} finished. View results opens it."
+            else:
+                self._last_status = f"{info.description} failed: {info.status_message or info.status}"
 
     def cleanup(self) -> None:
         self._outdir_dialog = None

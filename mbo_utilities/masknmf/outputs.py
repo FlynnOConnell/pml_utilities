@@ -10,6 +10,7 @@ from pathlib import Path
 import numpy as np
 
 from mbo_utilities import log
+from mbo_utilities.arrays.masknmf_run import run_results
 
 logger = log.get("masknmf.outputs")
 
@@ -187,7 +188,7 @@ def results_unit(results, pmd, plane: int, run: Path, fs: float | None, images: 
 
 def write_results(run: Path, movie, plane: int, record: dict, config: dict, device: str = "cpu") -> Path | None:
     """
-    Write the results zarr of one plane's masknmf run beside its ``results.hdf5``.
+    Write the results zarr of one plane's masknmf run beside its results file.
 
     Parameters
     ----------
@@ -198,7 +199,7 @@ def write_results(run: Path, movie, plane: int, record: dict, config: dict, devi
     plane : int
         1-based z-plane.
     record : dict
-        The recording as ``config.json`` holds it under ``inputs["data"]``.
+        The recording as ``config.json`` holds it among ``inputs``.
     config : dict
         The pipeline config the run took, ``{"pipeline", "configs"}``.
     device : str
@@ -213,7 +214,7 @@ def write_results(run: Path, movie, plane: int, record: dict, config: dict, devi
 
     from mbo_utilities.results import Results, results_name
 
-    path_results = Path(run) / "results.hdf5"
+    path_results = run_results(run)
     groups = masknmf.io.stage_groups(str(path_results))
     if masknmf.io.group_name_demixing() not in groups:
         return None

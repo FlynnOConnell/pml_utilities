@@ -132,6 +132,8 @@ def run_planes(
     """
     Run one masknmf pipeline on each selected z-plane, each into its own run folder.
 
+    A pipeline of several movies (glutamate and calcium) gets the plane as its first movie and None for the others.
+
     Parameters
     ----------
     input_data : LazyArray or str
@@ -165,6 +167,8 @@ def run_planes(
     ValueError
         If the recording has no frame rate and ``run_args`` gives none.
     """
+    from masknmf.pipelines import scraper
+
     from mbo_utilities import imread
     from mbo_utilities.masknmf.outputs import write_results
 
@@ -174,6 +178,7 @@ def run_planes(
     if planes is None:
         planes = list(range(1, arr.nz + 1))
     takes = inspect.signature(cls.run).parameters
+    movies = [name for name in takes if name in scraper.NAMES_MOVIE_ARGUMENT]
     save_path = Path(save_path)
     save_path.mkdir(parents=True, exist_ok=True)
     filepath_config = save_path / "masknmf_config.json"
@@ -198,14 +203,15 @@ def run_planes(
             metadata=metadata,
         )
         kwargs = {"frame_rate": record["fs"], **(run_args or {})}
-        if kwargs["frame_rate"] is None:
+        if "frame_rate" in takes and kwargs["frame_rate"] is None:
             raise ValueError("the recording has no frame rate; set frame_rate in the masknmf parameters")
         if inverted and "indicator_polarity" in takes:
             kwargs.setdefault("indicator_polarity", "negative")
         pipeline = cls.from_config(filepath_config, output_folder=roi_path / f"zplane{plane:02d}", **(runtime or {}))
-        pipeline.inputs = {"data": record}
+        pipeline.inputs = {movies[0]: record}
         logger.info(f"masknmf {cls.__name__}: plane {plane} of {len(planes)}" + (f", ROI {roi}" if roi else ""))
-        run = Path(pipeline.run(view, **{k: v for k, v in kwargs.items() if k in takes}))
+        given = {movies[0]: view, **{name: None for name in movies[1:]}}
+        run = Path(pipeline.run(**given, **{k: v for k, v in kwargs.items() if k in takes}))
         run = run if run.is_dir() else run.parent
         write_results(run, view, plane, record, config, device=str(pipeline.torch_device))
         runs.append(run)

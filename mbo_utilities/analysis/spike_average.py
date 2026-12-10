@@ -22,9 +22,9 @@ import numpy as np
 from scipy.signal import find_peaks
 
 from mbo_utilities.arrays.masknmf_run import (
-    RESULTS_FILE,
     MasknmfRunArray,
     is_masknmf_run,
+    run_results,
 )
 from mbo_utilities.lazy_array import base_array
 from mbo_utilities.reader import imread
@@ -229,14 +229,13 @@ class SpikeSource:
         movies = {"movie": movie}
         if isinstance(base, MasknmfRunArray):
             movies = {"registered": movie}
-            with h5py.File(base.run_folder / RESULTS_FILE, "r") as f:
+            results = run_results(base.run_folder)
+            with h5py.File(results, "r") as f:
                 compressed = "CompressionArray" in f
             if compressed:
                 import masknmf
 
-                movies["compressed"] = masknmf.CompressionArray.from_hdf5(
-                    base.run_folder / RESULTS_FILE
-                )
+                movies["compressed"] = masknmf.CompressionArray.from_hdf5(results)
 
         spikes = {}
         if len(found.events.get(roi, ())):

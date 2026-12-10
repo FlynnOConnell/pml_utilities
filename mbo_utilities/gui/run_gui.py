@@ -695,7 +695,6 @@ def _create_image_widget(
             top = strip_height(
                 traces_panel_height(
                     motion=getattr(base, "motion_correction", None) is not None,
-                    vnoiser=results is not None and results.pipeline == "vnoiser",
                     behavior=behavior_for(base) is not None,
                 )
             )
@@ -813,7 +812,6 @@ def _run_gui_impl(
         # the file dialog hands back a list even for one file
         if isinstance(data_in, (list, tuple)) and len(data_in) == 1:
             data_in = data_in[0]
-        from mbo_utilities.arrays.masknmf_run import run_demixing
 
         if mode == "Dashboard (.mesc ROI traces)":
             from mbo_utilities.gui.dashboard_app import open_dashboard
@@ -825,17 +823,13 @@ def _run_gui_impl(
             )
 
             return open_spike_average_viewer(data_in)
-        # a masknmf demixing result, or a run folder that demixed, opens in masknmf's own viewers
-        from mbo_utilities.arrays.demixing import has_demixing_results
+        # a masknmf run's results file, a run folder that demixed or any demixing result opens in masknmf's own viewers
+        from mbo_utilities.arrays.masknmf_run import viewer_file
 
-        if isinstance(data_in, (str, Path)):
-            data_in = run_demixing(data_in) or data_in
+        results = viewer_file(data_in) if isinstance(data_in, (str, Path)) else None
+        data_in = results or data_in
 
-        if (
-            not metadata_only
-            and isinstance(data_in, (str, Path))
-            and has_demixing_results(data_in)
-        ):
+        if not metadata_only and results is not None:
             import importlib.util
 
             from mbo_utilities.install import MASKNMF_HINT
@@ -845,7 +839,7 @@ def _run_gui_impl(
                 or importlib.util.find_spec("torch") is None
             ):
                 raise click.ClickException(
-                    f"{Path(data_in).name} is a masknmf demixing result and opens in masknmf's "
+                    f"{Path(data_in).name} is a masknmf result and opens in masknmf's "
                     f"viewers, but masknmf (with torch) is not installed here: {MASKNMF_HINT}"
                 )
             from mbo_utilities.gui.masknmf_vis import MasknmfViewers
@@ -872,6 +866,11 @@ def _run_gui_impl(
             if not proceed:
                 return None
             unit = mesc_kwargs.get("unit", unit)
+        elif not metadata_only and _is_intan(data_in):
+            # a recording with no image opens in the window that plots its channels
+            from mbo_utilities.gui.intan_app import open_intan
+
+            return open_intan(data_in)
 
         if mode == "Napari viewer":
             return _launch_napari(data_in, roi, unit, dims)
@@ -910,6 +909,16 @@ def _is_mesc(path) -> bool:
     if not isinstance(path, (str, Path)):
         return False
     return Path(path).is_file() and Path(path).suffix.lower() == ".mesc"
+
+
+def _is_intan(path) -> bool:
+    """An Intan ``.rhd`` file, or a folder with some directly inside."""
+    if not isinstance(path, (str, Path)):
+        return False
+    from mbo_utilities.arrays.intan import IntanArray
+
+    p = Path(path)
+    return IntanArray.can_open(p) or (p.is_dir() and any(p.glob("*.rhd")))
 
 
 def _folder_mesc(path) -> Path | None:
@@ -1268,9 +1277,10 @@ def run_gui(
     A run folder whose run demixed opens in masknmf's demixing viewer; one
     that did not opens in the Studio.
 
-    A masknmf demixing result opens in masknmf's own viewer instead:
-    ``vis`` picks ``demixing`` (default) or ``classification`` before launch;
-    the viewer window is masknmf's as is. ``raw_path`` and
+    A masknmf demixing result, or a run's results file at whatever stage the
+    run stopped, opens in masknmf's own viewer instead: ``vis`` picks
+    ``demixing`` (default) or ``classification`` before launch; the viewer
+    window is masknmf's as is. ``raw_path`` and
     ``motion_correction_path`` give the demixing viewer its raw panel and
     shift traces; omitted, the files beside the result are used when present.
 

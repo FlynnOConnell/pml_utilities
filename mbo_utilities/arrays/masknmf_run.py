@@ -4,7 +4,7 @@ The MaskNMF pipeline writes one run folder per plane, masknmf's own layout:
 ``zplaneNN/<yyyymmddTHHMMSS>_<pipeline slug>/`` with ``results.hdf5``
 (one group per stage), ``config.json``, the log and, when registration ran on
 a denoised copy, ``alignment.hdf5``. No movie is written. The raw movie is the
-recording itself, re-opened from ``config.json``'s ``inputs["data"]`` (path,
+recording itself, re-opened from ``config.json``'s movie input (path,
 reader kwargs, read features, plane, channel, frames), and the registered
 movie replays the stored shifts on it with masknmf.
 """
@@ -19,6 +19,7 @@ import numpy as np
 
 from mbo_utilities import log
 from mbo_utilities.arrays._base import ReductionMixin, _normalize_key
+from mbo_utilities.arrays.demixing import has_demixing_results
 from mbo_utilities.arrays.features._frame_average import INVERT_DEFLECTION_KEY
 from mbo_utilities.arrays.features._motion import MotionCorrection
 from mbo_utilities.lazy_array import LazyArray
@@ -28,6 +29,10 @@ logger = log.get("arrays.masknmf_run")
 
 RUN_CONFIG = "config.json"
 RESULTS_FILE = "results.hdf5"
+# a pipeline of several movies names its results file after each movie (masknmf's launcher.NAMES_RESULTS)
+RESULTS_FILES = (RESULTS_FILE, "results.glutamate.hdf5", "results.calcium.hdf5")
+# the run arguments a masknmf pipeline takes a movie under (its scraper.NAMES_MOVIE_ARGUMENT), then the key of runs before 4.1.0
+MOVIE_INPUTS = ("data", "glutamate_channel", "calcium_channel", "movie")
 # the denoised copy a registration estimated its shifts on, beside results.hdf5
 ALIGN_FILE = "alignment.hdf5"
 # the registration groups masknmf stores, by array class name
@@ -51,19 +56,37 @@ register_pipeline(
 )
 
 
+def run_results(run: Path | str) -> Path | None:
+    """A run folder's results file, the first of ``RESULTS_FILES`` it holds, or None."""
+    return next((Path(run) / name for name in RESULTS_FILES if (Path(run) / name).is_file()), None)
+
+
 def is_masknmf_run(path: Path | str) -> bool:
-    """Whether ``path`` is a folder holding ``config.json`` and ``results.hdf5``."""
-    p = Path(path)
-    return (p / RUN_CONFIG).is_file() and (p / RESULTS_FILE).is_file()
+    """Whether ``path`` is a folder holding ``config.json`` and a masknmf results file."""
+    return (Path(path) / RUN_CONFIG).is_file() and run_results(path) is not None
 
 
 def run_demixing(path: Path | str) -> Path | None:
-    """A run folder's ``results.hdf5`` when the run demixed, else None."""
-    p = Path(path)
-    if not is_masknmf_run(p):
+    """A run folder's results file when the run demixed, else None."""
+    if not is_masknmf_run(path):
         return None
-    with h5py.File(p / RESULTS_FILE, "r") as f:
-        return p / RESULTS_FILE if "DemixingResults" in f else None
+    results = run_results(path)
+    with h5py.File(results, "r") as f:
+        return results if "DemixingResults" in f else None
+
+
+def viewer_file(path: Path | str) -> Path | None:
+    """The results file masknmf's viewer opens for ``path``, or None.
+
+    A run's results file at whatever stage the run stopped, a run folder's
+    when the run demixed, and any other hdf5 holding demixing results.
+    """
+    path = Path(path)
+    if path.is_dir():
+        return run_demixing(path)
+    if path.name in RESULTS_FILES and path.is_file() and (path.parent / RUN_CONFIG).is_file():
+        return path
+    return path if has_demixing_results(path) else None
 
 
 def run_config(run: Path | str) -> dict:
@@ -72,9 +95,9 @@ def run_config(run: Path | str) -> dict:
 
 
 def run_movie(config: dict) -> dict:
-    """The recording a run read, as ``config.json`` records it: under ``inputs["data"]``, or ``inputs["movie"]`` for runs before 4.1.0."""
+    """The recording a run read, as ``config.json`` records it among ``inputs``: under the pipeline's movie argument, or ``movie`` for runs before 4.1.0."""
     inputs = config.get("inputs") or {}
-    return inputs.get("data") or inputs.get("movie") or {}
+    return next((inputs[name] for name in MOVIE_INPUTS if inputs.get(name)), {})
 
 
 def run_raw_movie(run: Path | str, invert: bool = True):
@@ -154,7 +177,7 @@ class MasknmfRunArray(ReductionMixin, LazyArray):
         )
         if movie.get("fs"):
             self._metadata["fs"] = float(movie["fs"])
-        self._group = registration_group(run / RESULTS_FILE)
+        self._group = registration_group(run_results(run))
 
     @classmethod
     def can_open(cls, path: Path | str) -> bool:
@@ -196,7 +219,7 @@ class MasknmfRunArray(ReductionMixin, LazyArray):
                 else:
                     movie = self.raw
                 self._registered = REGISTRATION_ARRAYS[self._group].from_hdf5(
-                    self.run_folder / RESULTS_FILE,
+                    run_results(self.run_folder),
                     input_movie=movie,
                     device=self.device,
                 )
@@ -229,7 +252,7 @@ class MasknmfRunArray(ReductionMixin, LazyArray):
         """The stored shifts, ``(T, 2)`` (y, x) in px, or blockwise for piecewise rigid."""
         if self._group is None:
             return None
-        with h5py.File(self.run_folder / RESULTS_FILE, "r") as f:
+        with h5py.File(run_results(self.run_folder), "r") as f:
             return np.asarray(f[self._group]["shifts"][()], np.float32)
 
     @property
