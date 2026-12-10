@@ -26,7 +26,7 @@ from mbo_utilities.annotation import (
     trace_profile,
     y_label,
 )
-from mbo_utilities.annotation.display import DFF_METHODS
+from mbo_utilities.annotation.display import DFF_METHODS, denoised_source
 from mbo_utilities.gui._theme import em
 from mbo_utilities.gui.imgui.behavior import EPOCH_COLORS, BehaviorPlot
 from mbo_utilities.gui.imgui.motion import MOTION_COLORS
@@ -34,9 +34,12 @@ from mbo_utilities.gui.roi._shared import (
     _TRACE_MODES,
     BEHAVIOR_PLOT_HEIGHT,
     NOISE_LABELS,
+    RUN_WHERE,
     traces_panel_height,
 )
+from mbo_utilities.annotation.domains import drawn_domain_name
 from mbo_utilities.gui.roi_runs import (
+    algo_domain_name,
     component_color,
 )
 from mbo_utilities.lazy_array import base_array
@@ -246,12 +249,62 @@ class TracesPanelMixin:
             else target
         )
         have = {key for _label, key, _rgb in lines}
+        # a run row whose trace an ROI's own row on the plot already carries
+        have |= {
+            self._run_kinds[target][3]
+            for key in list(have)
+            if (target := self._run_target(self.traces.get(key))) in self._run_kinds
+        }
         lines = list(lines)
         for t in holding:
             if t.key not in have:
                 rgb = GROUP_COLORS[len(lines) % len(GROUP_COLORS)]
                 lines.append((f"{t.label} ({t.engine})", t.key, rgb))
         return (header, lines) if lines else None
+
+    def plotted_rois(self) -> tuple[list[int], dict[str, tuple[int, np.ndarray]]]:
+        """``(lines, masks)`` of the rows on the plot, as a pipeline started from here takes them: scan lines by index, each drawn or algo ROI as ``{domain name: (z, mask in the frame)}``."""
+        target = self._plot_lines()
+        lines, masks = [], {}
+        for _label, key, _rgb in [] if target is None else target[1]:
+            where = self._run_target(self.traces.get(key))
+            pair = self._key_to_pair(key)
+            if where is not None and where[0] == "line":
+                lines.append(where[1])
+            elif where is not None and pair is not None and pair[0] < 0:
+                record = self.store.rois[pair[1]]
+                masks[drawn_domain_name(record)] = (
+                    int(self.store.roi_z(pair[1])),
+                    self.store.mask(pair[1]),
+                )
+            elif where is not None and pair is not None:
+                derived = self.derived[pair[0]]
+                ypix, xpix, _lam = derived.footprints[pair[1]]
+                mask = np.zeros(derived.shape, bool)
+                mask[ypix, xpix] = True
+                masks[algo_domain_name(derived, pair[1])] = (int(derived.z), mask)
+        return list(dict.fromkeys(lines)), masks
+
+    def _draw_quick_runs(self) -> None:
+        """One button per pipeline that takes the rows on the plot: it starts on them with its saved settings, or opens its tab when it needs the user first."""
+        if not hasattr(self.host, "_pipeline_instances"):
+            return
+        from mbo_utilities.gui.widgets.pipelines import (
+            open_pipeline,
+            pipeline_instance,
+            quick_pipelines,
+        )
+
+        for cls in quick_pipelines(self.host):
+            imgui.same_line(0, em(0.8))
+            if imgui.small_button(f"Run {cls.name}##traces_run_{cls.name}"):
+                pipeline = pipeline_instance(self.host, cls)
+                pipeline.seed_from_view()
+                if pipeline.start():
+                    self.status = f"{cls.name} started on the ROIs plotted; its traces load here when it finishes"
+                else:
+                    open_pipeline(self.host, cls.name)
+            tooltip(f"Run {cls.name} on the ROIs plotted, with its saved settings.")
 
     def _display(self, key) -> np.ndarray | None:
         """The cached display array of one trace key in the panel's kind, dF/F settings and deflection; None when the row is gone or empty."""
@@ -455,17 +508,22 @@ class TracesPanelMixin:
             changed, sel = imgui.combo(
                 "##trace_kind", kinds.index(current), list(kinds)
             )
-            tooltip("The trace kind plotted. A row without it is left out.")
+            tooltip(
+                "The trace kind plotted. A row without a denoised kind shows what it is made from, dimmed; a row without another kind is left out."
+            )
             if changed:
                 current = kinds[sel]
             if changed or self.kind is None:
                 self.kind = current
-            # one kind in the box: a row that would show another is left out
-            shown = [
-                line
-                for line, t in zip(target[1], rows)
-                if displayed_kind(t, self.kind) == current
-            ]
+            # one kind in the box: a row that would show another is left out, but for a denoised kind's source
+            shown = []
+            for (label, key, rgb), t in zip(target[1], rows):
+                kind = displayed_kind(t, self.kind)
+                if kind == current:
+                    shown.append((label, key, rgb))
+                elif current.startswith(f"{DENOISED} (") and kind == denoised_source(current):
+                    dim = None if rgb is None else tuple(0.45 * v for v in rgb)
+                    shown.append((f"{label} ({kind})", key, dim))
             target = (target[0], shown)
             rows = [self.traces.get(key) for _label, key, _rgb in shown]
             imgui.same_line(0, em(0.4))
@@ -476,9 +534,10 @@ class TracesPanelMixin:
             imgui.same_line(0, em(0.4))
             if imgui.small_button("Trace##trace_settings"):
                 self._trace_settings_open = not self._trace_settings_open
-            tooltip("Mean subtraction, inversion, and the dF/F and z-score settings.")
+            tooltip("Mean subtraction, inversion, the slice a drawn ROI is read from, and the dF/F and z-score settings.")
             below = imgui.get_item_rect_max().y + imgui.get_style().item_spacing.y
             self._draw_trace_settings(rows, imgui.ImVec2(imgui.get_item_rect_min().x, below))
+        self._draw_quick_runs()
         if callable(getattr(self.host, "reference_view", None)):
             imgui.same_line(0, em(0.8))
             if imgui.small_button("Reference image##traces"):
@@ -513,7 +572,7 @@ class TracesPanelMixin:
             self.pending_traces()
         else:
             imgui.text_disabled(
-                "No traces shown. Click an ROI with traces, or draw one (a, r) with trace on draw."
+                "No traces shown. Click an ROI, or draw one (a, r)."
             )
         show_motion = motion is not None and self.show_motion
         show_behavior = behavior is not None and self.show_behavior
@@ -601,6 +660,23 @@ class TracesPanelMixin:
             if moved:
                 setattr(self, attr, "on" if on else "off")
                 changed = True
+        imgui.separator_text("drawn ROIs")
+        imgui.set_next_item_width(em(12))
+        moved, index = imgui.combo(
+            "read from##roi_where",
+            RUN_WHERE.index(self.run_where),
+            ["drawn slice", "slice on screen"],
+        )
+        tooltip("The channel and z-plane a drawn ROI's mean trace is read from.")
+        if moved:
+            self.run_where = RUN_WHERE[index]
+        listed = self.listed_drawn()
+        why = "no drawn ROIs listed" if not listed else self.trace_disabled(listed[0])
+        imgui.begin_disabled(why is not None)
+        if imgui.button("trace again##roi_trace_all"):
+            self.trace_in_view()
+        imgui.end_disabled()
+        tooltip(why or f"Trace the {len(listed)} listed ROIs, each on {self._where_label()}.")
         if self.dff is None:
             self.dff = replace(
                 trace_profile(rows[0].engine).dff if rows else DffSettings()

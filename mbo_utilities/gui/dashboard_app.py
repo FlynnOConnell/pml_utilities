@@ -39,7 +39,7 @@ from imgui_bundle import portable_file_dialogs as pfd
 from mbo_utilities import log
 from mbo_utilities.analysis.dff import NOISE_ESTIMATES
 from mbo_utilities.analysis.filters import FILTERS, describe
-from mbo_utilities.annotation.display import DFF_METHODS
+from mbo_utilities.annotation.display import DFF_METHODS, denoised_source
 from mbo_utilities.annotation.domains import (
     DomainFile,
     find_domains,
@@ -942,8 +942,15 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
             self.set_trim(self.trim_s, every_unit=True)
         imgui.set_item_tooltip("Use this trim for every unit of the file.")
         imgui.separator()
-        kinds = list(KINDS)
-        changed, i = imgui.combo("kind", kinds.index(v.kind), list(KINDS.values()))
+        # a denoised kind only while a row on screen carries it
+        kinds = [
+            k for k in KINDS if "(" not in k or any(k in r.kinds for r in self.rows)
+        ]
+        if v.kind not in kinds:
+            v.kind = denoised_source(v.kind)
+        changed, i = imgui.combo(
+            "kind", kinds.index(v.kind), [KINDS[k] for k in kinds]
+        )
         if changed:
             v.kind = kinds[i]
         if v.kind != "raw":

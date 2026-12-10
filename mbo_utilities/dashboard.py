@@ -38,7 +38,12 @@ from mbo_utilities.analysis.trace_readouts import (
     power_spectrum,
     triggered_average,
 )
-from mbo_utilities.annotation.display import DffSettings, display_trace
+from mbo_utilities.annotation.display import (
+    DENOISED,
+    DffSettings,
+    denoised_kind,
+    display_trace,
+)
 from mbo_utilities.annotation.traces import RoiTrace
 
 logger = log.get("dashboard")
@@ -76,7 +81,12 @@ FONTS = ["Arial", "Nimbus Sans", "DejaVu Sans"]
 PALETTES = ("color", "black")
 THEMES = ("light", "dark")
 SCALES = ("row", "shared")
-KINDS = {"raw": "raw", "dff": "dF/F", "zscore": "z-score"}
+KINDS = {
+    "raw": "raw",
+    "dff": "dF/F",
+    "zscore": "z-score",
+    "denoised (vnoiser)": "denoised (vnoiser)",
+}
 # Okabe-Ito on white; on black, the subcell review's brighter set; index k
 # is the same hue in both, so a row keeps its colour across themes
 COLORS = {
@@ -110,7 +120,12 @@ LANE_GAP = 0.3
 SAVE_KWARGS = {"bbox_inches": "tight", "pad_inches": 0.05}
 # text stays text in the SVG and PDF, so PowerPoint and Illustrator can edit it
 EDITABLE_TEXT = {"svg.fonttype": "none", "pdf.fonttype": 42}
-KIND_UNITS = {"raw": "photons", "dff": "% dF/F", "zscore": "SD"}
+KIND_UNITS = {
+    "raw": "photons",
+    "dff": "% dF/F",
+    "zscore": "SD",
+    "denoised (vnoiser)": "SD",
+}
 # bump when what a cache file holds changes
 CACHE_VERSION = 2
 DOMAIN_SOURCE = "domains"  # a domain row's source; its lines are extra["lines"]
@@ -330,7 +345,11 @@ def load_rows(
     read from ``channel``. Every row starts ``trim_s`` into the recording (None:
     the unit's trim in the domain file) and says so in ``frames``, so it stays
     on the recording's clock. ``registered`` reads the unit through the
-    registration files in its ROI folder, when it has any.
+    registration files in its ROI folder, when it has any. The newest vnoiser
+    run of the unit on that channel gives each row it denoised that trace as
+    its ``denoised (vnoiser)`` kind: a mask domain the drawn ROI of its name,
+    a one-line domain the line, a whole-ROI domain of several the domain row;
+    an ROI only the run measured (an algo ROI, a pixel rule) is a row of its own.
 
     The traces are cached under ``~/.mbo/cache/dashboard``; nothing is
     written beside the data. ``progress(i, k, seconds)`` follows each ROI of
@@ -342,6 +361,7 @@ def load_rows(
         domain_means,
         find_domains,
         line_label,
+        drawn_domain_name,
         scan_of,
         trim_seconds,
         trimmed_window,
@@ -351,6 +371,7 @@ def load_rows(
     from mbo_utilities.masknmf.registration import registration_files
     from mbo_utilities.preferences import get_roi_folder
     from mbo_utilities.reader import imread
+    from mbo_utilities.results import unit_for_source, unit_frames
     from mbo_utilities.analysis.linescan import unit_roi_means
     from mbo_utilities.annotation.measure import measure_mean
     from mbo_utilities.arrays.plane import as_movie
@@ -460,6 +481,60 @@ def load_rows(
         for row in rows:
             row.F = row.F[start:stop]
             row.frames = (start, stop, 1)
+    results = base_array(arr).results
+    made = None if results is None else unit_for_source(results, unit)
+    described = (results.source or {}) if made is not None else {}
+    if made is None or int(described.get("channel") or 0) != int(channel):
+        return rows
+    run = results.units[made]
+    denoised = run.traces.get(DENOISED)
+    window = unit_frames(results, run)
+    domains = described.get("domains") or {}
+    drawn_uids = (
+        {}
+        if store is None
+        else {
+            (drawn_domain_name(r), store.roi_z(i)): r.uid
+            for i, r in enumerate(store.rois)
+        }
+    )
+    for k, name in enumerate(run.roi_names if denoised is not None else []):
+        members = [int(m) for m in run.members[k]]
+        entry = domains.get(name)
+        if isinstance(entry, dict) and entry.get("pixels") == "mask":
+            uid = drawn_uids.get((name, members[0]))
+            taking = [r for r in rows if r.source == "drawn" and r.uid == uid]
+        elif isinstance(entry, dict) and entry.get("pixels", "all") != "all":
+            taking = []
+        elif len(members) == 1:
+            taking = [r for r in rows if r.source == source and r.member == members[0]]
+        else:
+            taking = [
+                r
+                for r in rows
+                if r.source == DOMAIN_SOURCE and r.extra["lines"] == members
+            ]
+        frames = None if window is None else (*window, 1)
+        if not taking and "raw" in run.traces:
+            # an ROI only the run measured (an algo ROI, a pixel rule): its own trace, a row of its own
+            own = RoiTrace(
+                uid=0,
+                member=name,
+                source=results.pipeline,
+                label=name,
+                fs=fs,
+                z=members[0],
+                c=int(channel),
+                F=np.asarray(run.traces["raw"][k], np.float32),
+                frames=frames,
+                extra={"unit": "photons", "lines": members},
+            )
+            if start and frames is None:
+                own.F, own.frames = own.F[start:stop], (start, stop, 1)
+            rows.append(own)
+            taking = [own]
+        for row in taking:
+            row.put(denoised_kind(results.pipeline), denoised[k], frames)
     return rows
 
 

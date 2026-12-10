@@ -42,11 +42,13 @@ from imgui_bundle import portable_file_dialogs as pfd
 from mbo_utilities.analysis.roi_traces import (
     PIXEL_RULES,
     Domain,
+    roi_geometry,
 )
 from mbo_utilities.annotation.domains import (
     DomainFile,
     Layout,
     domains_path,
+    drawn_domain_name,
     find_domains,
     scan_of,
 )
@@ -612,6 +614,30 @@ class VnoiserPipelineWidget(PipelineWidget):
             self._selected = next(i for i, r in enumerate(self._domains) if r.run)
         if roles.get("c") is not None:
             self._channel_index = int(iw.indices[roles["c"]])
+        widget = self.parent.manual_roi
+        lines, masks = ([], {}) if widget is None else widget.plotted_rois()
+        geometry = roi_geometry(self._array()) if masks else {}
+        drawn = []
+        for name, (z, mask) in masks.items():
+            if z not in geometry:
+                continue
+            try:
+                d = Domain.from_frame_mask(name, z, mask, geometry)
+            except ValueError:
+                continue
+            drawn.append(DomainRow(d.name, d.rois, d.pixels, d.fraction, d.mask))
+        if not lines and not drawn:
+            return
+        # the rows on the Traces plot are the run: their lines, and their drawn and algo ROIs as mask domains
+        for k in lines:
+            if not any(k in r.rois for r in self._domains):
+                self._domains.append(DomainRow(f"roi{k}", [k]))
+        self._domains = [r for r in self._domains if r.name not in masks] + drawn
+        for r in self._domains:
+            r.run = r.name in masks or (
+                r.mask is None and any(k in r.rois for k in lines)
+            )
+        self._selected = next(i for i, r in enumerate(self._domains) if r.run)
 
     def _check_domains(self) -> list[DomainRow]:
         """The rows as checked domains; sets ``_domain_error`` and returns [] when one is invalid."""
@@ -1062,8 +1088,6 @@ class VnoiserPipelineWidget(PipelineWidget):
 
     def drawn_domains(self) -> list[DomainRow]:
         """The ROI tool's ROIs on the recording on screen as one mask domain each, named by note or ``drawn<uid>``; [] without the tool or with another recording on screen."""
-        from mbo_utilities.analysis.roi_traces import roi_geometry
-
         widget = self.parent.manual_roi
         arr = self._array()
         if widget is None or arr is None:
@@ -1077,9 +1101,10 @@ class VnoiserPipelineWidget(PipelineWidget):
             z = int(store.roi_z(i))
             if z not in geometry:
                 continue
-            name = (record.note or "").strip() or f"drawn{record.uid}"
             try:
-                d = Domain.from_frame_mask(name, z, store.mask(i), geometry)
+                d = Domain.from_frame_mask(
+                    drawn_domain_name(record), z, store.mask(i), geometry
+                )
             except ValueError:
                 continue
             rows.append(DomainRow(d.name, d.rois, d.pixels, d.fraction, d.mask))
@@ -2255,7 +2280,8 @@ class VnoiserPipelineWidget(PipelineWidget):
             imgui.pop_style_color()
         imgui.end_table()
 
-    def _draw_run(self) -> None:
+    def _run_request(self) -> tuple[str, Path | None, list[str], dict, tuple | None]:
+        """``(reason, mesc, scans, domains, window)`` of the run as set; ``reason`` says what is missing, empty when it can start."""
         mesc = self._mesc_path()
         scans = [u["key"] for u in self._units if self._scans.get(u["key"])]
         rates = sorted(
@@ -2284,6 +2310,19 @@ class VnoiserPipelineWidget(PipelineWidget):
             reason = self._domain_error
         elif window_error:
             reason = window_error
+        return reason, mesc, scans, domains, window
+
+    def start(self) -> bool:
+        """Start the run as set; the reason it cannot goes to the status row."""
+        reason, mesc, scans, domains, window = self._run_request()
+        if reason:
+            self._set_status(reason, error=True)
+            return False
+        self._submit(mesc, scans, domains, window)
+        return True
+
+    def _draw_run(self) -> None:
+        reason, mesc, scans, domains, window = self._run_request()
         ready = not reason
         run_w = hello_imgui.em_size(14)
         imgui.push_style_color(imgui.Col_.button, imgui.ImVec4(0.13, 0.55, 0.13, 1.0))

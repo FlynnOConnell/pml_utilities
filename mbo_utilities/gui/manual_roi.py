@@ -27,6 +27,7 @@ from masknmf.visualization.rois import SELECTED_ALPHA
 
 from mbo_utilities import log
 from mbo_utilities.annotation import (
+    DENOISED,
     UNLABELED,
     DffSettings,
     RoiFile,
@@ -71,6 +72,7 @@ from mbo_utilities.gui.roi.selection import SelectionMixin
 from mbo_utilities.gui.roi.trace_table import TraceTableMixin
 from mbo_utilities.gui.roi.traces_panel import TracesPanelMixin
 from mbo_utilities.gui.roi_runs import (
+    algo_domain_name,
     DerivedSet,
     run_dir_complete,
     set_color,
@@ -89,6 +91,8 @@ from mbo_utilities.results import (
     results_pipeline,
     unit_frames,
 )
+from mbo_utilities.annotation.display import denoised_kind
+from mbo_utilities.annotation.domains import drawn_domain_name
 from mbo_utilities.annotation.paths import labels_path, roi_folder
 
 __all__ = [
@@ -208,6 +212,8 @@ class ManualRoiWidget(
         self.status = "draw (a) a region, add it as an ROI (r)"
         self._save_error: str | None = None
         self._run_error: str | None = None
+        # (roi, uid, z, c) or (line, z, c) -> (kind, trace, frames, run row key): a run's denoised trace of that ROI
+        self._run_kinds: dict[tuple, tuple] = {}
         self._save_suffix = (
             ""  # "<nz>x<ny>x<nx>" when the saved rois zarr is for another shape
         )
@@ -566,7 +572,9 @@ class ManualRoiWidget(
         if action != "note":  # a note saves when its box loses focus
             self._autosave()
 
-    def _on_traces(self, _event):
+    def _on_traces(self, event):
+        if event.info.get("action") == "add":
+            self._give_run_kinds(self.traces.get(event.info["key"]))
         self._traces_changed()
         if self.color_by == "peak":
             self.apply_color_by()
@@ -900,6 +908,7 @@ class ManualRoiWidget(
                     self.traces.drop_source(f"{file.name}/{unit.name}")
                     for trace in rows:
                         self.traces.add(trace)
+                    self._attach_run_kinds(results, rows)
                     loaded += 1
                     lines += 1
                 continue
@@ -957,6 +966,63 @@ class ManualRoiWidget(
         return True
 
     load_results = load_run
+
+    def _run_target(self, trace) -> tuple | None:
+        """The ``_run_kinds`` key of a row a run's trace can join: a drawn ROI's row, an algo ROI's, or a scan line's own mean."""
+        if trace is None:
+            return None
+        if trace.stands_for_roi:
+            return ("roi", int(trace.uid), int(trace.z), int(trace.c))
+        if self._set_by_name(trace.source) is not None:
+            return ("algo", trace.source, int(trace.member))
+        if trace.engine == "mean" and "line" in trace.extra:
+            return ("line", int(trace.z), int(trace.c))
+        return None
+
+    def _give_run_kinds(self, trace) -> None:
+        """Put the run's denoised trace of ``trace``'s ROI on the row as a kind of its own, NaN outside the frames the run read."""
+        got = self._run_kinds.get(self._run_target(trace))
+        if got is not None:
+            kind, y, frames, _key = got
+            trace.put(kind, y, frames)
+
+    def _attach_run_kinds(self, results, rows) -> None:
+        """Hand each one-line ROI of a run its denoised trace as a kind of the ROI's own row.
+
+        A mask domain goes to the drawn or algo ROI it was made from (the
+        same name on the same z), any other one-line domain to the line's own
+        row; a domain of several lines keeps to its run row.
+        """
+        domains = (results.source or {}).get("domains") or {}
+        kind = denoised_kind(results.pipeline)
+        for row in rows:
+            y = row.array(DENOISED)
+            if y is None or "line" not in row.extra:
+                continue
+            target = ("line", int(row.z), int(row.c))
+            entry = domains.get(row.label)
+            if isinstance(entry, dict) and entry.get("pixels") == "mask":
+                made = [
+                    ("roi", int(r.uid), int(row.z), int(row.c))
+                    for i, r in enumerate(self.store.rois)
+                    if drawn_domain_name(r) == row.label
+                    and self.store.roi_z(i) == row.z
+                ] + [
+                    ("algo", s.name, k)
+                    for s in self.derived
+                    if s.z == row.z
+                    for k in range(len(s.footprints))
+                    if algo_domain_name(s, k) == row.label
+                ]
+                if not made:
+                    continue
+                target = made[0]
+            self._run_kinds[target] = (kind, y, row.frames, row.key)
+        for trace in self.traces:
+            self._give_run_kinds(trace)
+        if self._run_kinds:
+            self.kind = kind
+        self._traces_changed()
 
     def _line_unit_rows(
         self, results, unit, file: Path, with_members: bool = True
@@ -1290,10 +1356,10 @@ class ManualRoiWidget(
             if unit.member_kind == "line" and unit.name == shown:
                 name = f"{file.name}/{unit.name}"
                 if not self.traces.from_source(name):
-                    for trace in self._line_unit_rows(
-                        results, unit, file, with_members=False
-                    ):
+                    rows = self._line_unit_rows(results, unit, file, with_members=False)
+                    for trace in rows:
                         self.traces.add(trace)
+                    self._attach_run_kinds(results, rows)
                     self._results_loaded.add(str(file))
                 continue
             if unit.member_kind != "pixel" or unit.image_shape is None:

@@ -190,12 +190,12 @@ KEYBINDS = tuple((bind.label, bind.action) for bind in ROI_KEYS.values())
 _HELP_STEPS = (
     "Draw (a) and click a polygon's vertices on the image, the first one "
     "again to close it: it selects the ROIs whose centers it holds. Add ROI "
-    "(r) keeps it as a drawn ROI; with trace on draw ticked its mean trace "
-    "plots at once. Ctrl+Z undoes, d deletes the selection.",
+    "(r) keeps it as a drawn ROI and plots its mean trace "
+    "at once. Ctrl+Z undoes, d deletes the selection.",
     "Label ROIs with the class buttons or keys 1-9 (0 clears); u jumps to "
     "the next unlabeled one and, with center on (f), labeling steps there on its own.",
-    "The Curate tab's TRACE section measures the mean of every listed "
-    "ROI, on its drawn slice or on the slice on screen. "
+    "The Traces panel's Trace button sets the slice a drawn ROI is read "
+    "from, its drawn slice or the slice on screen, and traces the listed ROIs again. "
     "Detection and demixing run from the Process tab.",
     "Selecting an ROI plots every measurement of it: on which z-plane and "
     "channel, with which engine. Re-running one replaces it.",
