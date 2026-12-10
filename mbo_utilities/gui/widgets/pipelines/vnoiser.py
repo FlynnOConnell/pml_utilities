@@ -47,6 +47,7 @@ from mbo_utilities.annotation.domains import (
     DomainFile,
     Layout,
     domains_path,
+    drawn_domain_name,
     find_domains,
     scan_of,
 )
@@ -1077,9 +1078,10 @@ class VnoiserPipelineWidget(PipelineWidget):
             z = int(store.roi_z(i))
             if z not in geometry:
                 continue
-            name = (record.note or "").strip() or f"drawn{record.uid}"
             try:
-                d = Domain.from_frame_mask(name, z, store.mask(i), geometry)
+                d = Domain.from_frame_mask(
+                    drawn_domain_name(record), z, store.mask(i), geometry
+                )
             except ValueError:
                 continue
             rows.append(DomainRow(d.name, d.rois, d.pixels, d.fraction, d.mask))

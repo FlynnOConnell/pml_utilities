@@ -26,7 +26,7 @@ from mbo_utilities.annotation import (
     trace_profile,
     y_label,
 )
-from mbo_utilities.annotation.display import DFF_METHODS
+from mbo_utilities.annotation.display import DFF_METHODS, denoised_source
 from mbo_utilities.gui._theme import em
 from mbo_utilities.gui.imgui.behavior import EPOCH_COLORS, BehaviorPlot
 from mbo_utilities.gui.imgui.motion import MOTION_COLORS
@@ -246,6 +246,12 @@ class TracesPanelMixin:
             else target
         )
         have = {key for _label, key, _rgb in lines}
+        # a run row whose trace an ROI's own row on the plot already carries
+        have |= {
+            self._run_kinds[target][3]
+            for key in list(have)
+            if (target := self._run_target(self.traces.get(key))) in self._run_kinds
+        }
         lines = list(lines)
         for t in holding:
             if t.key not in have:
@@ -455,17 +461,22 @@ class TracesPanelMixin:
             changed, sel = imgui.combo(
                 "##trace_kind", kinds.index(current), list(kinds)
             )
-            tooltip("The trace kind plotted. A row without it is left out.")
+            tooltip(
+                "The trace kind plotted. A row without a denoised kind shows what it is made from, dimmed; a row without another kind is left out."
+            )
             if changed:
                 current = kinds[sel]
             if changed or self.kind is None:
                 self.kind = current
-            # one kind in the box: a row that would show another is left out
-            shown = [
-                line
-                for line, t in zip(target[1], rows)
-                if displayed_kind(t, self.kind) == current
-            ]
+            # one kind in the box: a row that would show another is left out, but for a denoised kind's source
+            shown = []
+            for (label, key, rgb), t in zip(target[1], rows):
+                kind = displayed_kind(t, self.kind)
+                if kind == current:
+                    shown.append((label, key, rgb))
+                elif current.startswith(f"{DENOISED} (") and kind == denoised_source(current):
+                    dim = None if rgb is None else tuple(0.45 * v for v in rgb)
+                    shown.append((f"{label} ({kind})", key, dim))
             target = (target[0], shown)
             rows = [self.traces.get(key) for _label, key, _rgb in shown]
             imgui.same_line(0, em(0.4))

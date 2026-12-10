@@ -33,6 +33,7 @@ __all__ = [
     "Layout",
     "domain_means",
     "domains_path",
+    "drawn_domain_name",
     "find_domains",
     "line_label",
     "scan_of",
@@ -305,6 +306,11 @@ def write_roi_name(fpath, unit, roi: int, name: str, n_rois: int, scans=(), root
     book = DomainFile() if found is None else DomainFile.read(found)
     book.name_roi(scan_of(unit), roi, name, n_rois, [scan_of(s) for s in scans])
     return book.write(domains_path(fpath, root))
+
+
+def drawn_domain_name(record) -> str:
+    """The domain a drawn ROI is run as: its note, else ``drawn<uid>``."""
+    return (record.note or "").strip() or f"drawn{record.uid}"
 
 
 def line_label(roi: int, names: dict[int, str]) -> str:

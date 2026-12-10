@@ -42,6 +42,7 @@ __all__ = [
     "computed_zscore",
     "deflect",
     "denoised_kind",
+    "denoised_source",
     "display_trace",
     "displayed_kind",
     "register_denoiser",
@@ -127,6 +128,7 @@ class TraceProfile:
 
     A pipeline that measured a real neuropil lists ``neuropil`` and
     ``SUBTRACTED`` among its ``kinds`` and subtracts it with ``neuropil_coeff``.
+    ``denoised_of`` is the kind its ``denoised`` trace is a denoised version of.
     """
 
     pipeline: str
@@ -136,6 +138,7 @@ class TraceProfile:
     dff_percent: bool = True
     unit: str = "a.u."
     dff: DffSettings = field(default_factory=DffSettings)
+    denoised_of: str = "dff"
 
 
 DEFAULT_TRACE_PROFILE = TraceProfile(
@@ -165,6 +168,7 @@ TRACE_PROFILES: dict[str, TraceProfile] = {
         default="denoised",
         dff_percent=False,
         unit="counts",
+        denoised_of="zscore",
     ),
     # the ROI tool's mask means (with a neuropil ring for a drawn ROI) and a MESc unit's line and patch means
     "mean": TraceProfile(
@@ -218,6 +222,13 @@ register_denoiser("masknmf", source="raw", engines=("masknmf",))
 register_denoiser("gaussian", source="dff", compute=smoothed)
 
 
+def denoised_source(kind: str) -> str:
+    """The kind ``kind`` (``denoised (vnoiser)``) is a denoised version of: its ``DENOISERS`` source, else its pipeline's ``denoised_of``."""
+    if kind in DENOISERS:
+        return DENOISERS[kind][0]
+    return trace_profile(kind[len(DENOISED) + 2 : -1]).denoised_of
+
+
 def register_trace_profile(profile: TraceProfile) -> None:
     """Make ``profile`` the one rows with ``engine == profile.pipeline`` use."""
     TRACE_PROFILES[profile.pipeline] = profile
@@ -233,8 +244,10 @@ def available_kinds(trace) -> tuple[str, ...]:
     carries, ``dff`` and ``zscore`` whenever it has a raw trace to compute
     them from, ``SUBTRACTED`` whenever it has both a raw trace and a
     neuropil, and its denoised kinds (the ``denoised`` trace it carries, named
-    after its pipeline, then each of ``DENOISERS`` whose source it shows)
-    where the profile lists ``denoised``, else last.
+    after its pipeline, the ones it carries under their own name, as
+    ``denoised (vnoiser)`` on a row another pipeline measured, then each of
+    ``DENOISERS`` whose source it shows) where the profile lists ``denoised``,
+    else last.
     """
     profile = trace_profile(trace.engine)
     out = []
@@ -250,6 +263,7 @@ def available_kinds(trace) -> tuple[str, ...]:
         if has:
             out.append(kind)
     denoised = [denoised_kind(trace.engine)] * (trace.array(DENOISED) is not None)
+    denoised += [k for k in trace.kinds if k.startswith(f"{DENOISED} (") and k not in denoised]
     for kind, (source, _compute, engines) in DENOISERS.items():
         applies = engines is None or trace.engine in engines
         if applies and source in out and kind not in denoised:
@@ -262,7 +276,9 @@ def available_kinds(trace) -> tuple[str, ...]:
 def displayed_kind(trace, kind: str | None = None) -> str | None:
     """The kind :func:`display_trace` shows for ``kind``: ``kind`` when the
     row has it, else the profile's default, else the first it has.
-    ``denoised`` is the row's own pipeline's (``denoised (vnoiser)``).
+    ``denoised`` is the row's own pipeline's (``denoised (vnoiser)``); a row
+    without the denoised kind asked for shows the kind it is a denoised
+    version of (:func:`denoised_source`).
     """
     kinds = available_kinds(trace)
     if not kinds:
@@ -271,6 +287,8 @@ def displayed_kind(trace, kind: str | None = None) -> str | None:
         kind = denoised_kind(trace.engine)
     if kind in kinds:
         return kind
+    if kind is not None and kind.startswith(f"{DENOISED} (") and denoised_source(kind) in kinds:
+        return denoised_source(kind)
     default = trace_profile(trace.engine).default
     if default == DENOISED:
         default = denoised_kind(trace.engine)
@@ -391,8 +409,10 @@ def display_trace(
     sign = np.float32(-1.0 if flip else 1.0)
     profile = trace_profile(trace.engine)
     if shown.startswith(DENOISED):
-        own = trace.array(DENOISED)
-        if own is None or shown != denoised_kind(trace.engine):
+        own = trace.array(shown)
+        if own is None and shown == denoised_kind(trace.engine):
+            own = trace.array(DENOISED)
+        if own is None:
             source, compute, _engines = DENOISERS[shown]
             own = trace.array(source)
             if compute is not None:
