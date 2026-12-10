@@ -553,6 +553,16 @@ def set_intan_zone(zone: str) -> None:
     _set_option("intan_zone", str(zone))
 
 
+def get_intan_differences() -> list[tuple[str, str, str]]:
+    """The Intan window's difference rows, each ``(name, plus, minus)`` channel names."""
+    return [tuple(row) for row in _get_options().get("intan_differences", [])]
+
+
+def set_intan_differences(differences) -> None:
+    """Persist the Intan window's difference rows."""
+    _set_option("intan_differences", [list(row) for row in differences])
+
+
 def get_s2p_torch_device() -> str:
     """Return the persisted suite2p torch device ('cuda'/'cpu'/'mps'/'cuda:N')."""
     return str(_get_options().get("s2p_torch_device", "cuda"))

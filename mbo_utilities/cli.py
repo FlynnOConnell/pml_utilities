@@ -1710,9 +1710,11 @@ def dashboard(path, unit, channel, registered):
 @click.argument("path", type=click.Path(exists=True), required=False)
 def intan(path):
     r"""An Intan recording's channels on one time axis, with the pulses on
-    its digital inputs counted: a .rhd file, or a folder of them.
+    its digital inputs counted: a .rhd file, a folder of them, or the
+    session folder or scan file they sit near.
 
     \b
+      mbo intan D:/data/sleep
       mbo intan D:/data/sleep/intan/sleep_test_261207_163359
       mbo intan D:/data/sleep/intan/sleep_test_261207_163359/sleep_test_261207_163359.rhd
     """

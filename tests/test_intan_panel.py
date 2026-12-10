@@ -28,7 +28,7 @@ def read_ticked(panel: IntanPanel) -> None:
     """Poll until every ticked channel is read."""
     for _ in range(500):
         panel.poll()
-        if len(panel._loaded) == sum(panel.shown):
+        if len(panel._loaded) == sum(panel.shown.values()):
             return
         time.sleep(0.01)
     raise TimeoutError("the panel did not finish reading")
@@ -42,7 +42,7 @@ def test_the_panel_reads_the_ticked_channels(folder):
     ]
     assert panel.recordings[0]["seconds"] == 128 * 40 / FS
     # the first amplifier channels and the digital input are ticked
-    assert panel.shown == [True] * FIRST_AMPLIFIERS + [False, False, True]
+    assert list(panel.shown.values()) == [True] * FIRST_AMPLIFIERS + [False, False, True]
     read_ticked(panel)
     assert sorted(panel._loaded) == [*range(FIRST_AMPLIFIERS), 10]
     pyramid, trains = panel._loaded[10]
@@ -59,7 +59,7 @@ def test_the_panel_reads_the_ticked_channels(folder):
 def test_a_digital_input_is_read_whether_ticked_or_not(folder):
     panel = IntanPanel()
     panel.open(folder)
-    panel.shown = [False] * len(panel.shown)
+    panel.shown = dict.fromkeys(panel.shown, False)
     assert panel.digital_trains() is None
     for _ in range(500):
         panel.poll()

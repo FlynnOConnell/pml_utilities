@@ -21,7 +21,8 @@ __all__ = ["IntanWindow", "open_intan"]
 TITLE = "Intan"
 WINDOW_SIZE = (1500, 900)
 LEFT_RATIO = 0.26
-CHANNELS_RATIO = 0.7
+CHANNELS_RATIO = 0.85
+CAMERA_RATIO = 0.4
 
 
 class IntanWindow:
@@ -29,11 +30,31 @@ class IntanWindow:
 
     def __init__(self, path=None):
         self.panel = IntanPanel(path)
+        self.panel.texture = self._texture
+        self._frame = None
         self.frames = 0
         self.max_frames: int | None = None
         self._dialog = None
 
+    def _texture(self, pixels: np.ndarray) -> imgui.ImTextureRef:
+        """``pixels`` (Y, X) uint8 as this window's one camera texture."""
+        rgba = np.dstack([pixels, pixels, pixels, np.full_like(pixels, 255)])
+        self._frame = hello_imgui.create_texture_gpu_from_rgba_data(np.ascontiguousarray(rgba))
+        return imgui.ImTextureRef(self._frame.texture_id())
+
+    def _drop_texture(self) -> None:
+        # a texture collected after the GL context is gone segfaults
+        self.panel._frame = self._frame = None
+
+    def _draw_traces(self) -> None:
+        """The traces; with no host clock the cursor is the window's own, moved by a drag or a shift+click."""
+        moved = self.panel.draw_traces()
+        if moved is not None:
+            self.panel.cursor = moved
+
     def update(self) -> None:
+        if self.panel.cursor is None and self.panel.arr is not None:
+            self.panel.cursor = 0.0
         self.frames += 1
         if self.max_frames is not None and self.frames >= self.max_frames:
             hello_imgui.get_runner_params().app_shall_exit = True
@@ -71,11 +92,11 @@ class IntanWindow:
         imgui.end_child()
         imgui.same_line()
         imgui.begin_child("traces", imgui.ImVec2(0, height))
-        self.panel.draw_traces()
+        self._draw_traces()
         imgui.end_child()
 
     def docking_params(self) -> hello_imgui.DockingParams:
-        """Recordings over Channels in a left column, the traces in the rest."""
+        """Recordings, the camera and Channels in a left column, the traces in the rest."""
         left = hello_imgui.DockingSplit()
         left.initial_dock = "MainDockSpace"
         left.new_dock = "Left"
@@ -86,11 +107,17 @@ class IntanWindow:
         lower.new_dock = "LeftLower"
         lower.direction = imgui.Dir.down
         lower.ratio = CHANNELS_RATIO
+        middle = hello_imgui.DockingSplit()
+        middle.initial_dock = "LeftLower"
+        middle.new_dock = "LeftMiddle"
+        middle.direction = imgui.Dir.up
+        middle.ratio = CAMERA_RATIO
         windows = []
         for label, dock, draw in (
             ("Recordings", "Left", self.panel.draw_recordings),
+            ("Camera", "LeftMiddle", self.panel.draw_video),
             ("Channels", "LeftLower", self.panel.draw_channels),
-            ("Traces", "MainDockSpace", self.panel.draw_traces),
+            ("Traces", "MainDockSpace", self._draw_traces),
         ):
             window = hello_imgui.DockableWindow()
             window.label = label
@@ -98,7 +125,7 @@ class IntanWindow:
             window.gui_function = draw
             windows.append(window)
         docking = hello_imgui.DockingParams()
-        docking.docking_splits = [left, lower]
+        docking.docking_splits = [left, lower, middle]
         docking.dockable_windows = windows
         return docking
 
@@ -121,6 +148,7 @@ class IntanWindow:
         params.callbacks.show_app_menu_items = self._draw_app_menu
         params.callbacks.show_status = self._draw_status
         params.callbacks.show_gui = self.update
+        params.callbacks.before_exit = self._drop_texture
         return params
 
     def run(self, frames: int | None = None, screenshot=None) -> None:
