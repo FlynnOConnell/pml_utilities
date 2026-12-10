@@ -40,7 +40,6 @@ from mbo_utilities.gui.roi._shared import (
     COLOR_BY,
     COLORMAPS,
     ROI_KEYS,
-    RUN_WHERE,
 )
 from mbo_utilities.annotation.paths import roi_folder
 
@@ -346,7 +345,6 @@ class CurationMixin:
         self._draw_overlay(g, slider_w)
         self._draw_selection()
         self._draw_labels(g)
-        self._draw_run(g)
         imgui.spacing()
         imgui.push_text_wrap_pos(0)
         if self.drawing:
@@ -457,12 +455,6 @@ class CurationMixin:
                 "show_traces",
                 "Plot the traces of the selected ROIs.",
             ),
-            (
-                fa.ICON_FA_PENCIL,
-                self.auto_trace,
-                "auto_trace",
-                "Trace each ROI when it is added.",
-            ),
         )
         for i, (icon, on, action, tip) in enumerate(buttons):
             if i:
@@ -481,8 +473,6 @@ class CurationMixin:
             elif action == "show_traces":
                 self.show_traces = not self.show_traces
                 self._plot_lines_key = None
-            elif action == "auto_trace":
-                self.auto_trace = not self.auto_trace
         self._draw_save_controls(g)
 
     def _draw_selection(self):
@@ -590,30 +580,6 @@ class CurationMixin:
                 self.store.set_note(self.selected, self._note_buf)
             if imgui.is_item_deactivated_after_edit():
                 self._autosave()
-
-    def _draw_run(self, g):
-        """TRACE: the slice a mean trace is read from, and tracing every listed ROI."""
-        section("TRACE")
-        g.row("read from")
-        imgui.set_next_item_width(g.w)
-        changed, index = imgui.combo(
-            "##roi_where", RUN_WHERE.index(self.run_where), ["drawn slice", "slice on screen"]
-        )
-        if changed:
-            self.run_where = RUN_WHERE[index]
-        help_mark("The channel and z-plane a trace is read from.")
-        g.row("trace")
-        listed = self.listed_drawn()
-        w = imgui.get_frame_height() * 1.6
-        why = "no drawn ROIs listed" if not listed else self.trace_disabled(listed[0])
-        imgui.begin_disabled(why is not None)
-        if imgui.button(f"{fa.ICON_FA_CHART_LINE}##roi_trace_all", imgui.ImVec2(w, 0)):
-            self.trace_in_view()
-        imgui.end_disabled()
-        tooltip(why or f"Trace the {len(listed)} listed ROIs, each on {self._where_label()}.")
-        imgui.same_line(0, g.gap)
-        marked = sum(len(s.discarded) for s in self.derived)
-        right_aligned_text(f"{self.n_rois} drawn, {marked} marked")
 
     def _selection_status(self) -> str:
         """Masknmf's footer names the group or the selection, else the first step."""

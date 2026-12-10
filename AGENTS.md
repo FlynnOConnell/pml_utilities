@@ -1062,7 +1062,7 @@ re-exported from `gui/manual_roi` and listed in its `__all__`.
   toggles a row in the group (`buffer`), shift adds; a group plots one line per
   member in its `GROUP_COLORS` colour, shared by mask and table row. The tool is masknmf's two
   tabs, each a tab of the Studio's own bar: Curate (`draw_curation`: guide `h`,
-  keybinds `k`, then OVERLAY, SELECTION, LABELS, TRACE) and ROIs (`draw_tab`:
+  keybinds `k`, then OVERLAY, SELECTION, LABELS) and ROIs (`draw_tab`:
   masknmf's filter and the one `draw_roi_table`). The table's sortable rows are the
   drawn and algo ROIs; pixel averages and the rows that stand for no ROI (a scan's
   lines, a results file's domains: `_line_rows`) are pinned over them, and a click,
@@ -1070,9 +1070,9 @@ re-exported from `gui/manual_roi` and listed in its `__all__`.
   table of traces. A window with no tab bar of its own (`mbo stack-annotate`) draws
   both under one bar (`draw_rois`).
 - **Draw -> trace.** `ManualRoiWidget(auto_trace=True)` traces every ROI the moment it
-  is added (its mean at the trace coordinates); no tab is selected for the user. The
-  TRACE section traces every drawn or marked ROI the way the widget is set
-  (`run_where`).
+  is added (its mean at the trace coordinates); no tab is selected for the user and no
+  switch turns it off. The Traces panel's **Trace** window sets where a drawn ROI
+  is read (`run_where`) and traces the listed ROIs again.
 - **CSV export.** `annotation/traces.export_traces` is one CSV, `time_s` or `frame`
   then one column per row named by `RoiTrace.name`. The ROIs tab's exchange row runs
   it through `ManualRoiWidget.exchange(kind, path)`.

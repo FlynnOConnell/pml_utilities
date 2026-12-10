@@ -34,6 +34,7 @@ from mbo_utilities.gui.roi._shared import (
     _TRACE_MODES,
     BEHAVIOR_PLOT_HEIGHT,
     NOISE_LABELS,
+    RUN_WHERE,
     traces_panel_height,
 )
 from mbo_utilities.annotation.domains import drawn_domain_name
@@ -533,7 +534,7 @@ class TracesPanelMixin:
             imgui.same_line(0, em(0.4))
             if imgui.small_button("Trace##trace_settings"):
                 self._trace_settings_open = not self._trace_settings_open
-            tooltip("Mean subtraction, inversion, and the dF/F and z-score settings.")
+            tooltip("Mean subtraction, inversion, the slice a drawn ROI is read from, and the dF/F and z-score settings.")
             below = imgui.get_item_rect_max().y + imgui.get_style().item_spacing.y
             self._draw_trace_settings(rows, imgui.ImVec2(imgui.get_item_rect_min().x, below))
         self._draw_quick_runs()
@@ -571,7 +572,7 @@ class TracesPanelMixin:
             self.pending_traces()
         else:
             imgui.text_disabled(
-                "No traces shown. Click an ROI with traces, or draw one (a, r) with trace on draw."
+                "No traces shown. Click an ROI, or draw one (a, r)."
             )
         show_motion = motion is not None and self.show_motion
         show_behavior = behavior is not None and self.show_behavior
@@ -659,6 +660,23 @@ class TracesPanelMixin:
             if moved:
                 setattr(self, attr, "on" if on else "off")
                 changed = True
+        imgui.separator_text("drawn ROIs")
+        imgui.set_next_item_width(em(12))
+        moved, index = imgui.combo(
+            "read from##roi_where",
+            RUN_WHERE.index(self.run_where),
+            ["drawn slice", "slice on screen"],
+        )
+        tooltip("The channel and z-plane a drawn ROI's mean trace is read from.")
+        if moved:
+            self.run_where = RUN_WHERE[index]
+        listed = self.listed_drawn()
+        why = "no drawn ROIs listed" if not listed else self.trace_disabled(listed[0])
+        imgui.begin_disabled(why is not None)
+        if imgui.button("trace again##roi_trace_all"):
+            self.trace_in_view()
+        imgui.end_disabled()
+        tooltip(why or f"Trace the {len(listed)} listed ROIs, each on {self._where_label()}.")
         if self.dff is None:
             self.dff = replace(
                 trace_profile(rows[0].engine).dff if rows else DffSettings()
