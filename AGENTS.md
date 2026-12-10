@@ -601,7 +601,9 @@ pipelines use the same path; nothing is hardcoded by name.
   the viewer shows (the recording on screen, the slice its sliders are on);
   `open_pipeline(..., seed=True)` calls it first, and `quick_pipelines(host)` lists
   the pipelines that apply and set it, which is how the MESc tab header and `Shift+P`
-  offer "vnoiser on MUnit_3" without naming a pipeline.
+  offer "vnoiser on MUnit_3" without naming a pipeline. `start()` runs the
+  selection as it stands without the tab on screen and returns False when the user
+  has to set something first.
 
 ### 7.3 Input contract
 
@@ -683,7 +685,8 @@ block start), and showing a scan of another layout brings its table; `mbo vnoise
 reads the layout of `--unit` (`read_domains(path, scans)`). The dashboard adds each
 whole-ROI domain of the unit's layout as a row (`domain_means`: the lines' means
 weighted by pixel count, the mean of every pixel; a pixel rule needs a pixel read
-and is left out), colours a picked domain's lines on the tissue and shows the
+and is left out), gives every row the unit's newest vnoiser run denoised that trace
+as its `denoised (vnoiser)` kind, colours a picked domain's lines on the tissue and shows the
 scan's block; `mesc_reference.roi_domains` reads the layout before the newest run.
 The curation window orders recordings by scan or by domain and keeps to the
 blocks of one label (`Recording.block`, `labels`). A zarr run copies the previous
@@ -718,11 +721,18 @@ lines are the recording's own rows; `extra["source_unit"]`; a frame-window run
 carries `RoiTrace.frames`); `load_results` (Load into Traces,
 `_adopt_finished_runs`, a `--pkl` PF folder) loads only the scan that processed the
 unit on screen. Domains never stand in for the recording: the ROI slider plots the
-line's own mean (`StandardTraces`) and the domain holding it is a line beside it in
-the same panel (`ManualRoiWidget._vnoiser_rows`, `_with_run_lines`), under the one
-kind combo, which leaves out a row without the kind picked; picking a domain in the trace
-table moves the slider to its first line. The Traces tab starts no run; a run the
-vnoiser tab started loads
+line's own mean (`StandardTraces`) and a run's denoised trace of that line, drawn ROI
+or algo ROI is a kind of the ROI's own row (`denoised (vnoiser)`,
+`ManualRoiWidget._attach_run_kinds`, `RoiTrace.put`); a domain of several lines is
+a line beside it in the same panel (`_vnoiser_rows`, `_with_run_lines`). Under the
+one kind combo a row without the denoised kind picked shows the kind it is made
+from (`denoised_source`), dimmed, and a row without another kind is left out; picking a domain in the trace
+table moves the slider to its first line. The Traces panel's `Run vnoiser` button
+(`_draw_quick_runs`: one per `quick_pipelines` entry) seeds the tab from the view,
+where the rows on the plot are the run (`plotted_rois`: their lines, their drawn
+and algo ROIs as mask domains named `drawn_domain_name` / `algo_domain_name`), and
+starts it (`PipelineWidget.start`), opening the tab only when something is missing;
+a run loads
 into the Traces tab when its worker finishes (`VnoiserPipelineWidget.poll` →
 `_load_traces`, which turns Manual ROI Labeling on).
 
@@ -1008,7 +1018,8 @@ re-exported from `gui/manual_roi` and listed in its `__all__`.
   measured a real `Fneu` (`suite2p`, `mean`; never `masknmf`, whose `Fneu` is zeros),
   `neuropil` and `SUBTRACTED` with its `neuropil_coeff`. A denoised trace is named
   by what made it (`denoised_kind`: `denoised (vnoiser)`): a row carrying a
-  `denoised` trace offers it under its pipeline's name with no code, and
+  `denoised` trace offers it under its pipeline's name with no code, a row another
+  pipeline measured carries it under that name in `kinds`, and
   `register_denoiser(name, source, compute, engines)` adds one stored under another
   kind (`masknmf`: its `raw`) or computed here from a displayed kind (`gaussian`:
   `smoothed` dF/F over `DffSettings.sigma_s`). A row carries every kind in
@@ -1033,7 +1044,8 @@ re-exported from `gui/manual_roi` and listed in its `__all__`.
   when given, else from where it was drawn. The widget's `run_where` is `drawn` or
   `screen` (the slice on screen when tracing starts). Mean traces are measured by
   `annotation/measure.measure_mean` through `arrays/plane.PlaneMovie`. The ROI tool
-  runs no pipeline: pipelines run from the Process tab, and their results files load
+  holds no pipeline: pipelines run from the Process tab or the Traces panel's run
+  buttons (§7.3), and their results files load
   as derived sets (`roi_runs.DerivedSet`, `roi_runs.unit_trace`).
 - **masknmf's curation viewer.** The ROI tool is laid out, keyed and styled as
   masknmf's `SingleSessionDemixingVis`, drawn with `masknmf.visualization.imgui`

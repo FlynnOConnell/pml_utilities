@@ -385,3 +385,27 @@ def test_a_rows_unit_names_its_axis():
     row = RoiTrace(uid=1, engine="mean", F=F, extra={"unit": "photons"})
     assert y_label(row, "raw") == "F (photons)"
     assert y_label(row, "raw", True, False) == "F - mean (photons)"
+
+
+def test_a_row_carries_another_pipelines_denoised_trace_under_its_name():
+    raw = np.linspace(5.0, 6.0, 400, dtype=np.float32)
+    denoised = np.ones(400, np.float32)
+    line = RoiTrace(uid=0, member=3, fs=100.0, F=raw, extra={"line": 3})
+    bare = RoiTrace(uid=0, member=4, fs=100.0, F=raw, extra={"line": 4})
+    assert line.put("denoised (vnoiser)", denoised)
+    assert "denoised (vnoiser)" in available_kinds(line)
+    np.testing.assert_array_equal(display_trace(line, "denoised (vnoiser)"), denoised)
+    # a row the run never denoised shows what vnoiser denoises, its z-score
+    assert displayed_kind(bare, "denoised (vnoiser)") == "zscore"
+    np.testing.assert_array_equal(
+        display_trace(bare, "denoised (vnoiser)"), display_trace(bare, "zscore")
+    )
+
+
+def test_a_kind_read_over_a_frame_window_sits_on_the_rows_own_frames():
+    row = RoiTrace(uid=1, F=np.zeros(10, np.float32), frames=(2, 12, 1))
+    assert row.put("denoised (vnoiser)", np.arange(6, dtype=np.float32), (4, 10, 1))
+    placed = row.kinds["denoised (vnoiser)"]
+    np.testing.assert_array_equal(placed[2:8], np.arange(6))
+    assert np.isnan(placed[:2]).all() and np.isnan(placed[8:]).all()
+    assert not row.put("denoised (vnoiser)", np.zeros(3, np.float32), (20, 23, 1))

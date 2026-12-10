@@ -82,6 +82,25 @@ class RoiTrace:
             return self.norm
         return self.kinds.get(kind)
 
+    def put(self, kind: str, y, frames: tuple[int, int, int] | None = None) -> bool:
+        """Carry ``y`` under ``kind`` on the row's own frames, NaN where ``y`` has none.
+
+        ``frames`` is the window ``y`` was read over, None for the whole
+        recording. False, and nothing kept, when either is strided or binned
+        or the two share no frame.
+        """
+        n = self.n_frames
+        mine, theirs = self.frames or (0, n, 1), frames or (0, len(y), 1)
+        lo, hi = max(mine[0], theirs[0]), min(mine[0] + n, theirs[0] + len(y))
+        if mine[2] != 1 or theirs[2] != 1 or self.frame_average != 1 or hi <= lo:
+            return False
+        out = np.full(n, np.nan, np.float32)
+        out[lo - mine[0] : hi - mine[0]] = np.asarray(y, np.float32)[
+            lo - theirs[0] : hi - theirs[0]
+        ]
+        self.kinds[kind] = out
+        return True
+
     @property
     def key(self) -> tuple:
         if self.member is not None:

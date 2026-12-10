@@ -982,18 +982,9 @@ class ManualRoiWidget(
     def _give_run_kinds(self, trace) -> None:
         """Put the run's denoised trace of ``trace``'s ROI on the row as a kind of its own, NaN outside the frames the run read."""
         got = self._run_kinds.get(self._run_target(trace))
-        if got is None or trace.frame_average != 1:
-            return
-        kind, y, frames, _key = got
-        n = trace.n_frames
-        if frames != trace.frames:
-            if trace.frames is not None or frames[2] != 1 or frames[1] > n:
-                return
-            whole = np.full(n, np.nan, np.float32)
-            whole[frames[0] : frames[1]] = y
-            y = whole
-        if len(y) == n:
-            trace.kinds[kind] = y
+        if got is not None:
+            kind, y, frames, _key = got
+            trace.put(kind, y, frames)
 
     def _attach_run_kinds(self, results, rows) -> None:
         """Hand each one-line ROI of a run its denoised trace as a kind of the ROI's own row.
