@@ -46,11 +46,10 @@ def test_display_kinds_are_the_results_trace_kinds_and_the_one_computed_here():
 
 
 def test_profiles_say_who_measured_a_neuropil():
-    # suite2p measured a real Fneu, the mean engine reads a neuropil ring;
+    # suite2p measured a real Fneu; a mask mean is shown as measured,
     # masknmf's Fneu is zeros and the vnoiser pipeline has none
     assert [p for p, prof in TRACE_PROFILES.items() if SUBTRACTED in prof.kinds] == [
-        "suite2p",
-        "mean",
+        "suite2p"
     ]
     assert trace_profile("vnoiser").default == "denoised"
     assert trace_profile("computed from channel 0") is DEFAULT_TRACE_PROFILE
@@ -70,7 +69,7 @@ def test_registering_a_profile_makes_it_the_engines_own():
 
 def test_suite2p_rows_plot_the_lsp_recipe():
     row = RoiTrace(uid=1, engine="suite2p", F=F, Fneu=FNEU)
-    assert available_kinds(row) == ("dff", "zscore", "raw", "neuropil", SUBTRACTED)
+    assert available_kinds(row) == ("dff", "zscore", "raw", "neuropil", SUBTRACTED, "denoised (gaussian)")
     assert displayed_kind(row) == "dff" and y_label(row) == "dF/F (%)"
     # a dF/F computed here is taken of the neuropil-subtracted trace
     corr = F - 0.7 * FNEU
@@ -87,7 +86,7 @@ def test_suite2p_rows_plot_the_lsp_recipe():
     )
     # a run that z-scored its norm_traces shows them as a z-score, not a dF/F
     scored = RoiTrace(uid=1, engine="suite2p", F=F, kinds={"zscore": norm})
-    assert available_kinds(scored) == ("dff", "zscore", "raw")
+    assert available_kinds(scored) == ("dff", "zscore", "raw", "denoised (gaussian)")
     np.testing.assert_array_equal(display_trace(scored, "zscore"), norm)
     assert y_label(scored, "zscore") == "z-score"
 
@@ -108,9 +107,16 @@ def test_the_raw_trace_its_neuropil_and_their_difference_are_three_kinds():
         "dff",
         "zscore",
         "raw",
+        "denoised (gaussian)",
     )
     masknmf = RoiTrace(uid=1, engine="masknmf", F=F, Fneu=np.zeros(4))
-    assert available_kinds(masknmf) == ("dff", "zscore", "raw")
+    assert available_kinds(masknmf) == (
+        "dff",
+        "denoised (masknmf)",
+        "denoised (gaussian)",
+        "zscore",
+        "raw",
+    )
     f0 = float(np.percentile(F, 20))
     np.testing.assert_allclose(display_trace(masknmf), (F - f0) / f0 * 100.0, rtol=1e-5)
     spikes = RoiTrace(uid=1, engine="suite2p", F=F, kinds={"spikes": FNEU})
@@ -123,19 +129,19 @@ def test_vnoiser_rows_show_the_curated_trace_first_and_dff_in_percent():
     row = RoiTrace(
         uid=0, member=0, engine="vnoiser", norm=dff, kinds={"denoised": denoised}
     )
-    assert available_kinds(row) == ("denoised", "dff")
+    assert available_kinds(row) == ("denoised (vnoiser)", "denoised (gaussian)", "dff")
     np.testing.assert_array_equal(display_trace(row), denoised)
-    assert y_label(row) == "denoised"
+    assert y_label(row) == "denoised (vnoiser)"
     # the pipeline stores dfof_raw as a fraction; the panel shows percent
     np.testing.assert_allclose(display_trace(row, "dff"), dff * 100.0)
     # a kind the row lacks falls back to the default, and the label follows
     assert (
-        displayed_kind(row, "zscore") == "denoised"
-        and y_label(row, "zscore") == "denoised"
+        displayed_kind(row, "zscore") == "denoised (vnoiser)"
+        and y_label(row, "zscore") == "denoised (vnoiser)"
     )
     # a line's raw means: counts, and a dF/F computed over the rolling baseline
     line = RoiTrace(uid=0, member=1, engine="vnoiser", F=F, fs=1000.0)
-    assert available_kinds(line) == ("dff", "zscore", "raw")
+    assert available_kinds(line) == ("denoised (gaussian)", "dff", "zscore", "raw")
     assert y_label(line, "raw") == "F (counts)"
     expected = dfof_maxmin(F[None, :], 1000.0, 5.0, 0.05)[0] * 100.0
     np.testing.assert_allclose(display_trace(line, "dff"), expected)
@@ -144,7 +150,8 @@ def test_vnoiser_rows_show_the_curated_trace_first_and_dff_in_percent():
 
 def test_mean_rows_use_the_rolling_baseline_when_they_know_their_rate():
     row = RoiTrace(uid=1, engine="mean", F=F, Fneu=FNEU, fs=10.0)
-    corr = F - 0.7 * FNEU
+    # a ring measured around the mask is never subtracted
+    corr = F
     expected = dfof_maxmin(corr[None, :], 10.0, 5.0, 0.05)[0] * 100.0
     np.testing.assert_allclose(display_trace(row), expected)
     # without fs the rolling window has no size: the percentile baseline instead
@@ -208,7 +215,7 @@ def test_a_mask_trace_deflected_is_the_mask_mean_of_the_deflected_movie():
 
 
 def test_what_was_measured_from_the_pixels_follows_the_deflection():
-    trace = RoiTrace(uid=1, engine="mean", F=F, Fneu=FNEU)
+    trace = RoiTrace(uid=1, engine="suite2p", F=F, Fneu=FNEU)
     measured = {"raw": F, "neuropil": FNEU, SUBTRACTED: F - 0.7 * FNEU}
     for (subtract, invert), expected in DEFLECTIONS.items():
         for kind, y in measured.items():

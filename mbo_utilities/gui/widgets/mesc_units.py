@@ -637,8 +637,8 @@ class MescTabWidget(Widget):
             # every pipeline that can set itself to the unit on screen gets a
             # button here; the pipeline decides, the tab names none
             for cls in quick_pipelines(self.parent):
-                same_line_if_fits(button_width(f"{cls.name} on {unit_name}"))
-                if imgui.button(f"{cls.name} on {unit_name}##quick_{cls.name}"):
+                same_line_if_fits(button_width(cls.name))
+                if imgui.button(f"{cls.name}##quick_{cls.name}"):
                     open_pipeline(self.parent, cls.name, seed=True)
                 set_tooltip(
                     f"Open {cls.name} in the Process tab, set to {unit_name} and the "

@@ -212,7 +212,7 @@ class ManualRoiWidget(
         self.status = "draw (a) a region, add it as an ROI (r)"
         self._save_error: str | None = None
         self._run_error: str | None = None
-        # (roi, uid, z, c) or (line, z, c) -> (kind, trace, frames, run row key): a run's denoised trace of that ROI
+        # (roi, uid, z, c), (algo, set, k) or (line, z, c) -> (kind, run row): the run's row of that ROI
         self._run_kinds: dict[tuple, tuple] = {}
         self._save_suffix = (
             ""  # "<nz>x<ny>x<nx>" when the saved rois zarr is for another shape
@@ -905,7 +905,16 @@ class ManualRoiWidget(
                     continue
                 rows = self._line_unit_rows(results, unit, file, with_members=False)
                 if rows:
-                    self.traces.drop_source(f"{file.name}/{unit.name}")
+                    # the newest run of a pipeline is the one on the table: an earlier one's rows go
+                    for earlier in {
+                        t.source
+                        for t in self.traces
+                        if t.engine == results.pipeline and t.extra.get("unit") == unit.name
+                    }:
+                        self.traces.drop_source(earlier)
+                    self._run_kinds = {}
+                    for trace in self.traces:
+                        trace.kinds.pop(denoised_kind(results.pipeline), None)
                     for trace in rows:
                         self.traces.add(trace)
                     self._attach_run_kinds(results, rows)
@@ -980,11 +989,23 @@ class ManualRoiWidget(
         return None
 
     def _give_run_kinds(self, trace) -> None:
-        """Put the run's denoised trace of ``trace``'s ROI on the row as a kind of its own, NaN outside the frames the run read."""
+        """Put the run's denoised trace of ``trace``'s ROI on the row as a kind of its own, NaN outside the frames the run read.
+
+        A row on another time base (read under frame averaging, or over other
+        frames) first takes the run's own raw trace of the ROI, every frame
+        the run read, so the two share a clock.
+        """
         got = self._run_kinds.get(self._run_target(trace))
-        if got is not None:
-            kind, y, frames, _key = got
-            trace.put(kind, y, frames)
+        if got is None:
+            return
+        kind, run = got
+        y = run.array(DENOISED)
+        if not trace.put(kind, y, run.frames) and run.F is not None:
+            trace.F, trace.Fneu, trace.norm = run.F, None, None
+            trace.kinds = {}
+            trace.fs, trace.frames, trace.frame_average = run.fs, run.frames, 1
+            trace.extra.pop("tp_indices", None)
+            trace.put(kind, y, run.frames)
 
     def _attach_run_kinds(self, results, rows) -> None:
         """Hand each one-line ROI of a run its denoised trace as a kind of the ROI's own row.
@@ -1017,10 +1038,10 @@ class ManualRoiWidget(
                 if not made:
                     continue
                 target = made[0]
-            self._run_kinds[target] = (kind, y, row.frames, row.key)
+            self._run_kinds[target] = (kind, row)
         for trace in self.traces:
             self._give_run_kinds(trace)
-        if self._run_kinds:
+        if any(kind in trace.kinds for trace in self.traces):
             self.kind = kind
         self._traces_changed()
 

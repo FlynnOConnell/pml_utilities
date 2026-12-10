@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from mbo_utilities.annotation import DENOISED
 from mbo_utilities.gui.roi._shared import PIXEL_RADIUS
 
 
@@ -11,8 +12,16 @@ class TraceTableMixin:
     """The trace rows behind the ROIs table: the ones listed, their cells and stats."""
 
     def _line_rows(self) -> list[tuple]:
-        """Trace keys the ROIs table pins over its ROI rows: every row that stands for no drawn or algo ROI (a scanned line, a results file's domain), a line's only on its slice while the plane filter is on."""
+        """Trace keys the ROIs table pins over its ROI rows: every row that stands for no drawn or algo ROI (a scanned line, a results file's domain of several lines), a line's only on its slice while the plane filter is on."""
         z, c = self.slice.z, self.slice.c
+        # a run's row of an ROI whose own row carries the run's trace is that row, not another
+        joined = {
+            run.key
+            for target, (kind, run) in self._run_kinds.items()
+            if any(
+                kind in t.kinds for t in self.traces if self._run_target(t) == target
+            )
+        }
         out = []
         for key in self.traces.keys:
             trace = self.traces.get(key)
@@ -20,6 +29,7 @@ class TraceTableMixin:
                 trace.stands_for_roi
                 or trace.source == "pixel"
                 or self._set_by_name(trace.source) is not None
+                or key in joined
             ):
                 continue
             if (
@@ -136,12 +146,27 @@ class TraceTableMixin:
             return []
         return [t.key for t in self.traces.for_roi(self.store.rois[index].uid)]
 
+    def _denoised_tag(self, keys) -> str:
+        """`` · vnoiser`` when a row among ``keys`` carries that pipeline's denoised trace of the ROI."""
+        made = dict.fromkeys(
+            kind[len(DENOISED) + 2 : -1]
+            for key in keys
+            if key in self.traces
+            for kind in self.traces.get(key).kinds
+            if kind.startswith(f"{DENOISED} (")
+        )
+        return "".join(f" · {name}" for name in made)
+
     def _format_cell(self, name: str, item) -> str:
         """One cell of the ROIs table; ``item`` is a row, a pixel average's key, or ``("trace", key)`` for a line row."""
         if isinstance(item, tuple) and item[0] == "trace":
             _shown, z, _c, engine, source = self._trace_cells(item[1])
             if name == "source":
-                return source or engine
+                trace = self.traces.get(item[1])
+                scanned = trace is not None and trace.engine == "mean" and "line" in trace.extra
+                if trace is not None and "unit" in trace.extra:
+                    return trace.engine
+                return ("scan" if scanned else source or engine) + self._denoised_tag([item[1]])
             if name == "z":
                 return z
             if name == "peak":
@@ -156,14 +181,18 @@ class TraceTableMixin:
             )
         si, k = self.rows[item]
         if name == "label":
+            if si < 0 and self.store.rois[k].note:
+                return self.store.rois[k].note
             return self.classes.name_of(item) if self.classes.labels[item] >= 0 else ""
         if name == "source":
             # the algorithm, not the run name: the source filter lists run names
             if si < 0:
-                return "drawn"
+                keys = [t.key for t in self.traces.for_roi(self.store.rois[k].uid)]
+                return "drawn" + self._denoised_tag(keys)
             s = self.derived[si]
             algo = s.algo or s.name
-            return f"{algo} · promoted" if (s.name, k) in self._promoted else algo
+            algo = f"{algo} · promoted" if (s.name, k) in self._promoted else algo
+            return algo + self._denoised_tag(self._member_keys(si, k))
         if name == "z":
             z = self.store.rois[k].plane if si < 0 else self.derived[si].z
             return self._plane_label(z)

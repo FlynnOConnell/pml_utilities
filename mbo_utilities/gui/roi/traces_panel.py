@@ -34,7 +34,6 @@ from mbo_utilities.gui.roi._shared import (
     _TRACE_MODES,
     BEHAVIOR_PLOT_HEIGHT,
     NOISE_LABELS,
-    RUN_WHERE,
     traces_panel_height,
 )
 from mbo_utilities.annotation.domains import drawn_domain_name
@@ -52,13 +51,15 @@ class TracesPanelMixin:
     """masknmf's TracePlot over the viewer's frames, with the motion and behavior rows."""
 
     def _trace_label(self, trace: RoiTrace) -> str:
-        """Legend text for one row: the engine, then where it was read when
+        """Legend text for one row: its ROI, the engine when it is not the mask mean, then where it was read when
         that is not where the ROI was drawn, then a frame window.
         """
         if not trace.stands_for_roi:
             return trace.name
-        parts = [trace.engine]
         index = self.store.uid_index(trace.uid)
+        parts = [trace.engine] if index is None else [f"ROI {index}"]
+        if index is not None and trace.engine != "mean":
+            parts.append(trace.engine)
         if index is not None:
             if trace.z != self.store.roi_z(index):
                 parts.append(self._axis_tag("z", trace.z))
@@ -239,21 +240,28 @@ class TracesPanelMixin:
         return holding, runs[run], run
 
     def _with_run_lines(self, target):
-        """``target`` (``_plot_lines``) with the rows of the vnoiser run that hold the ROI on screen added to its lines."""
-        if not self.show_traces:
+        """``target`` (``_plot_lines``) with the run's rows that hold a scan line on the plot added beside it; nothing is added to an empty plot or to another ROI's."""
+        if not self.show_traces or target is None:
             return target
-        holding, _every, _run = self._vnoiser_rows()
-        header, lines = (
-            (self._axis_tag("z", int(self.slice.z or 0)), [])
-            if target is None
-            else target
-        )
+        header, lines = target
         have = {key for _label, key, _rgb in lines}
+        plotted = {
+            where[1]
+            for key in have
+            if (where := self._run_target(self.traces.get(key))) is not None
+            and where[0] == "line"
+        }
+        holding = [
+            t
+            for t in self._vnoiser_rows()[1]
+            if plotted & set(t.extra.get("lines") or [t.extra.get("line", t.z)])
+        ]
         # a run row whose trace an ROI's own row on the plot already carries
         have |= {
-            self._run_kinds[target][3]
+            self._run_kinds[target][1].key
             for key in list(have)
             if (target := self._run_target(self.traces.get(key))) in self._run_kinds
+            and self._run_kinds[target][0] in self.traces.get(key).kinds
         }
         lines = list(lines)
         for t in holding:
@@ -385,11 +393,12 @@ class TracesPanelMixin:
             for i, key in enumerate(keys):
                 trace = self.traces.get(key)
                 _v, shown = self._trace_shown(key)
-                label = (
-                    f"{shown} · {self._trace_label(trace)}"
-                    if trace.stands_for_roi
-                    else f"{trace.source} · {shown}"
-                )
+                if trace.stands_for_roi:
+                    label = self._trace_label(trace)
+                elif "line" in trace.extra:
+                    label = shown
+                else:
+                    label = f"{trace.source} · {shown}"
                 rgb = (
                     GROUP_COLORS[i % len(GROUP_COLORS)]
                     if len(keys) > 1
@@ -534,7 +543,7 @@ class TracesPanelMixin:
             imgui.same_line(0, em(0.4))
             if imgui.small_button("Trace##trace_settings"):
                 self._trace_settings_open = not self._trace_settings_open
-            tooltip("Mean subtraction, inversion, the slice a drawn ROI is read from, and the dF/F and z-score settings.")
+            tooltip("Mean subtraction, inversion, and the dF/F and z-score settings.")
             below = imgui.get_item_rect_max().y + imgui.get_style().item_spacing.y
             self._draw_trace_settings(rows, imgui.ImVec2(imgui.get_item_rect_min().x, below))
         self._draw_quick_runs()
@@ -660,23 +669,6 @@ class TracesPanelMixin:
             if moved:
                 setattr(self, attr, "on" if on else "off")
                 changed = True
-        imgui.separator_text("drawn ROIs")
-        imgui.set_next_item_width(em(12))
-        moved, index = imgui.combo(
-            "read from##roi_where",
-            RUN_WHERE.index(self.run_where),
-            ["drawn slice", "slice on screen"],
-        )
-        tooltip("The channel and z-plane a drawn ROI's mean trace is read from.")
-        if moved:
-            self.run_where = RUN_WHERE[index]
-        listed = self.listed_drawn()
-        why = "no drawn ROIs listed" if not listed else self.trace_disabled(listed[0])
-        imgui.begin_disabled(why is not None)
-        if imgui.button("trace again##roi_trace_all"):
-            self.trace_in_view()
-        imgui.end_disabled()
-        tooltip(why or f"Trace the {len(listed)} listed ROIs, each on {self._where_label()}.")
         if self.dff is None:
             self.dff = replace(
                 trace_profile(rows[0].engine).dff if rows else DffSettings()

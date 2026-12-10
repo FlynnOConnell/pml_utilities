@@ -111,13 +111,14 @@ class DomainFile:
         return listed or next((lay for lay in self.layouts if not lay.scans), None)
 
     def roi_names(self, scan) -> dict[int, str]:
-        """``{roi: domain}`` in ``scan``'s layout; an ROI in several domains takes the last."""
+        """``{roi: domain}`` in ``scan``'s layout, of the domains that take whole ROIs; an ROI in several takes the last."""
         layout = self.layout_of(scan)
         if layout is None:
             return {}
         return {
             int(roi): d.name
             for d in domains_from_json(layout.domains)
+            if d.pixels == "all"
             for roi in d.rois
         }
 
@@ -309,8 +310,8 @@ def write_roi_name(fpath, unit, roi: int, name: str, n_rois: int, scans=(), root
 
 
 def drawn_domain_name(record) -> str:
-    """The domain a drawn ROI is run as: its note, else ``drawn<uid>``."""
-    return (record.note or "").strip() or f"drawn{record.uid}"
+    """The domain a drawn ROI is run as, ``uid<uid>``: its id in the store, which a new label or a deleted neighbour never changes."""
+    return f"uid{int(record.uid)}"
 
 
 def line_label(roi: int, names: dict[int, str]) -> str:

@@ -170,10 +170,10 @@ TRACE_PROFILES: dict[str, TraceProfile] = {
         unit="counts",
         denoised_of="zscore",
     ),
-    # the ROI tool's mask means (with a neuropil ring for a drawn ROI) and a MESc unit's line and patch means
+    # the ROI tool's mask means and a MESc unit's line and patch means
     "mean": TraceProfile(
         pipeline="mean",
-        kinds=("dff", "zscore", "raw", "neuropil", SUBTRACTED),
+        kinds=("dff", "zscore", "raw"),
         default="dff",
     ),
 }

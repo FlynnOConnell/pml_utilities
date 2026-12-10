@@ -756,7 +756,7 @@ class TestImguiWindows:
         assert not errors, errors[0]
         seen = set(children.seen) | set(texts.seen)
         # masknmf's Curation tab sections, then this tool's
-        assert {"OVERLAY", "SELECTION", "LABELS", "TRACE"} <= seen
+        assert {"OVERLAY", "SELECTION", "LABELS"} <= seen
         assert "##roi_curation_tab" in seen
 
     def test_the_roi_keys_are_taken_from_the_viewer(self, widget):
@@ -1593,7 +1593,7 @@ class TestTracesTab:
         assert widget.trace_sel == {rows[1], rows[2]}
         widget._table_shift(("trace", rows[0]))
         assert widget.trace_sel == set(rows)
-        assert widget._format_cell("source", ("trace", rows[0])) == "MUnit_0 lines"
+        assert widget._format_cell("source", ("trace", rows[0])) == "scan"
         # a click on the one picked row unpicks it, and a mask click takes the plot back
         widget._table_select(("trace", rows[1]))
         widget._table_select(("trace", rows[1]))
@@ -1805,7 +1805,7 @@ class TestTracesTab:
         widget.select_roi(0)
         header, lines = widget._plot_lines()
         assert header == "ROI 0"
-        assert [label for label, _key, _rgb in lines] == ["mean", "mean c2", "suite2p"]
+        assert [label for label, _key, _rgb in lines] == ["ROI 0", "ROI 0 c2", "ROI 0 suite2p"]
 
     def test_deleting_a_derived_trace_row_marks_the_component(self, widget):
         widget._add_derived(
@@ -2593,14 +2593,12 @@ class TestTracePlotView:
         (AGENTS.md §7.6, Trace display).
         """
         rows = [widget.traces.get(k) for k in self._two_traces(widget)]
-        # quick traces are mean-engine rows with a neuropil ring, the same
-        # measurement as a mean run, so the neuropil kinds are on offer
+        # quick traces are mask means, shown as measured: no neuropil kinds
         assert widget.kind_options(rows) == (
             "dff",
+            "denoised (gaussian)",
             "zscore",
             "raw",
-            "neuropil",
-            "raw - neuropil",
         )
         assert widget.plot_y_label(rows) == "dF/F (%)"
         s2p = RoiTrace(
@@ -2622,19 +2620,24 @@ class TestTracePlotView:
         # rows of two pipelines: every kind either has, in selector order
         assert widget.kind_options([s2p, volt]) == (
             "dff",
-            "denoised",
+            "denoised (gaussian)",
+            "denoised (vnoiser)",
             "zscore",
             "raw",
             "neuropil",
             SUBTRACTED,
         )
-        assert widget.kind_options([volt]) == ("dff", "denoised")
-        assert widget.plot_y_label([volt]) == "denoised"
+        assert widget.kind_options([volt]) == (
+            "dff",
+            "denoised (vnoiser)",
+            "denoised (gaussian)",
+        )
+        assert widget.plot_y_label([volt]) == "denoised (vnoiser)"
         widget.kind = "dff"
         assert widget.plot_y_label([s2p, volt]) == "dF/F (%)"
         # a kind one row lacks: that row keeps its default and the label says both
         widget.kind = "raw"
-        assert widget.plot_y_label([s2p, volt]) == "F (a.u.) / denoised"
+        assert widget.plot_y_label([s2p, volt]) == "F (a.u.) / denoised (vnoiser)"
         widget.kind = None
         # the display cache follows the kind
         widget.kind = "raw"
@@ -2651,6 +2654,7 @@ class TestTracePlotView:
         widget.select_trace(s2p.key)
         assert widget.kind_options([s2p]) == (
             "dff",
+            "denoised (gaussian)",
             "zscore",
             "raw",
             "neuropil",
@@ -3138,11 +3142,11 @@ class TestSliderRoles:
             np.testing.assert_allclose(
                 trace.F, expected[:, mask].mean(axis=1), rtol=1e-5
             )
-            assert w._trace_label(trace) == "mean"
+            assert w._trace_label(trace) == "ROI 0"
             other = RoiTrace(
                 uid=w.store.rois[0].uid, z=1, c=0, F=np.ones(4, np.float32)
             )
-            assert w._trace_label(other) == "mean ROI 2 Channel 1"
+            assert w._trace_label(other) == "ROI 0 ROI 2 Channel 1"
         finally:
             iw.close()
 
@@ -3152,7 +3156,7 @@ class TestSliderRoles:
         other = RoiTrace(
             uid=cwidget.store.rois[0].uid, z=1, c=1, F=np.ones(4, np.float32)
         )
-        assert cwidget._trace_label(other) == "mean z2 c2"
+        assert cwidget._trace_label(other) == "ROI 0 z2 c2"
 
 
 class _DeflectingHost(_StubHost):
