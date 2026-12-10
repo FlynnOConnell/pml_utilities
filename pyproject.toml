@@ -67,6 +67,7 @@ gui = [
 	"scikit-image",
 	"imageio",
 	"psutil>=7.0",
+	"av>=14",
 ]
 qt = ["pyqt6>=6.7"]
 video = ["imageio[ffmpeg]"]

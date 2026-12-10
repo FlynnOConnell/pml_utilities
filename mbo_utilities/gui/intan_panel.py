@@ -141,6 +141,7 @@ class IntanPanel:
         self.video: tuple[CameraVideo, np.ndarray] | None = None
         # set by the host: draws a (Y, X) uint8 frame into a texture of its backend and returns the ImTextureRef
         self.texture = None
+        self.video_note = "no camera video with a trigger line on this recording"
         self._frame: tuple | None = None
         self._new_difference = ["", "", ""]
         self._loaded: dict[int | str, tuple[MinMaxPyramid | Samples, dict | None]] = {}
@@ -243,10 +244,14 @@ class IntanPanel:
         """Put the camera files beside the recording on the digital line with as many pulses as they have frames: each table column, and the first video."""
         self._tables = {}
         for path in find_camera_files(self.arr.filenames[0], VIDEO_SUFFIXES):
-            video = CameraVideo(path)
+            try:
+                video = CameraVideo(path)
+            except ImportError as e:
+                self.video_note = str(e)
+                break
             line = counted_line(lines, video.n_frames)
             if line is None:
-                logger.warning(f"{path.name}: no single digital input has {video.n_frames} pulses; the video is not shown")
+                self.video_note = f"{path.name}: no single digital input has {video.n_frames} pulses"
                 video.close()
                 continue
             self.video = video, lines[line]["edges"][: video.n_frames] / self.arr.fs
@@ -494,7 +499,7 @@ class IntanPanel:
     def draw_video(self) -> None:
         """The camera's frame at ``cursor``, fitted to the space left, over its frame number and time."""
         if self.video is None or self.texture is None or self.cursor is None:
-            imgui.text_disabled("no camera video with a trigger line on this recording")
+            imgui.text_disabled(self.video_note)
             return
         video, times = self.video
         k = int(np.clip(np.searchsorted(times, self.cursor, side="right") - 1, 0, len(times) - 1))
