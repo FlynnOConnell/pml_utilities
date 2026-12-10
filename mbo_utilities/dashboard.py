@@ -348,7 +348,8 @@ def load_rows(
     registration files in its ROI folder, when it has any. The newest vnoiser
     run of the unit on that channel gives each row it denoised that trace as
     its ``denoised (vnoiser)`` kind: a mask domain the drawn ROI of its name,
-    a one-line domain the line, a whole-ROI domain of several the domain row.
+    a one-line domain the line, a whole-ROI domain of several the domain row;
+    an ROI only the run measured (an algo ROI, a pixel rule) is a row of its own.
 
     The traces are cached under ``~/.mbo/cache/dashboard``; nothing is
     written beside the data. ``progress(i, k, seconds)`` follows each ROI of
@@ -513,12 +514,27 @@ def load_rows(
                 for r in rows
                 if r.source == DOMAIN_SOURCE and r.extra["lines"] == members
             ]
-        for row in taking:
-            row.put(
-                denoised_kind(results.pipeline),
-                denoised[k],
-                None if window is None else (*window, 1),
+        frames = None if window is None else (*window, 1)
+        if not taking and "raw" in run.traces:
+            # an ROI only the run measured (an algo ROI, a pixel rule): its own trace, a row of its own
+            own = RoiTrace(
+                uid=0,
+                member=name,
+                source=results.pipeline,
+                label=name,
+                fs=fs,
+                z=members[0],
+                c=int(channel),
+                F=np.asarray(run.traces["raw"][k], np.float32),
+                frames=frames,
+                extra={"unit": "photons", "lines": members},
             )
+            if start and frames is None:
+                own.F, own.frames = own.F[start:stop], (start, stop, 1)
+            rows.append(own)
+            taking = [own]
+        for row in taking:
+            row.put(denoised_kind(results.pipeline), denoised[k], frames)
     return rows
 
 
