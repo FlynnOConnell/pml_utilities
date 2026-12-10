@@ -68,3 +68,13 @@ def recording_train(
     if len(found) > 1 and near is None:
         return None
     return min(found, key=lambda span: abs(span[1] - (near or 0.0)), default=None)
+
+
+def counted_line(lines: dict, n: int, tolerance: int = 1) -> str | None:
+    """The digital line whose pulses number ``n``, give or take ``tolerance`` (a camera's trigger for ``n`` frames).
+
+    ``lines`` is :func:`pulse_trains` of each line by name. None when no
+    line fits or several do.
+    """
+    found = [line for line, trains in lines.items() if abs(len(trains["edges"]) - n) <= tolerance]
+    return found[0] if len(found) == 1 else None
