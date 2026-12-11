@@ -93,7 +93,7 @@ from mbo_utilities.results import (
 )
 from mbo_utilities.annotation.display import denoised_kind
 from mbo_utilities.annotation.domains import drawn_domain_name
-from mbo_utilities.annotation.paths import labels_path, roi_folder
+from mbo_utilities.annotation.paths import data_folder, labels_path, roi_folder, saved_file
 
 __all__ = [
     "BEHAVIOR_PLOT_HEIGHT",
@@ -889,7 +889,10 @@ class ManualRoiWidget(
             if isinstance(src, MescArray)
             else None
         )
-        own = self.fpath is not None and roi_folder(self.fpath) in (file, file.parent)
+        own = self.fpath is not None and (
+            data_folder(self.fpath) in (file, file.parent)
+            or file.is_relative_to(roi_folder(self.fpath, self.root))
+        )
         algo = (
             detection_algo(results.metadata)
             if results.metadata and results.pipeline in ("suite2p", "masknmf")
@@ -928,7 +931,7 @@ class ManualRoiWidget(
                     if plane_dir and Path(plane_dir).is_dir()
                     else (
                         file
-                        if file == roi_folder(self.fpath or "")
+                        if file == data_folder(self.fpath or "")
                         else file / unit.name
                     )
                     if results_pipeline(file) is None
@@ -1260,11 +1263,10 @@ class ManualRoiWidget(
     @property
     def folder(self) -> Path | None:
         """The folder this dataset's ROI work is saved in (``roi_folder``)."""
-        return None if self.fpath is None else roi_folder(self.fpath, self.root)
+        return None if self.fpath is None else roi_folder(self.fpath, self.root, self.tag)
 
     def _save_target(self) -> Path:
-        tag = "_".join(t for t in (self.tag, self._save_suffix) if t)
-        return labels_path(self.fpath, tag, self.root)
+        return labels_path(self.fpath, self.tag, self.root, self._save_suffix)
 
     def _restore(self):
         """Adopt the rois zarr saved for this data (the ROI folder, else beside the data): its ROIs, quick traces and run list.
@@ -1278,10 +1280,10 @@ class ManualRoiWidget(
             return
         found = None
         for target in dict.fromkeys(
-            (self._save_target(), labels_path(self.fpath, self.tag))
+            (self._save_target(), labels_path(self.fpath, self.tag, self.root))
         ):
-            if target.exists():
-                found = target
+            found = saved_file(target, self.fpath, self.root)
+            if found is not None:
                 break
         if found is None:
             return
@@ -1365,7 +1367,7 @@ class ManualRoiWidget(
         if results is None:
             if self.fpath is None:
                 return
-            own = roi_folder(self.fpath)
+            own = data_folder(self.fpath)
             if run_dir_complete(own) and not any(s.path == own for s in self.derived):
                 self.load_run(own)
             return

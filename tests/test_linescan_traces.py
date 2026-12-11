@@ -12,6 +12,8 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from mbo_utilities import preferences
+from mbo_utilities.annotation.paths import roi_folder
 
 pytest.importorskip("imgui_bundle")
 
@@ -158,7 +160,7 @@ def test_line_traces_are_one_external_set_following_the_roi_slider(viewer):
     assert not draw.errors, draw.errors[0]
     header, lines = roi._plot_lines()
     assert [(label, key) for label, key, _rgb in lines] == [
-        (f"{name} · ROI 5", ("member", name, 5))
+        ("ROI 5", ("member", name, 5))
     ]
 
     traces.close()
@@ -292,7 +294,7 @@ def test_patch_traces_attach_for_a_chessboard_unit(patch_viewer):
     # the label is the ROI alone; where it sits is a hover, not a number in its name
     assert first.label == "ROI 0"
     # a dF/F over a configurable baseline comes from the raw mean on the panel
-    assert available_kinds(first) == ("dff", "zscore", "raw")
+    assert available_kinds(first) == ("dff", "zscore", "raw", "denoised (gaussian)")
     dff = display_trace(first, "dff", DffSettings(method="percentile", percentile=10.0))
     assert dff is not None and dff.shape == (8,)
     traces.close()
@@ -399,7 +401,7 @@ def test_a_vnoiser_run_of_the_unit_is_a_panel_of_its_own(run_viewer):
     basal = next(t for t in rows if t.label == "basal1")
     assert soma.engine == "vnoiser" and soma.extra["lines"] == [0, 1, 2]
     assert soma.extra["source_unit"] == "MSession_0/MUnit_35"
-    assert available_kinds(soma)[0] == "denoised"
+    assert available_kinds(soma)[0] == "denoised (vnoiser)"
     np.testing.assert_allclose(
         display_trace(soma, "denoised", flip=True), -display_trace(soma, "denoised")
     )
@@ -435,15 +437,16 @@ def test_a_vnoiser_run_of_the_unit_is_a_panel_of_its_own(run_viewer):
     # the archive's PF run wrote only the denoised trace: under dF/F the line plots alone
     assert roi.kind == "dff" and "denoised (vnoiser)" in roi.kind_options([soma])
     assert [label for label, _y, _rgb in plot._lines[roi._traces_panel_name()]] == [
-        f"{name} · ROI 1"
+        "ROI 1"
     ]
     roi.kind = "denoised (vnoiser)"
     for _ in range(2):
         parent.image_widget.figure.canvas.draw()
     assert not draw.errors, draw.errors[0]
     plot = roi.trace_plot
-    assert plot.panels[-1] == "denoised (vnoiser)"
-    assert [label for label, _y, _rgb in plot._lines[plot.panels[-1]]] == ["soma (vnoiser)"]
+    # the line has no denoised trace, so it stays as the z-score the run denoised, beside the domain
+    assert plot.panels[-1] == "z-score / denoised (vnoiser)"
+    assert [label for label, _y, _rgb in plot._lines[plot.panels[-1]]][-1] == "soma (vnoiser)"
     # picking a domain in the table moves the slider to its first line
     roi.select_trace(soma.key)
     traces()
@@ -553,7 +556,7 @@ def test_a_vnoiser_run_reaches_its_panel_from_the_scan(single_patch_viewer):
         domains={"cell": {"rois": [0], "pixels": "bright"}},
         settings=settings,
     )
-    found = newest_results(Path(arr.filenames[0]).parent, "vnoiser")
+    found = newest_results(roi_folder(arr.filenames[0]) / "vnoiser", "vnoiser")
     assert found is not None and roi.load_run(found)
     holding, every, run = roi._vnoiser_rows()
     assert run == found and [t.label for t in holding] == ["cell"] == [
@@ -588,7 +591,7 @@ def test_a_named_line_carries_its_domain_in_its_row(viewer, monkeypatch):
     from mbo_utilities.gui import linescan_viewer
     from mbo_utilities.gui.linescan_viewer import attach_standard_traces
 
-    monkeypatch.setattr(linescan_viewer, "get_roi_folder", lambda: "")
+    monkeypatch.setattr(preferences, "get_roi_folder", lambda: "")
     parent, arr = viewer
     traces = attach_standard_traces(parent)
     if traces.job.idle:

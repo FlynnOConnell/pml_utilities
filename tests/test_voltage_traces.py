@@ -9,6 +9,7 @@ import json
 
 import numpy as np
 import pytest
+from mbo_utilities.annotation.paths import roi_folder
 from mbo_utilities.analysis.dff import BASELINES, baseline, dfof_zscore
 from mbo_utilities.analysis.roi_traces import (
     Domain,
@@ -472,7 +473,7 @@ def test_cli_runs_a_single_patch_without_a_domains_file(patch):
     )
     assert result.exit_code == 0, result.output
     assert "one domain per ROI (1)" in result.output
-    results = Results.read(newest_results(path.parent, "vnoiser"))
+    results = Results.read(newest_results(roi_folder(path) / "vnoiser", "vnoiser"))
     scan = results["scan4"]
     assert scan.roi_names == ["roi0"] and scan.n_timepoints == 5000
     assert results.source["domains"]["roi0"] == {

@@ -37,7 +37,6 @@ from mbo_utilities.masknmf.registration import (
     registration_path,
     unit_tag,
 )
-from mbo_utilities.preferences import get_roi_folder
 from mbo_utilities.reader import source_reader_kwargs
 
 DEVICES = ("auto", "cuda", "cpu")
@@ -127,12 +126,11 @@ class RegistrationPipelineWidget(PipelineWidget):
 
         self._ensure_state(arr)
         source, key = recording_id(arr)
-        root = get_roi_folder() or None
         # the worker opens the recording without the ROI picked here, so its planes are the recording's
         on_axis = recording_planes(arr)
         planes = [on_axis[z] + 1 for z in self._reg_z_parsed.final_indices]
         outputs = {
-            str(plane): str(registration_path(source, unit_tag(key), plane, root))
+            str(plane): str(registration_path(source, unit_tag(key), plane))
             for plane in planes
         }
         name = key.rsplit("/", 1)[-1] or source.rsplit("/", 1)[-1]
@@ -148,7 +146,7 @@ class RegistrationPipelineWidget(PipelineWidget):
                 "device": DEVICES[self.device],
             },
             description=f"Register {name}: {len(planes)} plane(s)",
-            output_path=str(registration_path(source, unit_tag(key), 1, root).parent),
+            output_path=str(registration_path(source, unit_tag(key)).parent),
         )
         if pid:
             self._jobs[pid] = (source, key)
@@ -234,7 +232,7 @@ class RegistrationPipelineWidget(PipelineWidget):
             imgui.text_colored(_DIM_COLOR, "registering ...")
 
         if time.monotonic() - self._files[0] >= 1.0:
-            self._files = (time.monotonic(), registration_files(arr, get_roi_folder() or None))
+            self._files = (time.monotonic(), registration_files(arr))
         files = self._files[1]
         imgui.begin_disabled(not files)
         changed, on = imgui.checkbox("Registered##registration_shown", self.parent.registered)

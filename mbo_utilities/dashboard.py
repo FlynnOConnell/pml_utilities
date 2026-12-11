@@ -308,12 +308,10 @@ def _drawn_store(path: Path, arr):
     another size.
     """
     from mbo_utilities.annotation.ngff import RoiFile
-    from mbo_utilities.preferences import get_roi_folder
-    from mbo_utilities.annotation.paths import labels_path
+    from mbo_utilities.annotation.paths import labels_path, saved_file, unit_tag
 
-    tag = str(arr.unit_key).strip("/").replace("/", "_")
-    rois = labels_path(path, tag, root=get_roi_folder() or None)
-    if not rois.exists():
+    rois = saved_file(labels_path(path, unit_tag(arr.unit_key)), path)
+    if rois is None:
         return None, None
     store = RoiFile.load(rois).store
     if (store.ny, store.nx) != (arr.ny, arr.nx):
@@ -369,7 +367,6 @@ def load_rows(
     from mbo_utilities.arrays import with_registration
     from mbo_utilities.lazy_array import base_array
     from mbo_utilities.masknmf.registration import registration_files
-    from mbo_utilities.preferences import get_roi_folder
     from mbo_utilities.reader import imread
     from mbo_utilities.results import unit_for_source, unit_frames
     from mbo_utilities.analysis.linescan import unit_roi_means
@@ -379,7 +376,7 @@ def load_rows(
     path = Path(path)
     arr = imread(path, unit=unit)
     store, rois = _drawn_store(path, arr)
-    files = registration_files(arr, get_roi_folder() or None) if registered else []
+    files = registration_files(arr) if registered else []
     arr = with_registration(arr, files)
     cache = _cache_path(path, unit, channel, rois, files)
     if cache.exists():
@@ -416,7 +413,7 @@ def load_rows(
     munit = unit.rsplit("/", 1)[-1]
     source = f"{munit} {'lines' if arr.metadata.get('mesc_layout') == 'packed' else 'patches'}"
     positions = getattr(base_array(arr), "line_positions", None) or []
-    found = find_domains(path, get_roi_folder() or None)
+    found = find_domains(path)
     book = DomainFile() if found is None else DomainFile.read(found)
     layout, names = book.layout_of(scan_of(munit)), book.roi_names(scan_of(munit))
     rows = []
@@ -475,7 +472,7 @@ def load_rows(
             )
         )
     if trim_s is None:
-        trim_s = trim_seconds(path, unit, get_roi_folder() or None)
+        trim_s = trim_seconds(path, unit)
     start, stop = trimmed_window(None, lines.shape[1], round(trim_s * fs))
     if start:
         for row in rows:

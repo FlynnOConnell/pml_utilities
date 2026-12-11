@@ -44,6 +44,7 @@ from mbo_utilities.analysis.roi_traces import (
     Domain,
     roi_geometry,
 )
+from mbo_utilities.annotation.paths import roi_folder
 from mbo_utilities.annotation.domains import (
     DomainFile,
     Layout,
@@ -99,7 +100,7 @@ from mbo_utilities.gui.widgets.pipelines.vnoiser_hints import (
 )
 from mbo_utilities.install import VNOISER_HINT
 from mbo_utilities.lazy_array import base_array
-from mbo_utilities.preferences import get_last_dir, get_roi_folder, set_last_dir
+from mbo_utilities.preferences import get_last_dir, set_last_dir
 from mbo_utilities.reader import widget_reader_kwargs
 from mbo_utilities.results import (
     EXCLUDED_DOMAINS,
@@ -776,14 +777,14 @@ class VnoiserPipelineWidget(PipelineWidget):
             imgui.text_disabled(f"Comment: {comment}")
 
     def _default_outdir(self) -> str:
-        """The folder a run of this format writes into: the file's own for a zarr run (the runner names the file), else the PF folder."""
+        """The folder a run of this format writes into: ``vnoiser`` in the file's output folder for a zarr run (the runner names the file), else the PF folder."""
         from mbo_utilities.vnoiser.pipeline import default_pf_dir
 
         mesc = self._mesc_path()
         if mesc is None:
             return ""
         if self.settings.runtime.output_format == "zarr":
-            return str(mesc.parent)
+            return str(roi_folder(mesc) / "vnoiser")
         arr = self._array()
         if isinstance(arr, ResultsArray) and arr.path.suffix != ".zarr":
             return str(arr.path)
@@ -1143,7 +1144,7 @@ class VnoiserPipelineWidget(PipelineWidget):
     def _read_book(self) -> DomainFile | None:
         """The file's domain file (:func:`find_domains`), or None when there is none or it does not read (the reason in ``_domain_error``)."""
         mesc = self._mesc_path()
-        found = None if mesc is None else find_domains(mesc, get_roi_folder() or None)
+        found = None if mesc is None else find_domains(mesc)
         if found is None:
             return None
         try:
@@ -1164,10 +1165,10 @@ class VnoiserPipelineWidget(PipelineWidget):
     def _load_domains_file(self) -> None:
         """The table of the first ticked scan's layout in the domain file, its scans and every block tick."""
         mesc = self._mesc_path()
-        found = find_domains(mesc, get_roi_folder() or None)
+        found = find_domains(mesc)
         if found is None:
             self._set_status(
-                f"No {domains_path(mesc, get_roi_folder() or None).name} yet: Save writes one.",
+                f"No {domains_path(mesc).name} yet: Save writes one.",
                 error=True,
             )
             return
@@ -1197,7 +1198,7 @@ class VnoiserPipelineWidget(PipelineWidget):
     def _adopt_domain_file(self) -> None:
         """Take the first ticked scan's table from the domain file when another window rewrote it (the MESc tab's ROI names)."""
         mesc = self._mesc_path() if self._units else None
-        found = None if mesc is None else find_domains(mesc, get_roi_folder() or None)
+        found = None if mesc is None else find_domains(mesc)
         if found is None:
             return
         stamp = found.stat().st_mtime_ns
@@ -1225,9 +1226,8 @@ class VnoiserPipelineWidget(PipelineWidget):
         if not rows:
             return
         mesc = self._mesc_path()
-        root = get_roi_folder() or None
-        path = domains_path(mesc, root)
-        found = find_domains(mesc, root)
+        path = domains_path(mesc)
+        found = find_domains(mesc)
         try:
             book = DomainFile() if found is None else DomainFile.read(found)
         except (OSError, ValueError, KeyError) as e:

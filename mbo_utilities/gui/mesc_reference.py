@@ -54,7 +54,6 @@ from mbo_utilities.arrays.mesc import list_mesc_units
 from mbo_utilities.arrays.mesc_geometry import image_overlays
 from mbo_utilities.gui._imgui_helpers import set_tooltip
 from mbo_utilities.gui.imgui.summary import SummaryImageViewer
-from mbo_utilities.preferences import get_roi_folder
 from mbo_utilities.results import unit_for_source
 
 logger = log.get("gui.mesc_reference")
@@ -262,7 +261,7 @@ def roi_domains(mesc) -> dict[int, str]:
     newest run's line membership; empty without either. A line in several
     domains takes the last.
     """
-    found = find_domains(mesc.filenames[0], get_roi_folder() or None)
+    found = find_domains(mesc.filenames[0])
     if found is not None:
         names = DomainFile.read(found).roi_names(scan_of(mesc.unit_key))
         if names:

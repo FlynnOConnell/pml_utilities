@@ -24,7 +24,7 @@ from pathlib import Path
 import numpy as np
 
 from mbo_utilities.analysis.roi_traces import Domain, domains_from_json
-from mbo_utilities.annotation.paths import roi_folder
+from mbo_utilities.annotation.paths import roi_folder, saved_file
 
 __all__ = [
     "DOMAINS_SUFFIX",
@@ -251,8 +251,8 @@ def domains_path(fpath, root=None) -> Path:
 
 def find_domains(fpath, root=None) -> Path | None:
     """``fpath``'s domain file, else a ``domains.json`` beside it, else None."""
-    path = domains_path(fpath, root)
-    if path.is_file():
+    path = saved_file(domains_path(fpath, root), fpath, root)
+    if path is not None:
         return path
     legacy = Path(fpath).parent / LEGACY_FILE
     return legacy if legacy.is_file() else None

@@ -22,7 +22,7 @@ import scipy.ndimage
 
 from mbo_utilities import log
 from mbo_utilities.analysis.roi_traces import roi_geometry
-from mbo_utilities.annotation.paths import roi_folder
+from mbo_utilities.annotation.paths import roi_folder, saved_file, unit_tag
 from mbo_utilities.arrays._registered_view import PROVENANCE_ATTR, recording_planes
 from mbo_utilities.arrays.plane import PlaneMovie
 from mbo_utilities.results import unit_name
@@ -45,17 +45,12 @@ REFERENCE_SECONDS = 0.02
 MAX_SHIFTS = (15, 15)
 
 
-def unit_tag(key) -> str:
-    """A recording's key in a file holding several, as it is spelled in file names: ``MSession_0_MUnit_3``; ``""`` for None."""
-    return str(key or "").strip("/").replace("/", "_")
-
-
 def registration_path(fpath, tag: str = "", plane: int = 1, root=None) -> Path:
     """The registration file of one z-plane (1-based) of ``fpath`` in its ``roi_folder``: ``<stem>_zplane01.registration.hdf5``, with ``<tag>`` after the stem for one recording of a file holding several."""
     base = Path(fpath)
     stem = base.stem if base.suffix else base.name
     name = "_".join(part for part in (stem, tag, unit_name("plane", plane)) if part)
-    return roi_folder(fpath, root) / f"{name}{REGISTRATION_SUFFIX}"
+    return roi_folder(fpath, root, tag) / f"{name}{REGISTRATION_SUFFIX}"
 
 
 def registration_files(arr, root=None) -> list[Path]:
@@ -64,8 +59,11 @@ def registration_files(arr, root=None) -> list[Path]:
     if source is None:
         return []
     tag = unit_tag(getattr(arr, "unit_key", None))
-    files = [registration_path(source, tag, plane + 1, root) for plane in recording_planes(arr)]
-    return [file for file in files if file.is_file()]
+    files = [
+        saved_file(registration_path(source, tag, plane + 1, root), source, root)
+        for plane in recording_planes(arr)
+    ]
+    return [file for file in files if file is not None]
 
 
 def reference_frames_at(fs) -> int:

@@ -37,6 +37,7 @@ from mbo_utilities.gui._selection_ui import (
     set_selection,
     source_timepoints,
 )
+from mbo_utilities.gui.widgets.pipelines._base import default_output_dir
 from mbo_utilities.gui.widgets.pipelines._s2p_schema import is_default as _is_default
 from mbo_utilities.install import SUITE2P_HINT
 from mbo_utilities.metadata import get_param
@@ -756,6 +757,12 @@ class MboSuite2pExtras:
             field.name: getattr(self, field.name)
             for field in self.__dataclass_fields__.values()  # type: ignore
         }
+
+
+def _s2p_array(self):
+    """The recording on screen, or None."""
+    iw = self.image_widget
+    return iw.data[0] if iw is not None and iw.data else None
 
 
 def _init_s2p_selection_state(self):
@@ -2605,7 +2612,7 @@ def _draw_section_suite2p_content(self):
 
     max_frames, num_planes, num_channels = _init_s2p_selection_state(self)
 
-    s2p_path = self._s2p_outdir or self._saveas_outdir
+    s2p_path = self._s2p_outdir or default_output_dir(_s2p_array(self))
     has_save_path = bool(s2p_path)
 
     _RUN_W = 220
@@ -2635,7 +2642,7 @@ def _draw_section_suite2p_content(self):
         )
     imgui.same_line(0, imgui.get_style().item_inner_spacing.x)
     imgui.set_next_item_width(-1)
-    _path_changed, _new_path = imgui.input_text("##s2p_outdir", self._s2p_outdir or "")
+    _path_changed, _new_path = imgui.input_text("##s2p_outdir", s2p_path)
     if _path_changed:
         self._s2p_outdir = _new_path
         s2p_path = _new_path
@@ -3202,7 +3209,7 @@ def run_process(self):
 
             input_path = str(self.fpath) if self.fpath else ""
 
-            s2p_path = self._s2p_outdir or self._saveas_outdir
+            s2p_path = self._s2p_outdir or default_output_dir(_s2p_array(self))
 
             selected_channels = _s2p_selected(self._s2p_c_parsed)
             multi_channel = len(selected_channels) > 1
@@ -3298,7 +3305,7 @@ def run_process(self):
             multi_channel = len(selected_channels) > 1
             has_channels = self._s2p_last_num_channels > 1
 
-            s2p_path = self._s2p_outdir or self._saveas_outdir
+            s2p_path = self._s2p_outdir or default_output_dir(_s2p_array(self))
 
             s2p_settings_dict = self.s2p.to_dict()
             s2p_db_dict = self.s2p_db.to_dict()

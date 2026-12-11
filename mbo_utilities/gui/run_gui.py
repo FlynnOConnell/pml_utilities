@@ -598,15 +598,14 @@ def _create_image_widget(
     # session (never persisted) when asked for or when rois or a pipeline's rois sit beside the data
     manual_roi = signal_quality = traces_at_open = False
     if widget != "none":
-        from mbo_utilities.gui.manual_roi import labels_path
+        from mbo_utilities.annotation.paths import data_folder, labels_path, saved_file, unit_tag
         from mbo_utilities.gui.roi_runs import run_dir_complete
         from mbo_utilities.gui.widgets.widget_toggles import widget_enabled
         from mbo_utilities.lazy_array import base_array
-        from mbo_utilities.preferences import get_roi_folder
 
         src = data_array.source_path
         results = getattr(base_array(data_array), "results", None)
-        root = get_roi_folder() or None
+        tag = unit_tag(getattr(base_array(data_array), "unit_key", None))
         manual_roi = (
             widget == "manualroi"
             or widget_enabled("manual_roi")
@@ -617,9 +616,8 @@ def _create_image_widget(
             or (
                 src is not None
                 and (
-                    labels_path(src).exists()
-                    or labels_path(src, root=root).exists()
-                    or run_dir_complete(labels_path(src).parent)
+                    saved_file(labels_path(src, tag), src) is not None
+                    or run_dir_complete(data_folder(src))
                 )
             )
         )
@@ -627,7 +625,7 @@ def _create_image_widget(
         # a results file or saved rois load traces at once; otherwise the Traces tab stays empty and takes no room
         traces_at_open = results is not None or (
             src is not None
-            and (labels_path(src).exists() or labels_path(src, root=root).exists())
+            and saved_file(labels_path(src, tag), src) is not None
         )
 
     from mbo_utilities.arrays.features import get_slider_dims
@@ -951,11 +949,12 @@ def _first_linescan_unit(path) -> str | None:
     A vnoiser run beside the file wins: the viewer opens on a processed scan.
     """
     from mbo_utilities.arrays.mesc import ROI_LAYOUTS, list_mesc_units
+    from mbo_utilities.annotation.paths import roi_folder
     from mbo_utilities.results import ResultsArray, newest_results, results_dir_of
 
     units = [u for u in list_mesc_units(path) if u.get("kind") in ROI_LAYOUTS]
     path = Path(path)
-    for parent in (path.parent.parent, path.parent):
+    for parent in (roi_folder(path) / "vnoiser", path.parent.parent, path.parent):
         found = newest_results(parent, "vnoiser", source=path) or results_dir_of(
             parent / "PF"
         )

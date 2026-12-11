@@ -8,6 +8,7 @@ import time
 import h5py
 import numpy as np
 import pytest
+from mbo_utilities import preferences
 from imgui_bundle import imgui
 
 ROWS = []
@@ -242,7 +243,7 @@ def test_the_rois_cell_names_a_scans_lines(linked_mesc_path, monkeypatch):
     from mbo_utilities.gui.widgets.mesc_units import MescTabWidget
     from mbo_utilities.gui.run_gui import _squeeze_for_viewer
 
-    monkeypatch.setattr(mesc_units, "get_roi_folder", lambda: "")
+    monkeypatch.setattr(preferences, "get_roi_folder", lambda: "")
     monkeypatch.setattr(imgui, "small_button", press_rois_button)
     monkeypatch.setattr(imgui, "input_text", enter_soma)
     monkeypatch.setattr(imgui, "is_item_deactivated_after_edit", always_edited)
@@ -518,7 +519,43 @@ def test_sidecars_are_named_after_the_unit(tmp_path):
         labels_path(mesc, "MSession_0_MUnit_3").name
         == "scan_MSession_0_MUnit_3.rois.zarr"
     )
-    assert labels_path(mesc, "MSession_0_MUnit_3").parent == tmp_path
+    assert labels_path(mesc, "MSession_0_MUnit_3").parent == tmp_path / "scan_processed" / "MSession_0_MUnit_3"
+
+
+def test_one_folder_holds_what_a_recording_makes(tmp_path, monkeypatch):
+    """A file's outputs go to ``<stem>_processed``, a unit's to its folder inside; a file written beside the data before that is still found."""
+    from mbo_utilities.annotation.domains import domains_path
+    from mbo_utilities.annotation.paths import labels_path, roi_folder, saved_file
+    from mbo_utilities.gui.widgets.pipelines._base import default_output_dir
+    from mbo_utilities.lazy_array import LazyArray
+    from mbo_utilities.masknmf import registration_path
+
+    monkeypatch.setattr(preferences, "get_roi_folder", lambda: "")
+    mesc = tmp_path / "scan.mesc"
+    out = tmp_path / "scan_processed"
+    tag = "MSession_0_MUnit_3"
+    assert roi_folder(mesc) == out and roi_folder(mesc, tag=tag) == out / tag
+    assert domains_path(mesc).parent == out
+    assert registration_path(mesc, tag).parent == labels_path(mesc, tag).parent == out / tag
+    assert roi_folder(tmp_path / "plane0") == tmp_path / "plane0"
+
+    arr = LazyArray.__new__(LazyArray)
+    arr.filenames, arr.unit_key = [str(mesc)], "MSession_0/MUnit_3"
+    assert arr.output_dir == out / tag
+    assert default_output_dir(arr, "masknmf") == str(out / tag / "masknmf")
+    assert default_output_dir(None, "masknmf") == ""
+
+    new = registration_path(mesc, tag)
+    assert saved_file(new, mesc) is None
+    beside = tmp_path / new.name
+    beside.touch()
+    assert saved_file(new, mesc) == beside
+    new.parent.mkdir(parents=True)
+    new.touch()
+    assert saved_file(new, mesc) == new
+
+    monkeypatch.setattr(preferences, "get_roi_folder", lambda: str(tmp_path / "picked"))
+    assert roi_folder(mesc, tag=tag).parent.parent == tmp_path / "picked"
 
 
 def test_switching_units_keeps_rois_and_traces_per_unit(mesc_path, options):
@@ -576,9 +613,10 @@ def test_switching_units_keeps_rois_and_traces_per_unit(mesc_path, options):
         assert back.store is first.store
         tab._switch(arr.units[1])
         assert gui.manual_roi.unit == "MUnit_1" and gui.manual_roi.n_rois == 2
-        assert (mesc_path.parent / "two_units_MSession_0_MUnit_0.rois.zarr").exists()
-        assert (mesc_path.parent / "two_units_MSession_0_MUnit_1.rois.zarr").exists()
-        assert not (mesc_path.parent / "two_units.rois.zarr").exists()
+        out = mesc_path.parent / "two_units_processed"
+        assert (out / "MSession_0_MUnit_0" / "two_units_MSession_0_MUnit_0.rois.zarr").exists()
+        assert (out / "MSession_0_MUnit_1" / "two_units_MSession_0_MUnit_1.rois.zarr").exists()
+        assert not (out / "two_units.rois.zarr").exists()
     finally:
         iw.close()
         set_widget_enabled("manual_roi", was, persist=False)

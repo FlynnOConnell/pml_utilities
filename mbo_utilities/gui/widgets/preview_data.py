@@ -67,7 +67,6 @@ from mbo_utilities.preferences import (
     get_gpu_index,
     get_last_dir,
     get_mbo_dirs,
-    get_roi_folder,
 )
 from mbo_utilities.reader import MBO_AVAILABLE_FTYPES
 
@@ -1063,7 +1062,7 @@ class PreviewDataWidget(EdgeWindow):
             return
         view = registered_view(shown)
         recorded = shown if view is None else view.source
-        files = registration_files(recorded, get_roi_folder() or None) if value else []
+        files = registration_files(recorded) if value else []
         if not files and view is None:
             return
         indices, window = list(iw.indices), self._window_size

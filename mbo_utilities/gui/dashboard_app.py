@@ -81,8 +81,7 @@ from mbo_utilities.gui.imgui.lines import (
     vec4,
 )
 from mbo_utilities.gui.launch import launch_window
-from mbo_utilities.preferences import get_roi_folder
-from mbo_utilities.annotation.paths import roi_folder
+from mbo_utilities.annotation.paths import roi_folder, unit_tag
 
 logger = log.get("gui.dashboard_app")
 
@@ -367,7 +366,7 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         fs = float(rows[0].fs or 1.0) if rows else 1.0
         first = rows[0].frames[0] if rows and rows[0].frames else 0
         self.duration = (first / fs, (first + max(n - 1, 1)) / fs)
-        self.trim_s = trim_seconds(self.path, self.unit, get_roi_folder() or None)
+        self.trim_s = trim_seconds(self.path, self.unit)
         self.x_view = self.duration
         self._set_x = self.duration
         if self._kept is None:
@@ -376,7 +375,7 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         else:
             self.picked, self.windows, self.active = self._kept
             self._kept = None
-        self.folder = str(roi_folder(self.path) / "figures")
+        self.folder = str(roi_folder(self.path, tag=unit_tag(self.unit)) / "figures")
         drawn = sum(r.source == "drawn" for r in rows)
         domains = sum(r.source == DOMAIN_SOURCE for r in rows)
         self.status = (
@@ -399,18 +398,17 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         of the file without a trim of its own, and reload the rows; the picked
         ROIs and the windows stay.
         """
-        root = get_roi_folder() or None
         if every_unit:
-            write_trim(self.path, seconds, None, root)
-            write_trim(self.path, None, self.unit, root)
+            write_trim(self.path, seconds, None)
+            write_trim(self.path, None, self.unit)
         else:
-            write_trim(self.path, seconds, self.unit, root)
+            write_trim(self.path, seconds, self.unit)
         self._kept = (self.picked, self.windows, self.active)
         self.choose(self.unit)
 
     def _block_line(self) -> str:
         """The unit's block in the domain file: its start and what changed there."""
-        found = find_domains(self.path, get_roi_folder() or None)
+        found = find_domains(self.path)
         if found is None:
             return ""
         book = DomainFile.read(found)

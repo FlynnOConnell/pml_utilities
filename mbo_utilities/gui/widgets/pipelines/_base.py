@@ -3,6 +3,7 @@
 from abc import ABC, abstractmethod
 from typing import Any
 
+from mbo_utilities.lazy_array import base_array
 from mbo_utilities.pipeline_registry import PipelineInfo
 
 AXIS_MODES = (
@@ -12,6 +13,12 @@ AXIS_MODES = (
     "select-one",
 )  # a start:stop range, the whole axis (row disabled), hidden, one index
 DEFAULT_AXES_CONSUMED: dict[str, str] = {"T": "range", "Z": "range", "C": "range"}
+
+
+def default_output_dir(arr, name: str = "") -> str:
+    """Where a pipeline writes for ``arr`` unless the user picks a folder: ``name`` in the recording's ``output_dir``; empty with no recording."""
+    folder = None if arr is None else base_array(arr).output_dir
+    return "" if folder is None else str(folder / name)
 
 
 class PipelineWidget(ABC):

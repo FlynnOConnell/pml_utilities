@@ -206,9 +206,8 @@ def imread(
 
         if registration is True:
             from mbo_utilities.masknmf.registration import registration_files
-            from mbo_utilities.preferences import get_roi_folder
 
-            registration = registration_files(arr, get_roi_folder() or None)
+            registration = registration_files(arr)
             if not registration:
                 raise FileNotFoundError(
                     f"{arr.source_path} has no registration file in its ROI folder"

@@ -287,7 +287,7 @@ class TestMasks:
         widget.fpath = tmp_path / "movie.tif"
         widget.add_roi(square(10, 10, 9))
         widget.save()
-        got = RoiFile.load(tmp_path / "movie.rois.zarr")
+        got = RoiFile.load(tmp_path / "movie_processed" / "movie.rois.zarr")
         assert np.array_equal(got.store.label_image(0), widget.labels)
         assert got.store.counts == [100]
         assert got.store.rois[0].polygon.shape == (4, 2)
@@ -816,7 +816,8 @@ class TestPersistence:
             w.save()
         finally:
             iw.close()
-        assert [p.name for p in tmp_path.iterdir()] == ["movie.rois.zarr"]
+        assert [p.name for p in tmp_path.rglob("*.rois.zarr")] == ["movie.rois.zarr"]
+        assert [p.name for p in tmp_path.iterdir()] == ["movie_processed"]
 
     def test_a_chosen_folder_holds_the_rois(self, tmp_path, options):
         from mbo_utilities.gui._ndviewer import MboNDViewer
@@ -892,7 +893,7 @@ class TestPersistence:
             w._autosave()
         finally:
             iw.close()
-        assert (tmp_path / "movie.rois.zarr").exists()
+        assert (tmp_path / "movie_processed" / "movie.rois.zarr").exists()
 
         iw = MboNDViewer(data=data, figure_kwargs={"size": FIGURE_SIZE})
         iw.show()
@@ -961,7 +962,7 @@ class TestPersistence:
             iw.close()
         # the other shape's file is untouched; this shape has its own
         assert RoiFile.load(tmp_path / "movie.rois.zarr").store.shape == (2, 16, 16)
-        got = RoiFile.load(tmp_path / "movie_1x64x64.rois.zarr").store
+        got = RoiFile.load(tmp_path / "movie_processed" / "movie_1x64x64.rois.zarr").store
         assert got.shape == (1, 64, 64) and got.counts == [100]
         iw = MboNDViewer(data=data, figure_kwargs={"size": FIGURE_SIZE})
         iw.show()

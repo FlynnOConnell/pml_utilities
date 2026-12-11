@@ -12,6 +12,7 @@ from types import SimpleNamespace
 import h5py
 import numpy as np
 import pytest
+from mbo_utilities.annotation.paths import roi_folder
 
 pytest.importorskip("masknmf")
 
@@ -205,7 +206,9 @@ def test_the_file_is_named_after_the_unit_and_the_plane(tmp_path):
 
     mesc = tmp_path / "scan.mesc"
     assert registration_path(mesc).name == "scan_zplane01.registration.hdf5"
-    assert registration_path(mesc, "MSession_0_MUnit_3", 2) == tmp_path / "scan_MSession_0_MUnit_3_zplane02.registration.hdf5"
+    assert registration_path(mesc, "MSession_0_MUnit_3", 2) == (
+        tmp_path / "scan_processed" / "MSession_0_MUnit_3" / "scan_MSession_0_MUnit_3_zplane02.registration.hdf5"
+    )
 
 
 def test_the_reference_window_is_20_ms_of_frames():
@@ -648,7 +651,7 @@ def test_a_results_file_whose_registration_file_is_gone_shows_the_recording_as_r
     settings.runtime.denoise = False
     run_vnoiser_pipeline(path, domains={"frame": [0]}, settings=settings, registered=True)
     file.rename(file.with_name("gone.hdf5"))
-    shown = imread(newest_results(path.parent, "vnoiser", source=path))
+    shown = imread(newest_results(roi_folder(path) / "vnoiser", "vnoiser", source=path))
     assert shown.shape == arr.shape
     assert np.array_equal(np.asarray(shown[7, 0, 0]), np.asarray(arr[7, 0, 0]))
 
@@ -667,7 +670,7 @@ def test_a_registered_vnoiser_run_names_its_files_and_its_means_fit_only_that_re
     settings = VnoiserSettings()
     settings.runtime.denoise = False
     run_vnoiser_pipeline(path, domains={"frame": [0]}, settings=settings, registered=True)
-    run_path = newest_results(path.parent, "vnoiser", source=path)
+    run_path = newest_results(roi_folder(path) / "vnoiser", "vnoiser", source=path)
     assert Results.open(run_path).source["registration"] == {"0": [str(file)]}
     assert np.array_equal(np.asarray(imread(run_path)[7, 0, 0]), view[7, 0, 0])
     assert saved_roi_traces(arr, channel=0) is None
@@ -675,7 +678,7 @@ def test_a_registered_vnoiser_run_names_its_files_and_its_means_fit_only_that_re
     assert np.allclose(means[0], view[:, 0, 0].mean(axis=(1, 2)), rtol=1e-4)
     time.sleep(1.1)  # a run is named to the second
     run_vnoiser_pipeline(path, domains={"frame": [0]}, settings=settings)
-    assert "registration" not in Results.open(newest_results(path.parent, "vnoiser", source=path)).source
+    assert "registration" not in Results.open(newest_results(roi_folder(path) / "vnoiser", "vnoiser", source=path)).source
     assert saved_roi_traces(view, channel=0) is None and saved_roi_traces(arr, channel=0) is not None
 
 
