@@ -134,6 +134,7 @@ if TYPE_CHECKING:
     )
     from mbo_utilities.arrays.bin import BinArray as BinArray
     from mbo_utilities.arrays.bruker import BrukerArray as BrukerArray
+    from mbo_utilities.arrays.bruker import BrukerRawArray as BrukerRawArray
     from mbo_utilities.arrays.intan import IntanArray as IntanArray
     from mbo_utilities.arrays.h5 import (
         H5Array as H5Array,
@@ -190,6 +191,7 @@ _LAZY_IMPORTS: dict[str, tuple[str, str]] = {
     "Suite2pArray": (".suite2p", "Suite2pArray"),
     "H5Array": (".h5", "H5Array"),
     "BrukerArray": (".bruker", "BrukerArray"),
+    "BrukerRawArray": (".bruker", "BrukerRawArray"),
     "Lab4H5Array": (".lab4", "Lab4H5Array"),
     "IntanArray": (".intan", "IntanArray"),
     "list_h5_datasets": (".h5", "list_h5_datasets"),
@@ -274,6 +276,7 @@ __all__ = [
     "CHUNKS_4D",
     "BinArray",
     "BrukerArray",
+    "BrukerRawArray",
     "Lab4H5Array",
     "CompressedMovieArray",
     "DemixingArray",
