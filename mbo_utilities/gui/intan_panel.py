@@ -3,7 +3,11 @@
 A row is a channel, the difference of two amplifier channels (an EEG or EMG
 pair), a column of a per-frame camera table found beside the recording
 (``analysis.frame_tables``, placed on the digital line with as many pulses as
-it has rows) or the recording's sleep stages (``analysis.sleep_stages``).
+it has rows), the recording's sleep stages or one of the per-epoch numbers
+they were decided from (``analysis.sleep_stages``). The stages are scored when
+a recording with an EEG and an EMG row opens, and again when either row or the
+notch changes. ``review`` opens them in SomnoScope's review window; a stage
+corrected there shows here and stops the rescoring.
 
 :class:`IntanPanel` draws each into whatever imgui window is open and opens
 none of its own, so a host docks them as tabs or floats them:
@@ -14,6 +18,7 @@ Studio's, which puts the panel on the Studio's playhead.
 from __future__ import annotations
 
 import json
+import time
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -31,11 +36,16 @@ from mbo_utilities.analysis.frame_tables import (
 )
 from mbo_utilities.analysis.pulses import counted_line, pulse_trains
 from mbo_utilities.analysis.sleep_stages import (
+    FEATURES,
+    OVERRIDES_FILE,
     STAGES,
     STAGES_FILE,
-    read_stages,
+    read_epochs,
+    read_staging_inputs,
     stage_recording,
+    stage_spans,
     stages_folder,
+    write_review_cache,
 )
 from mbo_utilities.arrays.intan import IntanArray, rhd_near, rhd_recordings, rhd_started
 from mbo_utilities.dashboard import COLORS, MinMaxPyramid
@@ -49,6 +59,7 @@ from mbo_utilities.gui.imgui.lines import (
     vec4,
 )
 from mbo_utilities.gui.imgui.motion import CURSOR_COLOR
+from mbo_utilities.gui.launch import LaunchedWindow, launch_window
 from mbo_utilities.preferences import get_intan_differences, set_intan_differences
 
 logger = log.get("gui.intan_panel")
@@ -102,7 +113,7 @@ class Samples:
 
 @dataclass
 class Row:
-    """One row of the panel: ``key`` is a channel's index, else the row's name; ``kind`` a channel kind, ``difference``, ``table`` or ``stages``."""
+    """One row of the panel: ``key`` is a channel's index, else the row's name; ``kind`` a channel kind, ``difference``, ``table``, ``stages`` or ``feature``."""
 
     key: int | str
     name: str
@@ -131,11 +142,22 @@ class IntanPanel:
         # (name, plus, minus) channel names; the ones this recording holds both channels of are rows
         self.differences: list[tuple[str, str, str]] = []
         self.stages: dict[str, np.ndarray] = {}
-        # the rows the stages are scored from (a difference's or a channel's name), the notch, and the staging's status line
+        # SomnoScope's epoch table by column, behind the stages row's hover and the feature rows
+        self.epochs: dict[str, np.ndarray] = {}
+        # the rows the stages are scored from (a difference's or a channel's name, none when empty), the notch, and the staging's status line
         self.stage_inputs = {"eeg": "", "emg": ""}
         self.notch = next(iter(NOTCHES))
         self.staging_note = ""
         self._staging: Future | None = None
+        # the channels and notch the stages were last scored from, or tried with
+        self._staged: tuple | None = None
+        # epochs corrected by hand; any stops rescoring
+        self._corrected = 0
+        # SomnoScope's review window on this staging: its cache being written, the window, and the staging files as last read
+        self._caching: Future | None = None
+        self._review: LaunchedWindow | None = None
+        self._review_read: tuple = ()
+        self._review_looked = 0.0
         self._tables: dict[str, str] | None = None
         # the camera's video and each frame's time on the recording, once a digital input holds its trigger pulses
         self.video: tuple[CameraVideo, np.ndarray] | None = None
@@ -171,6 +193,7 @@ class IntanPanel:
             future.cancel()
         self._pending, self._loaded, self._failed = {}, {}, set()
         self._tables, self._staging, self.staging_note = None, None, ""
+        self._caching = self._review = None
         self._drop_video()
         self.arr, self.error = arr, ""
         self.recordings = [
@@ -198,11 +221,19 @@ class IntanPanel:
             c: kind != "amplifier" or (c in amplifiers[:FIRST_AMPLIFIERS] and names[c] not in paired)
             for c, kind in enumerate(kinds)
         }
-        folder = stages_folder(arr.filenames[0])
-        self.stages = read_stages(folder) if (folder / STAGES_FILE).exists() else {}
         for signal in self.stage_inputs:
             named = [name for name, _, _ in self.differences if name.lower().startswith(signal)]
             self.stage_inputs[signal] = named[0] if named else ""
+        folder = stages_folder(arr.filenames[0])
+        self.stages, self.epochs, self._staged, self._corrected = {}, {}, None, 0
+        if (folder / STAGES_FILE).exists():
+            self._staged = read_staging_inputs(folder)
+            self._take_stages()
+        if self._staged is not None:
+            # the rows and notch a kept staging came from, so opening it scores nothing
+            eeg, emg, notch_hz = self._staged
+            self.stage_inputs = {"eeg": self._row_of(eeg), "emg": self._row_of(emg)}
+            self.notch = next((name for name, hz in NOTCHES.items() if hz == notch_hz), self.notch)
         self.cursor = self.span = None
         self._x_range = (0.0, arr.nt / arr.fs)
 
@@ -231,6 +262,7 @@ class IntanPanel:
         rows += [Row(name, name, "", "table") for name in self._tables or ()]
         if self.stages:
             rows.append(Row(STAGES_KEY, STAGES_KEY, "", "stages"))
+            rows += [Row(name, name, unit, "feature") for name, unit in FEATURES.values()]
         return rows
 
     def _load(self, row: Row) -> Future:
@@ -281,7 +313,7 @@ class IntanPanel:
             else:
                 self._loaded[key] = future.result()
         for row in self.rows():
-            if row.kind in ("table", "stages"):
+            if row.kind in ("table", "stages", "feature"):
                 continue
             # a read that failed unticked its row; ticking it again reads it again
             wanted = self.shown.setdefault(row.key, True) or (
@@ -298,12 +330,30 @@ class IntanPanel:
             if failed is not None:
                 self.staging_note = str(failed)
             else:
-                self.stages = read_stages(stages_folder(self.arr.filenames[0]))
-                self.staging_note = "   ".join(
-                    f"{stage} {np.diff(self.stages[stage]).sum() / 60:.1f} min"
-                    for stage in STAGES
-                    if stage in self.stages
+                self._take_stages()
+        scored_from = self._scored_from()
+        if scored_from is not None and scored_from != self._staged and self._staging is None and not self._corrected:
+            self.stage()
+        if self._caching is not None and self._caching.done():
+            failed, self._caching = self._caching.exception(), None
+            if failed is not None:
+                self.staging_note = str(failed)
+            else:
+                folder = stages_folder(self.arr.filenames[0])
+                args = ["gui", "--open-existing", "--cache", str(folder / "cache"), "--output", str(folder)]
+                self._review = LaunchedWindow(
+                    launch_window("mouse_sleep_staging", args, "somnoscope"), "somnoscope", "SomnoScope"
                 )
+                self._review_read = self._staging_written()
+        if self._review is not None and time.monotonic() - self._review_looked > 1.0:
+            self._review_looked = time.monotonic()
+            ended = self._review.poll()
+            if ended is not None or self._staging_written() != self._review_read:
+                self._review_read = self._staging_written()
+                self._take_stages()
+            if ended is not None:
+                self._review = None
+                self.error = ended or self.error
 
     def set_differences(self, differences: list[tuple[str, str, str]]) -> None:
         """Make ``differences`` the recording's rows and keep them: beside the recording for whoever opens it, and as this machine's last."""
@@ -327,21 +377,64 @@ class IntanPanel:
 
     def _stage_input(self, name: str) -> tuple[str, str | None]:
         """The ``(plus, minus)`` channel names of the row ``name``: a difference's pair, or the channel alone."""
-        return next((d[1:] for d in self.differences if d[0] == name), (name, None))
+        return next((tuple(d[1:]) for d in self.differences if d[0] == name), (name, None))
+
+    def _row_of(self, channels: tuple) -> str:
+        """The row whose ``_stage_input`` is ``channels``: the channel's own, else the difference of that pair; empty when the recording has no such difference."""
+        if channels[1] is None:
+            return channels[0]
+        return next((d[0] for d in self.differences if tuple(d[1:]) == channels), "")
+
+    def _scored_from(self) -> tuple | None:
+        """The EEG and EMG channels and the notch the stages are to be scored from; None while either row is unpicked."""
+        if not all(self.stage_inputs.values()):
+            return None
+        eeg, emg = (self._stage_input(self.stage_inputs[signal]) for signal in ("eeg", "emg"))
+        return eeg, emg, NOTCHES[self.notch]
+
+    def _take_stages(self) -> None:
+        """Read the recording's kept staging: the stages, each feature as a row at its epochs' centres, and the status line."""
+        self.epochs = read_epochs(stages_folder(self.arr.filenames[0]))
+        self.stages = stage_spans(self.epochs)
+        centres = (self.epochs["start_s"] + self.epochs["end_s"]) / 2
+        for column, (name, _) in FEATURES.items():
+            self._loaded[name] = Samples(centres, self.epochs[column]), None
+            self.shown.setdefault(name, False)
+        minutes = [
+            f"{stage} {np.diff(self.stages[stage]).sum() / 60:.1f} min" for stage in STAGES if stage in self.stages
+        ]
+        flagged = int((self.epochs["needs_review"] == "True").sum())
+        self._corrected = int((self.epochs["manual_stage"] != "").sum())
+        self.staging_note = "   ".join(minutes) + f"\n{flagged} of {len(centres)} epochs flagged for review"
+        if self._corrected:
+            self.staging_note += f"   {self._corrected} corrected by hand"
+
+    def _staging_written(self) -> tuple:
+        """The modification times of the staging's epochs file and corrections file; 0 for a file not there."""
+        folder = stages_folder(self.arr.filenames[0])
+        return tuple(
+            path.stat().st_mtime_ns if path.exists() else 0 for path in (folder / STAGES_FILE, folder / OVERRIDES_FILE)
+        )
+
+    def review(self) -> None:
+        """Open the staging in SomnoScope's review window, a process of its own, once its cache is written; a stage corrected there shows here within a second."""
+        self._caching = self._reader.submit(
+            write_review_cache, self.arr, *self._staged[:2], stages_folder(self.arr.filenames[0])
+        )
 
     def _staging_progress(self, fraction: float, message: str) -> None:
         self.staging_note = f"{fraction:.0%}  {message}"
 
     def stage(self) -> None:
-        """Score the recording's sleep stages from the rows picked, off the draw thread, into ``stages_folder``."""
+        """Score the recording's sleep stages from the rows picked, off the draw thread and after the rows queued before it, into ``stages_folder``."""
         self.staging_note = "staging"
+        self._staged = self._scored_from()
         self._staging = self._reader.submit(
             stage_recording,
             self.arr,
-            self._stage_input(self.stage_inputs["eeg"]),
-            self._stage_input(self.stage_inputs["emg"]),
+            *self._staged[:2],
             stages_folder(self.arr.filenames[0]),
-            NOTCHES[self.notch],
+            self._staged[2],
             self._staging_progress,
         )
 
@@ -403,12 +496,12 @@ class IntanPanel:
             self.open(picked)
 
     def draw_channels(self) -> None:
-        """One row per channel, difference, camera table column and the sleep stages; a tick plots it. Under them, a new difference and the staging."""
+        """One row per channel, difference, camera table column, the sleep stages and their features; a tick plots it. Under them, a new difference and the rows the stages are scored from."""
         if self.arr is None:
             imgui.text_disabled("no recording open")
             return
         rows = self.rows()
-        controls = imgui.get_frame_height_with_spacing() * 3 + imgui.get_text_line_height_with_spacing()
+        controls = imgui.get_frame_height_with_spacing() * 3 + imgui.get_text_line_height_with_spacing() * 2
         flags = imgui.TableFlags_.row_bg | imgui.TableFlags_.scroll_y
         if imgui.begin_table("##channels", 5, flags, imgui.ImVec2(0, -controls)):
             imgui.table_setup_scroll_freeze(0, 1)
@@ -432,6 +525,8 @@ class IntanPanel:
                 )
                 if row.kind == "table":
                     imgui.set_item_tooltip(self._tables[row.key])
+                if row.kind == "feature":
+                    imgui.set_item_tooltip("SomnoScope, one value per epoch")
                 if row.kind == "difference":
                     imgui.set_item_tooltip("{} - {}".format(*self._stage_input(row.key)))
                     imgui.same_line()
@@ -473,28 +568,36 @@ class IntanPanel:
             new[0] = ""
         imgui.end_disabled()
         imgui.set_item_tooltip("add a row: the first channel less the second (EEG, EMG)")
+        scored = ["", *scored]
+        # a staging corrected by hand is kept as scored
+        imgui.begin_disabled(bool(self._corrected))
         for signal in ("eeg", "emg"):
             if self.stage_inputs[signal] not in scored:
-                self.stage_inputs[signal] = scored[0] if scored else ""
+                self.stage_inputs[signal] = ""
             imgui.set_next_item_width(em * 6)
             changed, at = imgui.combo(
-                signal.upper(), scored.index(self.stage_inputs[signal]) if scored else 0, [str(k) for k in scored]
+                signal.upper(), scored.index(self.stage_inputs[signal]), ["none", *scored[1:]]
             )
             if changed:
                 self.stage_inputs[signal] = scored[at]
+            imgui.set_item_tooltip(f"the {signal.upper()} row SomnoScope scores sleep stages from")
             imgui.same_line()
         imgui.new_line()
         imgui.set_next_item_width(em * 6)
         changed, at = imgui.combo("EMG notch", list(NOTCHES).index(self.notch), list(NOTCHES))
         if changed:
             self.notch = list(NOTCHES)[at]
-        imgui.same_line()
-        imgui.begin_disabled(self._staging is not None or len(scored) < 2)
-        if imgui.button("stage sleep"):
-            self.stage()
         imgui.end_disabled()
-        imgui.set_item_tooltip(f"score Wake, NREM and REM with SomnoScope into {stages_folder(self.arr.filenames[0]).name}")
+        imgui.same_line()
+        imgui.begin_disabled(
+            not self.stages or self._staged is None or self._caching is not None or self._review is not None
+        )
+        if imgui.button("review"):
+            self.review()
+        imgui.end_disabled()
+        imgui.set_item_tooltip("correct stages in SomnoScope's review window; a correction shows here and stops rescoring")
         imgui.text_disabled(self.staging_note)
+        imgui.set_item_tooltip(f"scored by SomnoScope into {stages_folder(self.arr.filenames[0])}")
 
     def draw_video(self) -> None:
         """The camera's frame at ``cursor``, fitted to the space left, over its frame number and time."""
@@ -550,7 +653,7 @@ class IntanPanel:
         return moved
 
     def _draw_stages(self) -> None:
-        """Each stage's spans as blocks in its own lane of the open plot, ``STAGES`` from the top."""
+        """Each stage's spans as blocks in its own lane of the open plot, ``STAGES`` from the top; hovering an epoch shows its stage, rule and review reason."""
         pos, size = implot.get_plot_pos(), implot.get_plot_size()
         draw = implot.get_plot_draw_list()
         implot.push_plot_clip_rect()
@@ -562,6 +665,17 @@ class IntanPanel:
                 if p1.x >= pos.x and p0.x <= pos.x + size.x:
                     draw.add_rect_filled(p0, imgui.ImVec2(max(p1.x, p0.x + 1.0), p1.y), col)
         implot.pop_plot_clip_rect()
+        if not implot.is_plot_hovered():
+            return
+        at, epochs = implot.get_plot_mouse_pos().x, self.epochs
+        k = int(np.searchsorted(epochs["start_s"], at, side="right")) - 1
+        if k < 0 or at >= epochs["end_s"][k]:
+            return
+        scored = "by hand" if epochs["manual_stage"][k] else f"rule score {float(epochs['confidence'][k]):.2f}"
+        imgui.set_tooltip(
+            f"{epochs['final_stage'][k]}   {epochs['start_s'][k]:g} to {epochs['end_s'][k]:g} s   {scored}\n"
+            f"{epochs['decision_path'][k]}   {epochs['review_reason'][k]}"
+        )
 
     def _draw_row(self, i: int, row: Row, last: bool, columns: int) -> float | None:
         if not implot.begin_plot(f"##row{i}", imgui.ImVec2(-1, 0), implot.Flags_.no_title):
