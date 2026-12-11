@@ -1047,7 +1047,10 @@ def run_vnoiser_pipeline(
             if progress_callback is not None:
                 progress_callback(0.97, "writing the results zarr")
             usage.begin("results")
-            previous = newest_results(results_path.parent, "vnoiser", source=mesc_path)
+            # a run written beside the recording, before runs had a folder, still hands its curation on
+            previous = newest_results(
+                results_path.parent, "vnoiser", source=mesc_path
+            ) or newest_results(mesc_path.parent, "vnoiser", source=mesc_path)
             results_path = Results.from_pf(pf_dir).write(results_path, overwrite=True)
             usage.end(f"wrote {results_path.name}")
             prov = _write_timing(pf_dir, usage)
