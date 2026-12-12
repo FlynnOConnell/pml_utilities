@@ -1575,13 +1575,23 @@ class EventCurationWidget(SlowFastPanelsMixin):
             self._draw_decision_tab()
             imgui.end_tab_item()
         if imgui.begin_tab_item("Recordings")[0]:
-            self._draw_mode_row()
-            if source:
-                self._draw_source()
-            self._draw_recordings()
-            self._draw_controls()
+            self.draw_recordings(source)
             imgui.end_tab_item()
         imgui.end_tab_bar()
+
+    def draw_recordings(self, source: bool = True) -> None:
+        """Mode, source and the recordings table: the Recordings tab, or a window of its own."""
+        self._mark_hovered()
+        self._draw_mode_row()
+        if source:
+            self._draw_source()
+        self._draw_recordings()
+        self._draw_controls()
+
+    def draw_decision(self) -> None:
+        """Decision with the event, navigation, view filter and files: the Decision tab, or a window of its own."""
+        self._mark_hovered()
+        self._draw_decision_tab()
 
     def _draw_decision_tab(self) -> None:
         session = self._ready()
