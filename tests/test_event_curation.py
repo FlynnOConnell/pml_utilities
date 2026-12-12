@@ -153,7 +153,7 @@ class TestSession:
         dff[list(EVENT_SAMPLES)] += 3.0
         with h5py.File(data_root / PF / "test.h5", "w") as f:
             f.create_dataset("10/dfof_raw", data=-dff[None])
-            f.create_dataset("10/dfof_zscore", data=-dff[None])
+            f.create_dataset("10/dfof_zscore", data=dff[None] / dff.std())
         session = _loaded(data_root)
         assert np.allclose(session.raw, dff)
         d, n = trace_dprime(session)
@@ -162,6 +162,27 @@ class TestSession:
         session.set_label("no")
         assert trace_dprime(session) == (d, n)
         assert kept_dprime(session)[1] == 2
+
+    def test_confidence_counts_the_threshold_on_the_trace_and_on_its_noise(
+        self, data_root
+    ):
+        """A run that kept its z-score has it denoised again with its events
+        pointing down; the confidence is 1 - (noise + 1) / found.
+        """
+        assert _loaded(data_root).confidence() is None
+        z = np.random.default_rng(0).normal(0, 1.0, 4000)
+        z[list(EVENT_SAMPLES)] += 12.0
+        with h5py.File(data_root / PF / "test.h5", "w") as f:
+            f.create_dataset("10/dfof_raw", data=-z[None])
+            f.create_dataset("10/dfof_zscore", data=z[None])
+        session = _loaded(data_root)
+        assert session.noise.shape == session.denoised.shape
+        found, noise, confidence = session.confidence()
+        assert found == len(session.dash.threshold_event_indices)
+        assert confidence == max(0.0, 1 - (noise + 1) / found)
+        lo, _hi, _step = session.threshold_range
+        session.set_threshold(lo)
+        assert session.confidence()[0] > found and session.confidence()[1] > noise
 
     def test_auto_passed_events_go_to_vnoiser_json(self, data_root):
         """Every candidate shown green is in the file; the ones the auto
@@ -886,6 +907,7 @@ class TestWidget:
         tips = {call.args[0] for call in spy.call_args_list}
         tips |= {
             event_curation.COUPLING_TOOLTIP,
+            event_curation.CONFIDENCE_TOOLTIP,
             *event_curation.METHOD_TOOLTIPS.values(),
         }
         tips |= {row[-1] for row in slow_fast_panels.CARD + slow_fast_panels.ADVANCED}

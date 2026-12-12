@@ -141,6 +141,10 @@ COUPLING_TOOLTIP = (
     "share of 1-50 Hz trace power the motion explains, above time-shifted copies\n"
     "a cell that fires with movement also scores high"
 )
+CONFIDENCE_TOOLTIP = (
+    "1 - (noise + 1) / found, both counted above the threshold (A1)\n"
+    "noise: peaks of the same trace denoised with its events pointing down"
+)
 DPRIME_SCALE = "1 = 69% called right, 2 = 84%, 3 = 93%; noise alone scores above 0"
 DPRIME_TOOLTIPS = {
     "trace": f"d' of every candidate on the raw trace, before any call\n{DPRIME_SCALE}",
@@ -1030,6 +1034,8 @@ class EventCurationWidget(SlowFastPanelsMixin):
             )
         if session.mode != "slow":
             self._draw_dprime(session)
+        if session.mode != SLOW_FAST:
+            self._draw_confidence(session)
         imgui.same_line(0, 12)
         if imgui.small_button("keybinds"):
             self.show_keybinds = not self.show_keybinds
@@ -1097,6 +1103,16 @@ class EventCurationWidget(SlowFastPanelsMixin):
             imgui.same_line(0, em(1.2))
             imgui.text(f"{name} d' {d:.2f} (n {n})" if n > 1 else f"{name} d' n/a")
             set_tooltip(DPRIME_TOOLTIPS[name], show_mark=False)
+
+    def _draw_confidence(self, session) -> None:
+        """The title line's confidence in the candidate threshold, for a run that kept its z-score."""
+        result = session.confidence()
+        if result is None:
+            return
+        found, noise, confidence = result
+        imgui.same_line(0, em(1.2))
+        imgui.text(f"confidence {confidence:.0%} ({found} found, {noise} noise)")
+        set_tooltip(CONFIDENCE_TOOLTIP, show_mark=False)
 
     def _draw_flip_row(self) -> None:
         """Previous / next recording, and which one this is."""
