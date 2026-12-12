@@ -161,6 +161,15 @@ def _centred_text(x0: float, width: float, text: str) -> None:
     imgui.text_disabled(text)
 
 
+def _flow_text(text: str, gap_em: float = 1.2) -> None:
+    """``text`` on the line of the last item when it fits there, else on a new line."""
+    gap = em(gap_em)
+    right = imgui.get_cursor_screen_pos().x + imgui.get_content_region_avail().x
+    if imgui.get_item_rect_max().x + gap + imgui.calc_text_size(text).x <= right:
+        imgui.same_line(0, gap)
+    imgui.text(text)
+
+
 class UnitTraces:
     """The per-ROI traces of one AOD ROI unit, read the first time a ROI is
     asked for (on the curation worker, never at open): the pipeline's own
@@ -1002,12 +1011,12 @@ class EventCurationWidget(SlowFastPanelsMixin):
     def _draw_coupling_share(self, session, source: str) -> None:
         """The title line's share of the trace the motion explains."""
         coupling = self.coupling.get((session.mode, self.current))
-        imgui.same_line(0, em(0.6))
         if coupling is None:
+            imgui.same_line(0, em(0.6))
             imgui.text_disabled(f"{source}: recording too short to read")
             return
         p = "p < 0.001" if coupling.p < 0.001 else f"p {coupling.p:.3f}"
-        imgui.text(f"{source} explains {coupling.share:.1%} ({p})")
+        _flow_text(f"{source} explains {coupling.share:.1%} ({p})", 0.6)
         set_tooltip(COUPLING_TOOLTIP, show_mark=False)
 
     def _draw_timeline_row(
@@ -1100,8 +1109,7 @@ class EventCurationWidget(SlowFastPanelsMixin):
             ("trace", trace_dprime(session)),
             ("spikes", kept_dprime(session)),
         ):
-            imgui.same_line(0, em(1.2))
-            imgui.text(f"{name} d' {d:.2f} (n {n})" if n > 1 else f"{name} d' n/a")
+            _flow_text(f"{name} d' {d:.2f} (n {n})" if n > 1 else f"{name} d' n/a")
             set_tooltip(DPRIME_TOOLTIPS[name], show_mark=False)
 
     def _draw_confidence(self, session) -> None:
@@ -1110,8 +1118,7 @@ class EventCurationWidget(SlowFastPanelsMixin):
         if result is None:
             return
         found, noise, confidence = result
-        imgui.same_line(0, em(1.2))
-        imgui.text(f"confidence {confidence:.0%} ({found} found, {noise} noise)")
+        _flow_text(f"confidence {confidence:.0%} ({found} found, {noise} noise)")
         set_tooltip(CONFIDENCE_TOOLTIP, show_mark=False)
 
     def _draw_flip_row(self) -> None:
