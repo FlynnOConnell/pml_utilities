@@ -25,6 +25,7 @@ from vnoiser.curation import (
 )
 from vnoiser.dataset import RecordingSample
 
+from mbo_utilities.annotation.slow_fast import events_positive_dff
 from mbo_utilities.results import (
     CURATION_DIR,
     ResultsArray,
@@ -97,6 +98,8 @@ class CurationSession:
             **kwargs,
         )
         self.recording_id: str = ""
+        # what the denoised trace was made from, events up; None when a run kept neither dF/F nor raw
+        self.raw: np.ndarray | None = None
 
     @property
     def mode(self) -> str:
@@ -119,7 +122,7 @@ class CurationSession:
             or "denoised" not in found.traces
         ):
             raise KeyError(f"{arr.path} has no denoised trace for {unit} / {roi}")
-        return self.load_trace(
+        status = self.load_trace(
             arr.trace(roi, unit=unit),
             found.fs,
             recording_id=recording_id(found, roi),
@@ -128,6 +131,9 @@ class CurationSession:
             curation_dir=arr.path / CURATION_DIR,
             pre_denoised=True,
         )
+        if {"dff", "raw"} & set(found.traces):
+            self.raw = events_positive_dff(arr, unit, roi)
+        return status
 
     def load_trace(
         self,
@@ -200,6 +206,7 @@ class CurationSession:
             f"{dash.pipeline_cache_status}."
         )
         self.recording_id = str(recording_id)
+        self.raw = None if pre_denoised else recording.trace
         return self.status
 
     def _trace_cache_path(self, recording) -> Path | None:

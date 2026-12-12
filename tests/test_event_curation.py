@@ -140,6 +140,29 @@ class TestSession:
         session.set_label("unlabeled")
         assert session.counts() == (0, 0, 3)
 
+    def test_dprime_is_of_the_runs_dff_not_the_denoised_trace(self, data_root):
+        """d' of the trace counts every candidate, d' of the spikes those not
+        called no; a run with no dF/F or raw trace has neither.
+        """
+        from mbo_utilities.annotation.slow_fast import kept_dprime, trace_dprime
+
+        assert _loaded(data_root).raw is None
+        assert trace_dprime(_loaded(data_root))[1] == 0
+        # an archive folder records no polarity, so its dF/F is read negated
+        dff = np.random.default_rng(0).normal(0, 0.2, 4000)
+        dff[list(EVENT_SAMPLES)] += 3.0
+        with h5py.File(data_root / PF / "test.h5", "w") as f:
+            f.create_dataset("10/dfof_raw", data=-dff[None])
+            f.create_dataset("10/dfof_zscore", data=-dff[None])
+        session = _loaded(data_root)
+        assert np.allclose(session.raw, dff)
+        d, n = trace_dprime(session)
+        assert n == 3 and d > 2
+        session.select(0)
+        session.set_label("no")
+        assert trace_dprime(session) == (d, n)
+        assert kept_dprime(session)[1] == 2
+
     def test_auto_passed_events_go_to_vnoiser_json(self, data_root):
         """Every candidate shown green is in the file; the ones the auto
         rules passed say so and come back as auto calls, not manual labels.

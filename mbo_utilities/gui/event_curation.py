@@ -49,6 +49,7 @@ from mbo_utilities.annotation.slow_fast import (
     curated_trace,
     kept_dprime,
     kept_times,
+    trace_dprime,
 )
 from mbo_utilities.annotation.slow_fast import MODE as SLOW_FAST
 from mbo_utilities.arrays.mesc import rtmc_motion, unit_rtmc
@@ -140,10 +141,11 @@ COUPLING_TOOLTIP = (
     "share of 1-50 Hz trace power the motion explains, above time-shifted copies\n"
     "a cell that fires with movement also scores high"
 )
-DPRIME_TOOLTIP = (
-    "d': a measure of how well peaks stand out from noise, over candidates not called no\n"
-    "1 = 69% called right, 2 = 84%, 3 = 93%; noise alone scores above 0"
-)
+DPRIME_SCALE = "1 = 69% called right, 2 = 84%, 3 = 93%; noise alone scores above 0"
+DPRIME_TOOLTIPS = {
+    "trace": f"d' of every candidate on the raw trace, before any call\n{DPRIME_SCALE}",
+    "spikes": f"d' of the candidates not called no, on the raw trace\n{DPRIME_SCALE}",
+}
 
 
 def _mode_title(mode: str, cutoff: float) -> str:
@@ -1085,11 +1087,16 @@ class EventCurationWidget(SlowFastPanelsMixin):
             self._draw_slider_card(session, card_w, avail.y)
 
     def _draw_dprime(self, session) -> None:
-        """The title line's d'; slow candidates outlast its 1 ms windows."""
-        d, n = kept_dprime(session)
-        imgui.same_line(0, em(1.2))
-        imgui.text(f"d' {d:.2f} (n {n})" if n > 1 else "d' n/a")
-        set_tooltip(DPRIME_TOOLTIP, show_mark=False)
+        """The title line's d' of the trace and of its spikes; slow candidates
+        outlast its 1 ms windows.
+        """
+        for name, (d, n) in (
+            ("trace", trace_dprime(session)),
+            ("spikes", kept_dprime(session)),
+        ):
+            imgui.same_line(0, em(1.2))
+            imgui.text(f"{name} d' {d:.2f} (n {n})" if n > 1 else f"{name} d' n/a")
+            set_tooltip(DPRIME_TOOLTIPS[name], show_mark=False)
 
     def _draw_flip_row(self) -> None:
         """Previous / next recording, and which one this is."""
