@@ -530,6 +530,16 @@ mbo view path/to/session_261207_163359.rhd  # the same window
 | **Recordings** | the folder's recordings: start, seconds, files; a click opens one |
 | **Channels** | a tick plots a channel; a digital input lists its pulses, their period and its trains (hover: when each starts) |
 | **Traces** | the ticked channels on one time axis, in µV and V; digital inputs in shorter rows |
+| **Camera** | the frame at the cursor of a video in a `pupil*`, `eye*`, `camera*` or `video*` folder near the recording |
+
+| row | made from |
+|---|---|
+| difference (EEG, EMG) | two amplifier channels and a name, then **add**; kept for the next recording |
+| camera column | a per-frame `.csv` beside the video, frame k at pulse k of the line that triggered it |
+| `sleep stages` | SomnoScope's stages in 5 s epochs, scored when a recording with an EEG and an EMG row opens, and again when either row or **EMG notch** changes |
+| `EEG theta / delta`, `EEG delta fraction`, `EMG RMS`, `rule score` | the numbers each epoch's stage was decided from |
+
+**review** opens the stages in SomnoScope's review window; a stage corrected there shows in the row and stops the rescoring.
 
 | from the Studio (`mbo view scan.mesc`) | |
 |---|---|
