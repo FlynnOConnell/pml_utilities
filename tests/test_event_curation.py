@@ -1758,15 +1758,11 @@ class TestMotion:
         _each_panel(curation)
         assert curation.panel.height == PANEL_HEIGHT
 
-    def test_a_recording_long_enough_gets_its_coherence_under_the_trace(
+    def test_a_recording_long_enough_gets_its_motion_share(
         self, curation, data_root, monkeypatch
     ):
         from mbo_utilities.analysis import trace_readouts
-        from mbo_utilities.gui.event_curation import (
-            COUPLING_HEIGHT,
-            MOTION_HEIGHT,
-            PANEL_HEIGHT,
-        )
+        from mbo_utilities.gui.event_curation import MOTION_HEIGHT, PANEL_HEIGHT
 
         # the fixture's scan is shorter than a real read-out needs
         monkeypatch.setattr(trace_readouts, "COUPLING_SKIP_S", 0.0)
@@ -1779,7 +1775,7 @@ class TestMotion:
         coupling = curation.coupling[(curation.session.mode, curation.current)]
         assert sorted(coupling.axes) == ["X", "Y"] and 0.0 <= coupling.p <= 1.0
         _each_panel(curation)
-        assert curation.panel.height == PANEL_HEIGHT + MOTION_HEIGHT + COUPLING_HEIGHT
+        assert curation.panel.height == PANEL_HEIGHT + MOTION_HEIGHT
         curation.show_motion = False
         _each_panel(curation)
         assert curation.panel.height == PANEL_HEIGHT
