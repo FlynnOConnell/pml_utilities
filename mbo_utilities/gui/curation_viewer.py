@@ -70,7 +70,13 @@ __all__ = [
 
 # the controls column beside the dashboard
 CONTROLS_EM = 26.0
-WINDOW_SIZE = (1500, 900)
+WINDOW_SIZE = (1700, 1000)
+PANEL_CURATION = "Curation"
+PANEL_RECORDINGS = "Recordings"
+PANEL_DECISION = "Decision"
+DOCKED_PANELS = (PANEL_CURATION, PANEL_RECORDINGS, PANEL_DECISION)
+SIDE_RATIO = 0.24
+DECISION_RATIO = 0.62
 # pixels of the figure left to pygfx under the dashboard window: nothing is
 # drawn there, but the empty subplot's fixed insets (title row, padding,
 # ~37 px) come off it and the renderer needs a positive viewport after that
@@ -229,11 +235,68 @@ class CurationApp(_Dashboard):
         super().__init__(path, channel=channel, logger=logger)
 
     def draw(self) -> None:
-        """One frame of the window."""
+        """One frame of the window: the widget's frame hooks; the panels draw as docked windows."""
         self.frames += 1
         if self.max_frames is not None and self.frames >= self.max_frames:
             hello_imgui.get_runner_params().app_shall_exit = True
-        draw_dashboard(self.widget, self.host)
+        for hook in list(self.host.hooks):
+            hook()
+
+    def _draw_curation(self) -> None:
+        panel = self.host.panel("curation")
+        if panel is not None:
+            panel.draw()
+
+    def _draw_app_menu(self) -> None:
+        if imgui.menu_item("Open", "", False)[0]:
+            self.widget.prompt.start(self.widget.data_path or str(Path.home()))
+
+    def _draw_menu_bar(self) -> None:
+        docking = hello_imgui.get_runner_params().docking_params
+        if imgui.begin_menu("View"):
+            for label in DOCKED_PANELS:
+                window = docking.dockable_window_of_name(label)
+                _, window.is_visible = imgui.menu_item(label, "", window.is_visible)
+            imgui.separator()
+            if imgui.menu_item("Restore default layout", "", False)[0]:
+                docking.layout_reset = True
+                for label in DOCKED_PANELS:
+                    docking.dockable_window_of_name(label).is_visible = True
+            imgui.end_menu()
+        if self.widget.data_path:
+            imgui.text_disabled(Path(self.widget.data_path).name)
+
+    def _draw_status(self) -> None:
+        widget = self.widget
+        imgui.text_disabled(widget.loading_line() if widget.loading else widget.status)
+
+    def docking_params(self) -> hello_imgui.DockingParams:
+        """Recordings over Decision in a left column, the dashboard in the rest, as `mbo dashboard` lays out."""
+        left = hello_imgui.DockingSplit()
+        left.initial_dock = "MainDockSpace"
+        left.new_dock = "Left"
+        left.direction = imgui.Dir.left
+        left.ratio = SIDE_RATIO
+        lower = hello_imgui.DockingSplit()
+        lower.initial_dock = "Left"
+        lower.new_dock = "LeftLower"
+        lower.direction = imgui.Dir.down
+        lower.ratio = DECISION_RATIO
+        windows = []
+        for label, dock, draw in (
+            (PANEL_RECORDINGS, "Left", self.widget.draw_recordings),
+            (PANEL_DECISION, "LeftLower", self.widget.draw_decision),
+            (PANEL_CURATION, "MainDockSpace", self._draw_curation),
+        ):
+            window = hello_imgui.DockableWindow()
+            window.label = label
+            window.dock_space_name = dock
+            window.gui_function = draw
+            windows.append(window)
+        docking = hello_imgui.DockingParams()
+        docking.docking_splits = [left, lower]
+        docking.dockable_windows = windows
+        return docking
 
     def runner_params(self) -> hello_imgui.RunnerParams:
         params = hello_imgui.RunnerParams()
@@ -241,7 +304,19 @@ class CurationApp(_Dashboard):
         params.app_window_params.window_geometry.size = WINDOW_SIZE
         params.app_window_params.window_geometry.size_auto = False
         params.app_window_params.resizable = True
-        params.ini_filename = _setup.get_default_ini_path("curation_viewer")
+        params.ini_filename = _setup.get_default_ini_path("curation")
+        params.imgui_window_params.default_imgui_window_type = (
+            hello_imgui.DefaultImGuiWindowType.provide_full_screen_dock_space
+        )
+        params.imgui_window_params.show_menu_bar = True
+        params.imgui_window_params.menu_app_title = "File"
+        params.imgui_window_params.show_menu_view = False
+        params.imgui_window_params.show_status_bar = True
+        params.imgui_window_params.show_status_fps = False
+        params.docking_params = self.docking_params()
+        params.callbacks.show_app_menu_items = self._draw_app_menu
+        params.callbacks.show_menus = self._draw_menu_bar
+        params.callbacks.show_status = self._draw_status
         params.imgui_window_params.tweaked_theme.theme = (
             hello_imgui.ImGuiTheme_.darcula_darker
         )

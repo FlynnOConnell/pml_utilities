@@ -22,9 +22,13 @@ from vnoiser.curation import (
     PC1_SIDES,
     PIPELINE_CACHE_VERSION,
     EventCurationDashboard,
+    lowpass_trace,
+    threshold_event_calls,
 )
 from vnoiser.dataset import RecordingSample
+from vnoiser.pipeline import process_domain
 
+from mbo_utilities.annotation.slow_fast import events_positive_dff
 from mbo_utilities.results import (
     CURATION_DIR,
     ResultsArray,
@@ -33,6 +37,7 @@ from mbo_utilities.results import (
     vnoiser_run_for_mesc,
 )
 from mbo_utilities.vnoiser import MODES
+from mbo_utilities.vnoiser.params import VnoiserSettings
 
 __all__ = [
     "LABEL_RGBA",
@@ -97,6 +102,12 @@ class CurationSession:
             **kwargs,
         )
         self.recording_id: str = ""
+        # what the denoised trace was made from, events up; None when a run kept neither dF/F nor raw
+        self.raw: np.ndarray | None = None
+        # the run's z-scored trace with its events pointing down, through the run's own denoiser:
+        # what the candidate threshold finds in it is found in noise. None when a run kept no z-score
+        self.noise: np.ndarray | None = None
+        self._noise_found: tuple[float, int] | None = None
 
     @property
     def mode(self) -> str:
@@ -119,7 +130,7 @@ class CurationSession:
             or "denoised" not in found.traces
         ):
             raise KeyError(f"{arr.path} has no denoised trace for {unit} / {roi}")
-        return self.load_trace(
+        status = self.load_trace(
             arr.trace(roi, unit=unit),
             found.fs,
             recording_id=recording_id(found, roi),
@@ -128,6 +139,22 @@ class CurationSession:
             curation_dir=arr.path / CURATION_DIR,
             pre_denoised=True,
         )
+        if {"dff", "raw"} & set(found.traces):
+            self.raw = events_positive_dff(arr, unit, roi)
+        if "zscore" in found.traces:
+            denoiser = VnoiserSettings.from_provenance(arr.results.provenance).denoiser
+            noise = process_domain(
+                -np.asarray(arr.trace(roi, "zscore", unit), dtype=float),
+                found.fs,
+                denoiser=denoiser.factory(found.fs),
+                detect=False,
+            ).trace
+            self.noise = (
+                lowpass_trace(noise, found.fs, cutoff_hz=self.dash.slow_cutoff_hz)
+                if self.mode == "slow"
+                else np.asarray(noise, dtype=float)
+            )
+        return status
 
     def load_trace(
         self,
@@ -200,6 +227,8 @@ class CurationSession:
             f"{dash.pipeline_cache_status}."
         )
         self.recording_id = str(recording_id)
+        self.raw = None if pre_denoised else recording.trace
+        self.noise = self._noise_found = None
         return self.status
 
     def _trace_cache_path(self, recording) -> Path | None:
@@ -292,6 +321,26 @@ class CurationSession:
         if value == self.threshold:
             return
         self.dash._threshold_changed({"new": value})
+
+    def confidence(self) -> tuple[int, int, float] | None:
+        """``(found, noise, confidence)`` of the candidate threshold: the peaks
+        above it on the trace, the peaks above it on :attr:`noise`, and
+        ``1 - (noise + 1) / found``, never under 0. None without a noise trace
+        or with nothing found.
+        """
+        found = len(self.dash.threshold_event_indices) if self.loaded else 0
+        if self.noise is None or not found:
+            return None
+        if self._noise_found is None or self._noise_found[0] != self.threshold:
+            peaks = threshold_event_calls(
+                self.noise,
+                self.fs,
+                threshold=self.threshold,
+                min_distance_ms=self.dash._candidate_min_distance_ms(),
+            )
+            self._noise_found = (self.threshold, len(peaks))
+        noise = self._noise_found[1]
+        return found, noise, max(0.0, 1.0 - (noise + 1) / found)
 
     @property
     def seeded(self) -> bool:

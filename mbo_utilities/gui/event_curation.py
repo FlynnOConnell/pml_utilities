@@ -10,8 +10,7 @@ at a time in the notebook's grid: the
 trace with its candidates (A) beside the threshold / slider card (A1 to A4);
 the arrows flip through recordings. When the scan ran with real-time motion correction,
 its motion correction (the RTMC shifts) sits over the trace on the same
-time axis, behind the ``MC`` checkbox, and the trace's coherence with it by
-frequency under the trace. The Decision and
+time axis, behind the ``MC`` checkbox. The Decision and
 Recordings tabs (labels, navigation, the table, the mode) are the column
 beside the dashboard in the curation window (``gui/curation_viewer.py``,
 ``mbo curate``) and the card under the ROI table in the line-scan viewer.
@@ -49,6 +48,7 @@ from mbo_utilities.annotation.slow_fast import (
     curated_trace,
     kept_dprime,
     kept_times,
+    trace_dprime,
 )
 from mbo_utilities.annotation.slow_fast import MODE as SLOW_FAST
 from mbo_utilities.arrays.mesc import rtmc_motion, unit_rtmc
@@ -94,11 +94,9 @@ __all__ = [
     "Recording",
 ]
 
-# the trace (A, with its cards); the strip asks for MOTION_HEIGHT more while the motion plot sits over the trace in MOTION_SHARE of its cell, and COUPLING_HEIGHT more for the coherence plot under it
+# the trace (A, with its cards); the strip asks for MOTION_HEIGHT more while the motion plot sits over the trace in MOTION_SHARE of its cell
 PANEL_HEIGHT = 300
 MOTION_HEIGHT = 120
-COUPLING_HEIGHT = 150
-COUPLING_TICKS_HZ = [1.0, 2.0, 5.0, 10.0, 20.0, 50.0]
 MOTION_SHARE = 0.35
 SLIDER_COL_EM = 4.2
 SLIDER_GAP_EM = 0.4
@@ -131,7 +129,6 @@ WIDGET_MODES = (*MODES, SLOW_FAST)
 METHODS = {"vnoiser": "vnoiser", SLOW_FAST: "slow + fast"}
 COMPARE_COLOR = (0.85, 0.45, 0.95, 0.55)
 COMPARE_LABELS = {"vnoiser": "vnoiser events", SLOW_FAST: "slow + fast peaks"}
-CHANCE_COLOR = (0.62, 0.62, 0.65, 0.3)
 METHOD_TOOLTIPS = {
     "vnoiser": "m: candidates on the denoised trace; labels are per method",
     SLOW_FAST: "m: fast peaks in slow events of the raw dF/F; labels are per method",
@@ -140,10 +137,15 @@ COUPLING_TOOLTIP = (
     "share of 1-50 Hz trace power the motion explains, above time-shifted copies\n"
     "a cell that fires with movement also scores high"
 )
-DPRIME_TOOLTIP = (
-    "d': a measure of how well peaks stand out from noise, over candidates not called no\n"
-    "1 = 69% called right, 2 = 84%, 3 = 93%; noise alone scores above 0"
+CONFIDENCE_TOOLTIP = (
+    "1 - (noise + 1) / found, both counted above the threshold (A1)\n"
+    "noise: peaks of the same trace denoised with its events pointing down"
 )
+DPRIME_SCALE = "1 = 69% called right, 2 = 84%, 3 = 93%; noise alone scores above 0"
+DPRIME_TOOLTIPS = {
+    "trace": f"d' of every candidate on the raw trace, before any call\n{DPRIME_SCALE}",
+    "spikes": f"d' of the candidates not called no, on the raw trace\n{DPRIME_SCALE}",
+}
 
 
 def _mode_title(mode: str, cutoff: float) -> str:
@@ -153,6 +155,15 @@ def _mode_title(mode: str, cutoff: float) -> str:
 def _centred_text(x0: float, width: float, text: str) -> None:
     imgui.set_cursor_pos_x(x0 + max((width - imgui.calc_text_size(text).x) / 2, 0.0))
     imgui.text_disabled(text)
+
+
+def _flow_text(text: str, gap_em: float = 1.2) -> None:
+    """``text`` on the line of the last item when it fits there, else on a new line."""
+    gap = em(gap_em)
+    right = imgui.get_cursor_screen_pos().x + imgui.get_content_region_avail().x
+    if imgui.get_item_rect_max().x + gap + imgui.calc_text_size(text).x <= right:
+        imgui.same_line(0, gap)
+    imgui.text(text)
 
 
 class UnitTraces:
@@ -937,8 +948,7 @@ class EventCurationWidget(SlowFastPanelsMixin):
     def draw_panel(self) -> None:
         """The Curation panel: the notebook's dashboard for one recording, the
         trace row (A with the threshold / auto-pass, Decision and Navigation
-        cards), MOTION_HEIGHT taller while the motion plot shows, over the
-        coherence plot of a recording long enough to have one.
+        cards), MOTION_HEIGHT taller while the motion plot shows.
         """
         self._mark_hovered()
         self._draw_flip_row()
@@ -953,55 +963,18 @@ class EventCurationWidget(SlowFastPanelsMixin):
             self._fit_timeline = True
             if plot is not None:
                 plot.refit()
-        timeline = PANEL_HEIGHT + (MOTION_HEIGHT if motion else 0)
-        coupling = self.coupling.get((session.mode, self.current)) if motion else None
-        self.panel.height = timeline + (COUPLING_HEIGHT if coupling else 0)
-        if coupling is None:
-            self._draw_timeline_row(session, plot)
-            return
-        top = imgui.get_content_region_avail().y * timeline / self.panel.height
-        with imgui_ctx.begin_child("##curation_row_a", imgui.ImVec2(0, top)):
-            self._draw_timeline_row(session, plot)
-        self._draw_coupling(coupling)
-
-    def _draw_coupling(self, coupling: MotionCoupling) -> None:
-        """The trace's coherence with the motion by frequency, every axis in the
-        motion plot's colour, over the band moved traces reach by chance.
-        """
-        f = coupling.frequency
-        height = max(imgui.get_content_region_avail().y - 2, em(3))
-        with line_plot(
-            "##curation_coupling", "frequency (Hz)", "coherence", height=height
-        ) as ok:
-            if not ok:
-                return
-            top = 1.15 * max(coupling.coherence.max(), coupling.chance.max())
-            implot.setup_axis_scale(implot.ImAxis_.x1, implot.Scale_.log10)
-            implot.setup_axes_limits(f[0], f[-1], 0.0, top, implot.Cond_.always)
-            implot.setup_axis_ticks(implot.ImAxis_.x1, COUPLING_TICKS_HZ)
-            implot.setup_legend(
-                implot.Location_.north_east, implot.LegendFlags_.horizontal
-            )
-            implot.plot_shaded(
-                "chance",
-                np.ascontiguousarray(f),
-                np.zeros(f.size),
-                np.ascontiguousarray(coupling.chance),
-                implot.Spec(fill_color=vec4(CHANCE_COLOR)),
-            )
-            for label, y in coupling.axes.items():
-                line(label, y, x=f, color=MOTION_COLORS.get(label[0], TRACE_COLOR))
-            line("all axes", coupling.coherence, x=f, color=TRACE_COLOR, weight=2.0)
+        self.panel.height = PANEL_HEIGHT + (MOTION_HEIGHT if motion else 0)
+        self._draw_timeline_row(session, plot)
 
     def _draw_coupling_share(self, session, source: str) -> None:
         """The title line's share of the trace the motion explains."""
         coupling = self.coupling.get((session.mode, self.current))
-        imgui.same_line(0, em(0.6))
         if coupling is None:
+            imgui.same_line(0, em(0.6))
             imgui.text_disabled(f"{source}: recording too short to read")
             return
         p = "p < 0.001" if coupling.p < 0.001 else f"p {coupling.p:.3f}"
-        imgui.text(f"{source} explains {coupling.share:.1%} ({p})")
+        _flow_text(f"{source} explains {coupling.share:.1%} ({p})", 0.6)
         set_tooltip(COUPLING_TOOLTIP, show_mark=False)
 
     def _draw_timeline_row(
@@ -1028,6 +1001,8 @@ class EventCurationWidget(SlowFastPanelsMixin):
             )
         if session.mode != "slow":
             self._draw_dprime(session)
+        if session.mode != SLOW_FAST:
+            self._draw_confidence(session)
         imgui.same_line(0, 12)
         if imgui.small_button("keybinds"):
             self.show_keybinds = not self.show_keybinds
@@ -1042,7 +1017,7 @@ class EventCurationWidget(SlowFastPanelsMixin):
                 "MC##curation_motion", self.show_motion
             )
             set_tooltip(
-                f"{plot.y_label} over the trace, coherence under it",
+                f"{plot.y_label} over the trace",
                 show_mark=False,
             )
             self._draw_coupling_share(session, plot.motion.source)
@@ -1085,11 +1060,24 @@ class EventCurationWidget(SlowFastPanelsMixin):
             self._draw_slider_card(session, card_w, avail.y)
 
     def _draw_dprime(self, session) -> None:
-        """The title line's d'; slow candidates outlast its 1 ms windows."""
-        d, n = kept_dprime(session)
-        imgui.same_line(0, em(1.2))
-        imgui.text(f"d' {d:.2f} (n {n})" if n > 1 else "d' n/a")
-        set_tooltip(DPRIME_TOOLTIP, show_mark=False)
+        """The title line's d' of the trace and of its spikes; slow candidates
+        outlast its 1 ms windows.
+        """
+        for name, (d, n) in (
+            ("trace", trace_dprime(session)),
+            ("spikes", kept_dprime(session)),
+        ):
+            _flow_text(f"{name} d' {d:.2f} (n {n})" if n > 1 else f"{name} d' n/a")
+            set_tooltip(DPRIME_TOOLTIPS[name], show_mark=False)
+
+    def _draw_confidence(self, session) -> None:
+        """The title line's confidence in the candidate threshold, for a run that kept its z-score."""
+        result = session.confidence()
+        if result is None:
+            return
+        found, noise, confidence = result
+        _flow_text(f"confidence {confidence:.0%} ({found} found, {noise} noise)")
+        set_tooltip(CONFIDENCE_TOOLTIP, show_mark=False)
 
     def _draw_flip_row(self) -> None:
         """Previous / next recording, and which one this is."""
@@ -1545,13 +1533,23 @@ class EventCurationWidget(SlowFastPanelsMixin):
             self._draw_decision_tab()
             imgui.end_tab_item()
         if imgui.begin_tab_item("Recordings")[0]:
-            self._draw_mode_row()
-            if source:
-                self._draw_source()
-            self._draw_recordings()
-            self._draw_controls()
+            self.draw_recordings(source)
             imgui.end_tab_item()
         imgui.end_tab_bar()
+
+    def draw_recordings(self, source: bool = True) -> None:
+        """Mode, source and the recordings table: the Recordings tab, or a window of its own."""
+        self._mark_hovered()
+        self._draw_mode_row()
+        if source:
+            self._draw_source()
+        self._draw_recordings()
+        self._draw_controls()
+
+    def draw_decision(self) -> None:
+        """Decision with the event, navigation, view filter and files: the Decision tab, or a window of its own."""
+        self._mark_hovered()
+        self._draw_decision_tab()
 
     def _draw_decision_tab(self) -> None:
         session = self._ready()
