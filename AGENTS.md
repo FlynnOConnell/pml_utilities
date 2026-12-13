@@ -35,12 +35,12 @@ pml_utilities/
 │   │   ├── gateway.py        # `mbo serve`: launcher + one studio_server process per browser session
 │   │   ├── studio_server.py  # one Studio on a BrowserCanvas (canvas_server.py), served over http
 │   │   ├── playhead.py       # one time in seconds shared by every view (§7.6)
-│   │   ├── intan_panel.py    # an Intan recording's panels (recordings, rows, traces), drawn into any window; a row is a channel, the difference of two (EEG, EMG; `intan_differences` preference), a per-frame camera table's column, the sleep stages (scored when a recording with an EEG and an EMG row opens) or a per-epoch number they were decided from; intan_app.py docks them in a window of their own (`mbo intan`), intan_view.py in a window of the Studio on its playhead (§7.6)
+│   │   ├── intan_panel.py    # an Intan recording's panels (recordings, rows, traces), drawn into any window; a row is a channel, the difference of two (EEG, EMG; `intan_differences` preference), a per-frame camera table's column, the sleep stages (scored when a recording with an EEG and an EMG row opens) or a per-epoch number they were decided from; intan_app.py docks them in a window of their own (`mbo intan`), which intan_view.py opens from the Studio and keeps on its playhead (§7.6)
 │   │   ├── stack_annotate.py # `mbo stack-annotate`: XY, XZ, YZ and 3D views of a Z-stack over the ROI tool, a brush on all three planes (masknmf's `paint_disk` / `apply_brush`), the trace (stack_trace_layer.py), a MESc scan's ROIs placed on it (stack_scan_layer.py)
 │   │   ├── widgets/pipelines # Run tab: one PipelineWidget per pipeline
 │   │   ├── tasks.py          # worker task table: task_<name>(args, logger)
 │   │   └── _worker.py        # python -m mbo_utilities.gui._worker <task_type> <args_json>
-│   ├── analysis/             # scan-phase, linescan, phasecorr math, MESc stack placement; filters.py: zero-phase trace filters sized in Hz and ms; trace_readouts.py: spectrum, correlation, triggered average, d', motion coupling; neurite_tracing.py: one z-stack channel traced into paths and link proposals (skan); pulses.py: the pulse trains on a digital line and the one a recording's frames clocked; frame_tables.py: a camera's video and per-frame CSV (pupil, eye) placed on the digital line with as many pulses as it has frames; sleep_stages.py: SomnoScope's stages of an EEG and EMG pair, written to `<stem>.somnoscope/` (the mbo cache when the recording's folder is read only) with the channels and notch they came from, read back by epoch with the corrections of SomnoScope's review window, which the Intan window's `review` opens on a cache written beside them
+│   ├── analysis/             # scan-phase, linescan, phasecorr math, MESc stack placement; filters.py: zero-phase trace filters sized in Hz and ms; trace_readouts.py: spectrum, correlation, triggered average, d', motion coupling; neurite_tracing.py: one z-stack channel traced into paths and link proposals (skan); soma_distance.py: a trace measured from its marked soma, and each scan ROI's distance along it; pulses.py: the pulse trains on a digital line and the one a recording's frames clocked; frame_tables.py: a camera's video and per-frame CSV (pupil, eye) placed on the digital line with as many pulses as it has frames; sleep_stages.py: SomnoScope's stages of an EEG and EMG pair, written to `<stem>.somnoscope/` (the mbo cache when the recording's folder is read only) with the channels and notch they came from, read back by epoch with the corrections of SomnoScope's review window, which the Intan window's `review` opens on a cache written beside them
 │   ├── annotation/           # GUI-free manual-ROI model: label store, trace table, RoiModel, NGFF labels zarr; slow / fast event curation; the domain file; the trace zarr of `mbo stack-annotate` (neurite_trace.py)
 │   ├── cli.py                # `mbo` (click)
 │   └── assets/docs/          # in-app help pages
@@ -1188,9 +1188,12 @@ re-exported from `gui/manual_roi` and listed in its `__all__`.
   the playhead to the frame. The ROI widget shares its host's playhead
   (`PreviewDataWidget.playhead`). A new time-bound view subscribes to the playhead
   or reads its time each frame; it never reads another view's cursor.
-- **Intan window.** `gui/intan_view.IntanView` is the Studio's window over an
-  `IntanPanel` (Widgets > Intan, on by default; File > Open of a `.rhd` opens one by
-  hand). The recording on screen finds its Intan recording by `start_time`, read
+- **Intan window.** The Studio's Intan window is `gui/intan_app.py` in a process of
+  its own (Widgets > Intan, on by default; File > Open of a `.rhd` opens one by
+  hand). `gui/intan_view.IntanLink` opens it and, over a socket on this machine
+  (JSON), tells it the recording on screen (`scan_message`: its Intan recording,
+  start and seconds) and the playhead's time; the window sends back the time its
+  cursor was dragged to and closes when the socket does. The recording on screen finds its Intan recording by `start_time`, read
   as the Intan computer's clock showed it (`intan_clock`: a `.rhd` name carries
   that clock's time and no zone; the `intan_zone` preference names the zone, this
   machine's own when empty)
@@ -1202,7 +1205,9 @@ re-exported from `gui/manual_roi` and listed in its `__all__`.
   wall clocks, of several the nearest), held as
   `TimeAxis(1.0, -start)`: the panel shades the train, keeps its cursor on the
   playhead and a drag of the cursor seeks the playhead. No train of that length
-  leaves the window unlinked and says so. Nothing here names an imaging format.
+  leaves the window unlinked and says so. With the window's File > Follow the
+  Studio off, a recording on screen with another Intan recording leaves the one
+  shown. Nothing here names an imaging format.
 - **Slice.** `gui/slice.Slice` is the slice on screen the same way: every slider's
   0-based index by the viewer's dim name (`positions`), which array axis each slider
   scrolls (`roles`, from `viewer_roles`: the squeeze wrapper's kept axes when the
