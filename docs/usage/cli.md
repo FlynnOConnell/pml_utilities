@@ -509,7 +509,13 @@ mbo dashboard path/to/file.mesc --unit MUnit_28 --registered   # through its reg
 
 Opens the trace dashboard (see the GUI guide's MESc section): each line's or
 patch's mean and every ROI drawn on the unit, as raw, dF/F or z-score through a
-filter, over windows you mark, exported as PNG, SVG, PDF, CSV and JSON.
+filter, over windows you mark, exported as PNG, SVG, PDF, CSV and JSON. The ROI
+table's **soma (um)** column is each line's distance from the soma along the trace
+of a Z-stack the scan sits in, a group's the mean of its lines. A trace saved in
+`mbo stack-annotate` with a soma marked is used as it is, and again each time it is
+saved. Without one the dashboard traces the stack itself (about 10 s, nothing
+written) and puts the soma on the ROIs of the group named `soma`. **edit trace**
+opens the stack in `mbo stack-annotate` with the scan on it.
 
 ## Intan
 
@@ -524,13 +530,24 @@ mbo view path/to/session_261207_163359.rhd  # the same window
 | **Recordings** | the folder's recordings: start, seconds, files; a click opens one |
 | **Channels** | a tick plots a channel; a digital input lists its pulses, their period and its trains (hover: when each starts) |
 | **Traces** | the ticked channels on one time axis, in µV and V; digital inputs in shorter rows |
+| **Camera** | the frame at the cursor of a video in a `pupil*`, `eye*`, `camera*` or `video*` folder near the recording |
 
-| in the Studio (`mbo view scan.mesc`) | |
+| row | made from |
 |---|---|
-| window | the Intan recording that was running when the scan started, from the scan's folder, one folder up, or an `intan*`, `lfp*` or `eeg*` folder there |
+| difference (EEG, EMG) | two amplifier channels and a name, then **add**; kept for the next recording |
+| camera column | a per-frame `.csv` beside the video, frame k at pulse k of the line that triggered it |
+| `sleep stages` | SomnoScope's stages in 5 s epochs, scored when a recording with an EEG and an EMG row opens, and again when either row or **EMG notch** changes |
+| `EEG theta / delta`, `EEG delta fraction`, `EMG RMS`, `rule score` | the numbers each epoch's stage was decided from |
+
+**review** opens the stages in SomnoScope's review window; a stage corrected there shows in the row and stops the rescoring.
+
+| from the Studio (`mbo view scan.mesc`) | |
+|---|---|
+| window | its own, beside the Studio: the Intan recording that was running when the scan started, from the scan's folder, one folder up, or an `intan*`, `lfp*` or `eeg*` folder there |
 | shaded stretch | the scan, on the digital input that holds its frame clock |
 | yellow cursor | the frame on screen; dragging it moves the viewer |
-| **Widgets > Intan** | turns the window off |
+| **File > Follow the Studio** | off, a scan from another session leaves the Intan recording shown |
+| **Widgets > Intan** | closes the window, as closing the Studio does |
 
 ## Stack annotation
 
@@ -577,7 +594,8 @@ at a time.
 | Show or hide the 3D slices | **slices**: the XY, XZ and YZ planes through the crosshair inside the 3D view, outlined in their guide colours |
 | Trace | **Trace channel N** under Trace traces the channel on screen in about 8 s: paths (cyan) that meet at junctions, and dashed link proposals (orange) across gaps. XY shows the paths through the plane on screen, 3D shows all. A new trace replaces the old one; ctrl + z brings it back |
 | Pick paths and links | click a line in XY or 3D; shift + click picks more. Not while the brush or the polygon tool is on |
-| Edit the trace | **Delete paths**, **Accept links** (each becomes a path joining the two ends), **Reject links** |
+| Edit the trace | **Delete paths**, **Accept links** (each becomes a path joining the two ends), **Reject links**, **Join paths** (two picked paths, joined where they come closest) |
+| Measure from the soma | put the crosshair on the soma, **Soma at crosshair**: a yellow ring of the **radius** set beside it, and the paths joined to it turn green. Paths that pass inside the ring start at the soma. With `--scan`, the table under **Scan** gives each ROI's distance from the soma along the green paths and its gap to them; an ROI more than 5 um off is `off cell`. A click on a row draws that ROI's route in magenta. Every edit measures again; **Save trace** keeps the soma. A stack opened with `--scan` and no saved trace is traced at once, and a trace without a soma gets one on the scan's ROIs of the group named `soma` |
 | See where a scan recorded | `--scan MUnit_29` (`--scan-file` when another `.mesc` holds it): the scan is matched to the stack through its picture, and its lines or patches are drawn on XY on their slice, where XZ and YZ cut them, and in 3D. Under **Scan**, **ROIs** hides them, the arrows move the crosshair and the slice from one ROI to the next, and the last line gives the match and whether the recording confirms it |
 | Everything else | the ROI panel; `k` lists its keys |
 
@@ -587,7 +605,8 @@ named the same way with `.trace.zarr`, and the stack opens with it next time. It
 is a zarr v3 group: `paths/offsets` and `paths/points` (path k is
 `points[offsets[k]:offsets[k+1]]`, z y x in voxels), `links` (the two ends of each
 proposal), `labels/paths`, an OME-NGFF label image of the paths that napari
-opens, and the voxel size, channel and source stack in its attrs.
+opens, and the voxel size, channel, source stack, `soma` (z y x in voxels) and
+`soma_radius_um` in its attrs.
 `mbo_utilities.annotation.neurite_trace.read_trace(path)` reads it back; plain
 `zarr` reads it too.
 

@@ -61,6 +61,7 @@ from mbo_utilities.analysis.roi_traces import (
     extract_traces,
     roi_geometry,
 )
+from mbo_utilities.annotation.paths import roi_folder
 from mbo_utilities.annotation.domains import (
     DomainFile,
     domains_path,
@@ -70,7 +71,6 @@ from mbo_utilities.annotation.domains import (
 )
 from mbo_utilities.arrays._registered_view import with_registration
 from mbo_utilities.masknmf.registration import registration_files
-from mbo_utilities.preferences import get_roi_folder
 from mbo_utilities.vnoiser.params import (
     OUTPUT_FORMATS,
     VnoiserDfofSettings,
@@ -472,7 +472,7 @@ def default_results_path(mesc_path, out=None) -> Path:
     from mbo_utilities.results import results_name
 
     mesc_path = Path(mesc_path)
-    out = mesc_path.parent if out is None else Path(out)
+    out = roi_folder(mesc_path) / "vnoiser" if out is None else Path(out)
     if out.suffix == ".zarr":
         return out
     return out / results_name(mesc_path, pipeline="vnoiser")
@@ -713,7 +713,6 @@ def run_vnoiser_pipeline(
     )
     try:
         scans, extracted, registration = [], {}, {}
-        roi_root = get_roi_folder() or None
         for k, u in enumerate(chosen):
             sid = _munit_number(u["key"])
             logger.info(
@@ -721,12 +720,12 @@ def run_vnoiser_pipeline(
             )
             usage.begin("read", scan=sid, unit=u["key"])
             arr = MescArray(mesc_path, unit=u["key"])
-            files = registration_files(arr, roi_root) if registered else []
+            files = registration_files(arr) if registered else []
             if files:
                 arr = with_registration(arr, files)
                 registration[sid] = [str(file) for file in files]
                 logger.info(f"scan {sid}: read through {len(files)} registration file(s)")
-            trim = trim_frames(mesc_path, u["key"], arr.metadata["fs"], roi_root)
+            trim = trim_frames(mesc_path, u["key"], arr.metadata["fs"])
             ex = extract_traces(
                 arr,
                 found,
@@ -755,7 +754,7 @@ def run_vnoiser_pipeline(
 
         example = denoiser_factory(scans[0].fs_hz)
         trims = {
-            s.scan_id: trim_seconds(mesc_path, u["key"], roi_root)
+            s.scan_id: trim_seconds(mesc_path, u["key"])
             for s, u in zip(scans, chosen, strict=True)
         }
         # only a trimmed run names each scan's window, so untrimmed runs compare equal to earlier ones
@@ -1048,7 +1047,10 @@ def run_vnoiser_pipeline(
             if progress_callback is not None:
                 progress_callback(0.97, "writing the results zarr")
             usage.begin("results")
-            previous = newest_results(results_path.parent, "vnoiser", source=mesc_path)
+            # a run written beside the recording, before runs had a folder, still hands its curation on
+            previous = newest_results(
+                results_path.parent, "vnoiser", source=mesc_path
+            ) or newest_results(mesc_path.parent, "vnoiser", source=mesc_path)
             results_path = Results.from_pf(pf_dir).write(results_path, overwrite=True)
             usage.end(f"wrote {results_path.name}")
             prov = _write_timing(pf_dir, usage)
@@ -1154,10 +1156,10 @@ def preview_domain(
         raise KeyError(f"no domain {name!r}")
     arr = MescArray(mesc_path, unit=unit)
     if registered:
-        arr = with_registration(arr, registration_files(arr, get_roi_folder() or None))
+        arr = with_registration(arr, registration_files(arr))
     fs = float(arr.metadata["fs"])
     frames = trimmed_window(
-        frames, arr.nt, trim_frames(mesc_path, unit, fs, get_roi_folder() or None)
+        frames, arr.nt, trim_frames(mesc_path, unit, fs)
     )
     settings = (settings or VnoiserSettings()).at_fs(fs)
     wanted = [found[name]]

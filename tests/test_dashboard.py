@@ -417,7 +417,7 @@ def test_app_opens_a_unit_switches_kind_and_exports(tmp_path, mbo_dir):
     wait(app)
     assert app.unit == "MSession_0/MUnit_38"
     assert len(app.rows) == N_ROIS and len(app.picked) == 4
-    assert app.folder == str(tmp_path / "figures")
+    assert app.folder == str(tmp_path / "rec_processed" / "MSession_0_MUnit_38" / "figures")
 
     app._schedule()
     wait(app)
@@ -438,7 +438,7 @@ def test_app_opens_a_unit_switches_kind_and_exports(tmp_path, mbo_dir):
     for job in jobs:
         job[1].dpi = 72
     assert write_exports(jobs).startswith("wrote 10 files")
-    assert (tmp_path / "figures" / "rec_MUnit_38_zscore_burst.png").exists()
+    assert (tmp_path / "rec_processed" / "MSession_0_MUnit_38" / "figures" / "rec_MUnit_38_zscore_burst.png").exists()
 
 
 def test_app_reports_a_unit_without_rois(tmp_path, mbo_dir):

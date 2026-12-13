@@ -44,6 +44,7 @@ from mbo_utilities.annotation.domains import (
     DomainFile,
     find_domains,
     trim_seconds,
+    write_membership,
     write_trim,
 )
 from mbo_utilities.dashboard import (
@@ -81,8 +82,8 @@ from mbo_utilities.gui.imgui.lines import (
     vec4,
 )
 from mbo_utilities.gui.launch import launch_window
-from mbo_utilities.preferences import get_roi_folder
-from mbo_utilities.annotation.paths import roi_folder
+from mbo_utilities.analysis.soma_distance import MAX_GAP_UM
+from mbo_utilities.annotation.paths import roi_folder, unit_tag
 
 logger = log.get("gui.dashboard_app")
 
@@ -166,9 +167,6 @@ def row_source(row) -> str:
     return str(row.source).rsplit(" ", 1)[-1]
 
 
-ROI_SORT_KEYS = (natural_key, row_length, row_source)
-
-
 def rgb(color: str) -> tuple[float, float, float]:
     return matplotlib.colors.to_rgb(color)
 
@@ -232,6 +230,11 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         self.trim_s = 0.0
         self._kept: tuple | None = None
         self._set_x: tuple[float, float] | None = None
+        self._rows_drawn = 0
+        # the unit's lines under the mouse, in the ROI table or on the image: last frame's, and this frame's so far
+        self.hovered_lines: frozenset = frozenset()
+        self._hovering: set = set()
+        self._new_group = ""
         self._loader = ThreadPoolExecutor(
             max_workers=1, thread_name_prefix="dashboard-load"
         )
@@ -367,7 +370,7 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         fs = float(rows[0].fs or 1.0) if rows else 1.0
         first = rows[0].frames[0] if rows and rows[0].frames else 0
         self.duration = (first / fs, (first + max(n - 1, 1)) / fs)
-        self.trim_s = trim_seconds(self.path, self.unit, get_roi_folder() or None)
+        self.trim_s = trim_seconds(self.path, self.unit)
         self.x_view = self.duration
         self._set_x = self.duration
         if self._kept is None:
@@ -376,7 +379,7 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         else:
             self.picked, self.windows, self.active = self._kept
             self._kept = None
-        self.folder = str(roi_folder(self.path) / "figures")
+        self.folder = str(roi_folder(self.path, tag=unit_tag(self.unit)) / "figures")
         drawn = sum(r.source == "drawn" for r in rows)
         domains = sum(r.source == DOMAIN_SOURCE for r in rows)
         self.status = (
@@ -399,18 +402,35 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         of the file without a trim of its own, and reload the rows; the picked
         ROIs and the windows stay.
         """
-        root = get_roi_folder() or None
         if every_unit:
-            write_trim(self.path, seconds, None, root)
-            write_trim(self.path, None, self.unit, root)
+            write_trim(self.path, seconds, None)
+            write_trim(self.path, None, self.unit)
         else:
-            write_trim(self.path, seconds, self.unit, root)
+            write_trim(self.path, seconds, self.unit)
         self._kept = (self.picked, self.windows, self.active)
         self.choose(self.unit)
 
+    def set_group(self, name: str, line: int, member: bool) -> None:
+        """Put ``line`` into the group ``name`` of this unit, or take it out, in the domain file, and reload the rows; the picked ROIs and the windows stay."""
+        start = {g.name: list(g.extra["lines"]) for g in self._groups()}
+        write_membership(self.path, self.unit, name, line, member, start)
+        self._kept = (self.picked, self.windows, self.active)
+        self.choose(self.unit)
+
+    def _groups(self) -> list:
+        """The rows that are groups of the unit's lines."""
+        return [r for r in self.rows if r.source == DOMAIN_SOURCE]
+
+    def _row_lines(self, row) -> list[int]:
+        """The unit's lines ``row`` is made of: its own, or its group's."""
+        extra = row.extra or {}
+        if row.source == DOMAIN_SOURCE:
+            return list(extra["lines"])
+        return [extra["line"]] if "line" in extra else []
+
     def _block_line(self) -> str:
         """The unit's block in the domain file: its start and what changed there."""
-        found = find_domains(self.path, get_roi_folder() or None)
+        found = find_domains(self.path)
         if found is None:
             return ""
         book = DomainFile.read(found)
@@ -455,6 +475,7 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         self.frames += 1
         if self.max_frames is not None and self.frames >= self.max_frames:
             hello_imgui.get_runner_params().app_shall_exit = True
+        self.hovered_lines, self._hovering = frozenset(self._hovering), set()
         self._poll()
         if self._dialog is not None and self._dialog.ready():
             picked = self._dialog.result()
@@ -554,7 +575,6 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
             )
             if changed:
                 self.choose(self.unit, c)
-            imgui.same_line()
             changed, self.registered = imgui.checkbox("registered", self.registered)
             if imgui.is_item_hovered():
                 imgui.set_tooltip("Read the unit through its registration files, when it has any.")
@@ -665,7 +685,21 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         if self.roi_sort is None:
             return rows
         column, ascending = self.roi_sort
-        return sorted(rows, key=ROI_SORT_KEYS[column], reverse=not ascending)
+        keys = (natural_key, row_length, self._soma_sort_key, row_source)
+        return sorted(rows, key=keys[column], reverse=not ascending)
+
+    def _soma_distance(self, row) -> float | None:
+        """Distance from the soma along the trace: a line's own, a group's mean over its lines on the cell, None without one."""
+        on_cell = [
+            self.soma_um[k][0]
+            for k in self._row_lines(row)
+            if k in self.soma_um and self.soma_um[k][1] <= MAX_GAP_UM
+        ]
+        return float(np.mean(on_cell)) if on_cell else None
+
+    def _soma_sort_key(self, row) -> float:
+        distance = self._soma_distance(row)
+        return np.inf if distance is None else distance
 
     def _draw_rois(self) -> None:
         if not self.rows:
@@ -682,17 +716,32 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         _, self.roi_filter = imgui.input_text_with_hint(
             "##filter", "filter", self.roi_filter
         )
+        if self.soma_stack is not None:
+            if imgui.small_button("edit trace"):
+                stack = self.soma_stack.stack
+                launch_window(
+                    "mbo_utilities.cli",
+                    ["stack-annotate", str(stack.filenames[0]), "--unit", stack.unit_key]
+                    + ["--scan", self._morph_arr.unit_key, "--scan-file", str(self.path)],
+                    "stack_annotate",
+                )
+            imgui.set_item_tooltip("Open the Z-stack's trace in mbo stack-annotate; soma distances follow each Save trace.")
+            if self.soma_note:
+                imgui.same_line()
+                imgui.text_disabled(self.soma_note)
+                imgui.set_item_tooltip(self.soma_note)
         flags = (
             imgui.TableFlags_.row_bg
             | imgui.TableFlags_.scroll_y
             | imgui.TableFlags_.sortable
             | imgui.TableFlags_.sort_tristate
         )
-        if not imgui.begin_table("##rois", 3, flags):
+        if not imgui.begin_table("##rois", 4, flags):
             return
         imgui.table_setup_scroll_freeze(0, 1)
         imgui.table_setup_column("ROI", imgui.TableColumnFlags_.width_stretch)
         imgui.table_setup_column("um", imgui.TableColumnFlags_.width_fixed)
+        imgui.table_setup_column("soma (um)", imgui.TableColumnFlags_.width_fixed)
         imgui.table_setup_column("source", imgui.TableColumnFlags_.width_fixed)
         imgui.table_headers_row()
         specs = imgui.table_get_sort_specs()
@@ -704,40 +753,106 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
                     specs.specs.sort_direction == imgui.SortDirection.ascending,
                 )
             specs.specs_dirty = False
-        swatch = imgui.get_font_size()
-        for row in shown:
+        groups = self._groups()
+        if not groups or self.roi_sort is not None or self.roi_filter:
+            for row in shown:
+                self._draw_roi_row(row, "")
+            imgui.end_table()
+            return
+        lines, grouped = self._roi_rows(), set()
+        for group in groups:
+            grouped.update(group.extra["lines"])
+            if self._draw_roi_row(group, "", parent=True):
+                for k in group.extra["lines"]:
+                    if k in lines:
+                        self._draw_roi_row(lines[k], f"{group.name}/")
+                imgui.tree_pop()
+        loose = [row for k, row in lines.items() if k not in grouped]
+        if loose:
             imgui.table_next_row()
             imgui.table_next_column()
-            r, g, b = rgb(self._color(row))
-            imgui.color_button(
-                f"##c{row.key}",
-                imgui.ImVec4(r, g, b, 1.0),
-                imgui.ColorEditFlags_.no_tooltip,
-                imgui.ImVec2(swatch, swatch),
-            )
-            imgui.same_line()
-            changed, on = imgui.checkbox(
-                f"{row.name}##{row.key}", row.key in self.picked
-            )
-            if changed:
-                self.picked = (
-                    (self.picked | {row.key}) if on else (self.picked - {row.key})
-                )
-            if imgui.is_item_hovered() and "length_um" in (row.extra or {}):
-                e = row.extra
-                imgui.set_tooltip(
-                    f"{e.get('length_um', 0):.1f} um long, a sample every "
-                    f"{e.get('sample_um', 0):.2f} um"
-                )
-            if imgui.is_item_hovered() and row.source == DOMAIN_SOURCE:
-                lines = ", ".join(f"ROI {k}" for k in row.extra["lines"])
-                imgui.set_tooltip(f"mean of every pixel of {lines}")
-            imgui.table_next_column()
-            if "length_um" in (row.extra or {}):
-                imgui.text(f"{row.extra['length_um']:.0f}")
-            imgui.table_next_column()
-            imgui.text_disabled(row_source(row))
+            if imgui.tree_node_ex("ungrouped", imgui.TreeNodeFlags_.default_open):
+                for row in loose:
+                    self._draw_roi_row(row, "ungrouped/")
+                imgui.tree_pop()
+        for row in self.rows:
+            if row not in groups and "line" not in (row.extra or {}):
+                self._draw_roi_row(row, "")
         imgui.end_table()
+
+    def _draw_roi_row(self, row, scope: str, parent: bool = False) -> bool:
+        """One row of the ROI table; ``scope`` tells a line listed under several groups apart. A ``parent`` row opens a tree node and returns whether it is open."""
+        imgui.table_next_row()
+        lines = self._row_lines(row)
+        if self.hovered_lines.intersection(lines):
+            imgui.table_set_bg_color(imgui.TableBgTarget_.row_bg0, imgui.get_color_u32(imgui.Col_.header_hovered))
+        imgui.table_next_column()
+        opened = False
+        if parent:
+            opened = imgui.tree_node_ex(f"##open{row.key}", imgui.TreeNodeFlags_.default_open)
+            imgui.same_line()
+        swatch = imgui.get_font_size()
+        r, g, b = rgb(self._color(row))
+        imgui.color_button(
+            f"##c{scope}{row.key}",
+            imgui.ImVec4(r, g, b, 1.0),
+            imgui.ColorEditFlags_.no_tooltip,
+            imgui.ImVec2(swatch, swatch),
+        )
+        imgui.same_line()
+        changed, on = imgui.checkbox(f"{row.name}##{scope}{row.key}", row.key in self.picked)
+        if changed:
+            self.picked = (self.picked | {row.key}) if on else (self.picked - {row.key})
+        if imgui.is_item_hovered():
+            self._hovering.update(lines)
+        if imgui.is_item_hovered() and "length_um" in (row.extra or {}):
+            e = row.extra
+            imgui.set_tooltip(
+                f"{e.get('length_um', 0):.1f} um long, a sample every "
+                f"{e.get('sample_um', 0):.2f} um; right-click for its groups"
+            )
+        if imgui.is_item_hovered() and row.source == DOMAIN_SOURCE:
+            members = ", ".join(f"ROI {k}" for k in row.extra["lines"])
+            imgui.set_tooltip(f"mean of every pixel of {members}")
+        if "line" in (row.extra or {}) and imgui.begin_popup_context_item(f"##groups{scope}{row.key}"):
+            self._draw_group_menu(row.extra["line"])
+            imgui.end_popup()
+        imgui.table_next_column()
+        if "length_um" in (row.extra or {}):
+            imgui.text(f"{row.extra['length_um']:.0f}")
+        imgui.table_next_column()
+        distance = self._soma_distance(row)
+        if distance is not None:
+            imgui.text(f"{distance:.0f}")
+            imgui.set_item_tooltip("along the trace saved in mbo stack-annotate, from the soma marked there")
+        elif self.soma_um.keys() & set(lines):
+            imgui.text_disabled("off cell")
+            gaps = ", ".join(f"{self.soma_um[k][1]:.0f}" for k in lines if k in self.soma_um)
+            imgui.set_item_tooltip(f"{gaps} um from the traced cell: edit the trace in mbo stack-annotate")
+        imgui.table_next_column()
+        if "denoised_lines" in (row.extra or {}):
+            imgui.text_colored(ERROR, "rerun")
+            of = ", ".join(f"ROI {k}" for k in row.extra["denoised_lines"])
+            imgui.set_item_tooltip(f"its denoised trace is of {of}: rerun vnoiser")
+        else:
+            imgui.text_disabled(row_source(row))
+        return opened
+
+    def _draw_group_menu(self, line: int) -> None:
+        """The groups of one line, each a tick that puts the line in or takes it out, and a box that starts a new group with it."""
+        for group in self._groups():
+            inside = line in group.extra["lines"]
+            if imgui.menu_item(group.name, "", inside)[0]:
+                self.set_group(group.name, line, not inside)
+        imgui.separator()
+        imgui.set_next_item_width(hello_imgui.em_size(9))
+        entered, self._new_group = imgui.input_text_with_hint(
+            "##new_group", "new group", self._new_group, imgui.InputTextFlags_.enter_returns_true
+        )
+        if entered and self._new_group.strip():
+            self.set_group(self._new_group.strip(), line, True)
+            self._new_group = ""
+            imgui.close_current_popup()
 
     def _draw_image(self) -> None:
         if self.path is None or self.unit is None:
@@ -868,6 +983,10 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         flags = implot.SubplotFlags_.link_all_x | implot.SubplotFlags_.no_title
         flags |= implot.SubplotFlags_.no_legend | implot.SubplotFlags_.no_resize
         columns = int(width)
+        ## NOTE: implot puts the linked time axis back to 0 to 1 when the number of rows changes
+        if len(picked) != self._rows_drawn and self._set_x is None:
+            self._set_x = self.x_view
+        self._rows_drawn = len(picked)
         with subplots("##rows", len(picked), 1, height=height, flags=flags) as ok:
             if not ok:
                 return
@@ -1326,8 +1445,11 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         immvision.use_rgb_color_order()
         addons = immapp.AddOnsParams()
         addons.with_implot = True
+        params = self.runner_params()
+        # a scripted run stays off the desktop
+        params.app_window_params.hidden = screenshot is not None
         try:
-            immapp.run(runner_params=self.runner_params(), add_ons_params=addons)
+            immapp.run(runner_params=params, add_ons_params=addons)
             if screenshot is not None:
                 import imageio.v3 as iio
 

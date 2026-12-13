@@ -1,14 +1,13 @@
-"""IntanView: the Intan recording found beside the recording on screen and the frame-clock train that puts it on the playhead. No window is opened."""
+"""The Intan window told a recording by the Studio: the Intan recording found beside it and the frame-clock train that puts it on the playhead. No window is opened."""
 
 import time
-from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
 import mbo_utilities as mbo
-from mbo_utilities.gui.intan_view import IntanView
-from mbo_utilities.gui.playhead import Playhead
+from mbo_utilities.gui.intan_app import IntanWindow
+from mbo_utilities.gui.intan_view import scan_message
 
 from tests.intan_rhd import write_rhd
 
@@ -46,70 +45,61 @@ def scan(folder, name: str, start_time: str, frames: int = 50):
     return mbo.imread(next(out.glob("*.h5")))
 
 
-def linked(arr) -> IntanView:
-    """A view on ``arr``, updated until it has looked for the clock."""
-    parent = SimpleNamespace(image_widget=SimpleNamespace(data=[arr]), playhead=Playhead())
-    view = IntanView(parent)
+def linked(window: IntanWindow, arr, seconds: float = 0.0) -> IntanWindow:
+    """``window`` told ``arr`` is on screen with the playhead at ``seconds``, updated until it has looked for the clock."""
+    window.show_scan({**scan_message(arr), "time": seconds})
     for _ in range(500):
-        view.update()
-        if view._linked:
-            return view
+        window.panel.poll()
+        window.update_link()
+        if window._linked:
+            return window
         time.sleep(0.01)
-    raise TimeoutError("the view did not look for the clock")
+    raise TimeoutError("the window did not look for the clock")
 
 
 def test_a_scan_is_put_on_the_train_nearest_its_start(session):
-    view = linked(scan(session, "first", "2026-12-07T10:00:00"))
-    assert view.panel.arr.filenames[0].name == "s_261207_100000.rhd"
-    assert view.panel.span == pytest.approx((0.2, 0.7))
-    assert view.note.startswith("frame clock on DIGITAL-IN-01")
-    view.parent.playhead.seek(0.25)
-    view.update()
-    assert view.panel.cursor == pytest.approx(0.45)
-    assert view.axis.seconds(0.6) == pytest.approx(0.4)
-    view.close()
+    first = scan(session, "first", "2026-12-07T10:00:00")
+    window = linked(IntanWindow(), first)
+    assert window.panel.arr.filenames[0].name == "s_261207_100000.rhd"
+    assert window.panel.span == pytest.approx((0.2, 0.7))
+    assert window.note.startswith("frame clock on DIGITAL-IN-01")
+    window.show_scan({**scan_message(first), "time": 0.25})
+    window.update_link()
+    assert window.panel.cursor == pytest.approx(0.45)
+    assert window.axis.seconds(0.6) == pytest.approx(0.4)
+    window.panel.close()
     # the second scan started 1.4 s after the Intan software did
-    view = linked(scan(session, "second", "2026-12-07T10:00:01.400000"))
-    assert view.panel.span == pytest.approx((1.5, 2.0))
-    view.close()
+    window = linked(IntanWindow(), scan(session, "second", "2026-12-07T10:00:01.400000"))
+    assert window.panel.span == pytest.approx((1.5, 2.0))
+    window.panel.close()
 
 
 def test_another_scan_on_screen_is_linked_again(session):
-    view = linked(scan(session, "first", "2026-12-07T10:00:00"))
-    opened = view.panel.arr
-    view.parent.image_widget.data[0] = scan(session, "second", "2026-12-07T10:00:01.400000")
-    view.update()
+    window = linked(IntanWindow(), scan(session, "first", "2026-12-07T10:00:00"))
+    opened = window.panel.arr
+    linked(window, scan(session, "second", "2026-12-07T10:00:01.400000"))
     # the same Intan recording stays open and its channels are not read again
-    assert view.panel.arr is opened and view.panel.span == pytest.approx((1.5, 2.0))
-    view.close()
+    assert window.panel.arr is opened and window.panel.span == pytest.approx((1.5, 2.0))
+    window.panel.close()
 
 
 def test_a_scan_no_train_is_as_long_as_is_not_linked(session):
-    view = linked(scan(session, "long", "2026-12-07T10:00:00", frames=80))
-    assert view.axis is None and view.panel.cursor is None
-    assert view.note == "no digital input holds a train of 0.8 s within 60 s of the recording's start"
-    view.close()
+    window = linked(IntanWindow(), scan(session, "long", "2026-12-07T10:00:00", frames=80))
+    assert window.axis is None and window.panel.cursor is None
+    assert window.note == "no digital input holds a train of 0.8 s within 60 s of the recording's start"
+    window.panel.close()
 
 
 def test_a_recording_opened_by_hand_stays(session):
-    view = linked(scan(session, "first", "2026-12-07T10:00:00"))
-    view.open(session / "other_261207_090000.rhd")
-    for _ in range(500):
-        view.update()
-        if view._linked:
-            break
-        time.sleep(0.01)
-    assert view.panel.arr.filenames[0].name == "other_261207_090000.rhd"
-    assert view.axis is None and view.note.startswith("no digital input holds a train of 0.5 s")
-    view.close()
+    first = scan(session, "first", "2026-12-07T10:00:00")
+    window = linked(IntanWindow(), first)
+    window.panel.open(session / "other_261207_090000.rhd")
+    linked(window, first)
+    assert window.panel.arr.filenames[0].name == "other_261207_090000.rhd"
+    assert window.axis is None and window.note.startswith("no digital input holds a train of 0.5 s")
+    window.panel.close()
 
 
-def test_a_recording_with_no_start_time_gets_no_window(session):
-    parent = SimpleNamespace(
-        image_widget=SimpleNamespace(data=[mbo.imread(np.zeros((50, 4, 4), np.int16))]),
-        playhead=Playhead(),
-    )
-    view = IntanView(parent)
-    view.update()
-    assert view.panel.arr is None and view.note == ""
-    view.close()
+def test_a_recording_with_no_start_time_names_no_intan_recording():
+    told = scan_message(mbo.imread(np.zeros((50, 4, 4), np.int16)))
+    assert told["intan"] is None and told["started"] is None

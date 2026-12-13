@@ -12,13 +12,18 @@ from functools import partial
 
 import fastplotlib as fpl
 import numpy as np
+import scipy.spatial
 
 from mbo_utilities.annotation.neurite_trace import Trace
 
 COLOR_PATH = (0.3, 0.85, 1.0)
 COLOR_LINK = (1.0, 0.55, 0.1)
 COLOR_PICKED = (1.0, 1.0, 1.0)
+COLOR_CELL = (0.45, 1.0, 0.35)
+COLOR_ROUTE = (1.0, 0.3, 0.9)
+COLOR_SOMA = (1.0, 0.9, 0.2)
 THICKNESS = 2.0
+THICKNESS_ROUTE = 5.0
 HEIGHT_XY = 2.5  ## above the XY image and the ROI overlays, below the brush preview
 VIEWS = ("xy", "3d")
 UNDO_DEPTH = 50
@@ -40,7 +45,9 @@ class TraceLayer:
     next_id: int = 0
     picked_paths: set = field(default_factory=set)  ## path ids
     picked_links: set = field(default_factory=set)  ## rows of trace.links
-    coloured: set = field(default_factory=set)  ## path ids drawn in COLOR_PICKED
+    coloured: dict = field(default_factory=dict)  ## path id -> the colour it is drawn in when not COLOR_PATH
+    cell: set = field(default_factory=set)  ## ids of the paths joined to the soma
+    marks: dict = field(default_factory=dict)  ## ("soma" or "route", view) -> its line
     show_paths: bool = True
     show_links: bool = True
     undo_steps: list = field(default_factory=list)  ## (paths, links) before each edit
@@ -97,7 +104,9 @@ def remove_layer(layer: TraceLayer) -> None:
         for collections in (layer.paths, layer.links):
             if view in collections:
                 layer.subplots[view].delete_graphic(collections[view])
-    layer.paths, layer.links = {}, {}
+    for (_mark, view), graphic in layer.marks.items():
+        layer.subplots[view].delete_graphic(graphic)
+    layer.paths, layer.links, layer.marks = {}, {}, {}
 
 
 def add_path_lines(layer: TraceLayer, ids: list) -> None:
@@ -165,19 +174,62 @@ def refresh_visibility(layer: TraceLayer) -> None:
 
 
 def refresh_colours(layer: TraceLayer) -> None:
-    """Draw the picked paths and links in COLOR_PICKED and the rest in their own colour."""
-    stale = [layer.position[i] for i in layer.coloured - layer.picked_paths]
-    fresh = [layer.position[i] for i in layer.picked_paths - layer.coloured]
-    for collection in layer.paths.values():
-        if stale:
-            collection.colors[stale] = COLOR_PATH
-        if fresh:
-            collection.colors[fresh] = COLOR_PICKED
-    layer.coloured = set(layer.picked_paths)
+    """Draw the picked paths and links in COLOR_PICKED, the cell's other paths in COLOR_CELL and the rest in their own colour."""
+    wanted = {i: COLOR_CELL for i in layer.cell if i in layer.trace.paths}
+    wanted.update({i: COLOR_PICKED for i in layer.picked_paths})
+    for colour in (COLOR_PATH, COLOR_CELL, COLOR_PICKED):
+        changed = [
+            layer.position[i]
+            for i in layer.coloured.keys() | wanted.keys()
+            if wanted.get(i, COLOR_PATH) == colour and layer.coloured.get(i, COLOR_PATH) != colour
+        ]
+        for collection in layer.paths.values():
+            if changed:
+                collection.colors[changed] = colour
+    layer.coloured = wanted
     for collection in layer.links.values():
         collection.colors[:] = COLOR_LINK
         if layer.picked_links:
             collection.colors[sorted(layer.picked_links)] = COLOR_PICKED
+
+
+def show_tree(layer: TraceLayer, cell: set, route: np.ndarray | None) -> None:
+    """
+    Draw the soma's ring, the paths joined to it in COLOR_CELL and one route from it.
+
+    Parameters
+    ----------
+    layer : TraceLayer
+        The trace on screen.
+    cell : set
+        Ids of the paths joined to the soma.
+    route : np.ndarray | None
+        Points from the soma to one place on the cell, (n, 3) z, y, x in voxels; None draws no route.
+    """
+    layer.cell = cell
+    refresh_colours(layer=layer)
+    for (_mark, view), graphic in layer.marks.items():
+        layer.subplots[view].delete_graphic(graphic)
+    layer.marks = {}
+    lines = []
+    if layer.trace.soma is not None:
+        angles = np.linspace(0.0, 2.0 * np.pi, 49)
+        radius = layer.trace.soma_radius_um / layer.trace.voxel_um[2]
+        z, y, x = layer.trace.soma
+        ring = np.column_stack([np.full(len(angles), z), y + radius * np.sin(angles), x + radius * np.cos(angles)])
+        lines.append(("soma", ring, COLOR_SOMA, THICKNESS))
+    if route is not None and len(route) > 1:
+        lines.append(("route", route, COLOR_ROUTE, THICKNESS_ROUTE))
+    for mark, points, colour, thickness in lines:
+        for view in VIEWS:
+            graphic = layer.subplots[view].add_line(
+                world_points(points=points, view=view, z_scale=layer.z_scale), colors=colour, thickness=thickness, alpha=0.7
+            )
+            ## NOTE: fastplotlib has no public switch for this; a click goes through to the path under the mark
+            graphic.world_object.material.pick_write = False
+            if view == "3d":
+                draw_over_volume(graphic=graphic)
+            layer.marks[(mark, view)] = graphic
 
 
 def show_plane(layer: TraceLayer, z: int) -> None:
@@ -265,3 +317,20 @@ def resolve_picked_links(layer: TraceLayer, accept: bool) -> int:
     refresh_visibility(layer=layer)
     layer.unsaved = True
     return len(rows)
+
+
+def join_picked_paths(layer: TraceLayer) -> bool:
+    """Join the two picked paths with a new path between their closest points; False unless exactly two are picked."""
+    ids = [i for i in layer.picked_paths if i in layer.trace.paths]
+    if len(ids) != 2:
+        return False
+    voxel_um = np.asarray(layer.trace.voxel_um)
+    first, second = (np.asarray(layer.trace.paths[i]) for i in ids)
+    gaps, rows = scipy.spatial.cKDTree(second * voxel_um).query(first * voxel_um)
+    push_undo(layer=layer)
+    layer.trace.paths[layer.next_id] = np.stack([first[np.argmin(gaps)], second[rows[np.argmin(gaps)]]])
+    add_path_lines(layer=layer, ids=[layer.next_id])
+    layer.picked_paths = set()
+    refresh_visibility(layer=layer)
+    layer.unsaved = True
+    return True

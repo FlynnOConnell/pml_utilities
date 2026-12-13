@@ -60,8 +60,8 @@ from mbo_utilities.gui.widgets.pipelines import (
 )
 from mbo_utilities.gui.widgets.pipelines.registration import open_registration
 from mbo_utilities.lazy_array import base_array
+from mbo_utilities.annotation.paths import saved_file
 from mbo_utilities.masknmf.registration import registration_path, unit_tag
-from mbo_utilities.preferences import get_roi_folder
 from mbo_utilities.reader import imread
 from mbo_utilities.results import vnoiser_run_for_mesc
 
@@ -364,12 +364,11 @@ class MescTabWidget(Widget):
         from mbo_utilities.gui.widgets.process_manager import get_process_manager
 
         path = mesc.filenames[0]
-        root = get_roi_folder() or None
         self._registered = {
             u["key"]
             for u in mesc.units
             if any(
-                registration_path(path, unit_tag(u["key"]), plane, root).is_file()
+                saved_file(registration_path(path, unit_tag(u["key"]), plane), path) is not None
                 for plane in range(1, u["shape"][2] + 1)
             )
         }
@@ -441,7 +440,7 @@ class MescTabWidget(Widget):
         """The open file's domain file, re-read when it changes on disk (the
         dashboard writes trims too); an empty one when there is none.
         """
-        found = find_domains(path, get_roi_folder() or None)
+        found = find_domains(path)
         if found is None:
             return DomainFile()
         stamp = found.stat().st_mtime_ns
@@ -466,9 +465,7 @@ class MescTabWidget(Widget):
             write_trim(
                 path,
                 None if value < 0 else value,
-                info["key"],
-                get_roi_folder() or None,
-            )
+                info["key"])
 
     def _draw_names(self, path, info: dict, book: DomainFile, units: list) -> None:
         """The ROI names popup: one name per line or patch of ``info``'s scan, written to the domain file as each is entered."""
@@ -492,8 +489,7 @@ class MescTabWidget(Widget):
             self._note = None
             try:
                 write_roi_name(
-                    path, info["key"], k, name, n, scans, get_roi_folder() or None
-                )
+                    path, info["key"], k, name, n, scans)
             except ValueError as e:
                 self._note = str(e)
                 continue
@@ -732,7 +728,7 @@ class MescTabWidget(Widget):
             imgui.set_next_item_width(imgui.get_font_size() * TRIM_WIDTH_EM)
             _, value = imgui.input_float("##trim_file", book.trim_s, 0.0, 0.0, "%g")
             if imgui.is_item_deactivated_after_edit():
-                write_trim(path, max(value, 0.0), None, get_roi_folder() or None)
+                write_trim(path, max(value, 0.0), None)
             set_tooltip(
                 "Seconds the dashboard and vnoiser skip at the start of every scan "
                 "in this file.",

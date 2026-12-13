@@ -11,8 +11,8 @@ corrected there shows here and stops the rescoring.
 
 :class:`IntanPanel` draws each into whatever imgui window is open and opens
 none of its own, so a host docks them as tabs or floats them:
-``gui/intan_app.py`` is a window of its own and ``gui/intan_view.py`` the
-Studio's, which puts the panel on the Studio's playhead.
+``gui/intan_app.py`` is a window of its own, which ``gui/intan_view.py``
+opens from the Studio and keeps on the Studio's playhead.
 """
 
 from __future__ import annotations
@@ -59,7 +59,7 @@ from mbo_utilities.gui.imgui.lines import (
     vec4,
 )
 from mbo_utilities.gui.imgui.motion import CURSOR_COLOR
-from mbo_utilities.gui.launch import LaunchedWindow, launch_window
+from mbo_utilities.gui.launch import LaunchedWindow, launch_window, tk_python
 from mbo_utilities.preferences import get_intan_differences, set_intan_differences
 
 logger = log.get("gui.intan_panel")
@@ -87,6 +87,12 @@ SPAN_COLOR = (1.0, 1.0, 1.0)
 SPAN_ALPHA = 0.08
 ERROR = imgui.ImVec4(1.0, 0.45, 0.45, 1.0)
 READING = imgui.ImVec4(0.95, 0.85, 0.35, 1.0)
+
+
+def prepare_review(arr, eeg, emg, folder) -> str:
+    """Write the cache SomnoScope's review window opens and return the interpreter the window runs on."""
+    write_review_cache(arr, eeg, emg, folder)
+    return tk_python()
 
 
 def load_channel(arr, c: int, digital: bool) -> tuple[MinMaxPyramid, dict | None]:
@@ -335,14 +341,14 @@ class IntanPanel:
         if scored_from is not None and scored_from != self._staged and self._staging is None and not self._corrected:
             self.stage()
         if self._caching is not None and self._caching.done():
-            failed, self._caching = self._caching.exception(), None
-            if failed is not None:
-                self.staging_note = str(failed)
+            cached, self._caching = self._caching, None
+            if cached.exception() is not None:
+                self.staging_note = str(cached.exception())
             else:
                 folder = stages_folder(self.arr.filenames[0])
                 args = ["gui", "--open-existing", "--cache", str(folder / "cache"), "--output", str(folder)]
                 self._review = LaunchedWindow(
-                    launch_window("mouse_sleep_staging", args, "somnoscope"), "somnoscope", "SomnoScope"
+                    launch_window("mouse_sleep_staging", args, "somnoscope", cached.result()), "somnoscope", "SomnoScope"
                 )
                 self._review_read = self._staging_written()
         if self._review is not None and time.monotonic() - self._review_looked > 1.0:
@@ -419,7 +425,7 @@ class IntanPanel:
     def review(self) -> None:
         """Open the staging in SomnoScope's review window, a process of its own, once its cache is written; a stage corrected there shows here within a second."""
         self._caching = self._reader.submit(
-            write_review_cache, self.arr, *self._staged[:2], stages_folder(self.arr.filenames[0])
+            prepare_review, self.arr, *self._staged[:2], stages_folder(self.arr.filenames[0])
         )
 
     def _staging_progress(self, fraction: float, message: str) -> None:

@@ -78,7 +78,7 @@ def test_find_domains_prefers_the_roi_folder_file(tmp_path):
     (mesc.parent / "domains.json").write_text("{}")
     assert find_domains(mesc) == mesc.parent / "domains.json"
     DomainFile([Layout([], {"a": [0]})]).write(domains_path(mesc))
-    assert find_domains(mesc) == mesc.parent / "x.domains.json"
+    assert find_domains(mesc) == mesc.parent / "x_processed" / "x.domains.json"
     root = tmp_path / "rois"
     assert domains_path(mesc, root).parent.parent == root
     assert find_domains(mesc, root) == mesc.parent / "domains.json"

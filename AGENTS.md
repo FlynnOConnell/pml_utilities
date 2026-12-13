@@ -35,12 +35,12 @@ pml_utilities/
 │   │   ├── gateway.py        # `mbo serve`: launcher + one studio_server process per browser session
 │   │   ├── studio_server.py  # one Studio on a BrowserCanvas (canvas_server.py), served over http
 │   │   ├── playhead.py       # one time in seconds shared by every view (§7.6)
-│   │   ├── intan_panel.py    # an Intan recording's panels (recordings, rows, traces), drawn into any window; a row is a channel, the difference of two (EEG, EMG; `intan_differences` preference), a per-frame camera table's column, the sleep stages (scored when a recording with an EEG and an EMG row opens) or a per-epoch number they were decided from; intan_app.py docks them in a window of their own (`mbo intan`), intan_view.py in a window of the Studio on its playhead (§7.6)
+│   │   ├── intan_panel.py    # an Intan recording's panels (recordings, rows, traces), drawn into any window; a row is a channel, the difference of two (EEG, EMG; `intan_differences` preference), a per-frame camera table's column, the sleep stages (scored when a recording with an EEG and an EMG row opens) or a per-epoch number they were decided from; intan_app.py docks them in a window of their own (`mbo intan`), which intan_view.py opens from the Studio and keeps on its playhead (§7.6)
 │   │   ├── stack_annotate.py # `mbo stack-annotate`: XY, XZ, YZ and 3D views of a Z-stack over the ROI tool, a brush on all three planes (masknmf's `paint_disk` / `apply_brush`), the trace (stack_trace_layer.py), a MESc scan's ROIs placed on it (stack_scan_layer.py)
 │   │   ├── widgets/pipelines # Run tab: one PipelineWidget per pipeline
 │   │   ├── tasks.py          # worker task table: task_<name>(args, logger)
 │   │   └── _worker.py        # python -m mbo_utilities.gui._worker <task_type> <args_json>
-│   ├── analysis/             # scan-phase, linescan, phasecorr math, MESc stack placement; filters.py: zero-phase trace filters sized in Hz and ms; trace_readouts.py: spectrum, correlation, triggered average, d', motion coupling; neurite_tracing.py: one z-stack channel traced into paths and link proposals (skan); pulses.py: the pulse trains on a digital line and the one a recording's frames clocked; frame_tables.py: a camera's video and per-frame CSV (pupil, eye) placed on the digital line with as many pulses as it has frames; sleep_stages.py: SomnoScope's stages of an EEG and EMG pair, written to `<stem>.somnoscope/` (the mbo cache when the recording's folder is read only) with the channels and notch they came from, read back by epoch with the corrections of SomnoScope's review window, which the Intan window's `review` opens on a cache written beside them
+│   ├── analysis/             # scan-phase, linescan, phasecorr math, MESc stack placement; filters.py: zero-phase trace filters sized in Hz and ms; trace_readouts.py: spectrum, correlation, triggered average, d', motion coupling; neurite_tracing.py: one z-stack channel traced into paths and link proposals (skan); soma_distance.py: a trace measured from its marked soma, and each scan ROI's distance along it; pulses.py: the pulse trains on a digital line and the one a recording's frames clocked; frame_tables.py: a camera's video and per-frame CSV (pupil, eye) placed on the digital line with as many pulses as it has frames; sleep_stages.py: SomnoScope's stages of an EEG and EMG pair, written to `<stem>.somnoscope/` (the mbo cache when the recording's folder is read only) with the channels and notch they came from, read back by epoch with the corrections of SomnoScope's review window, which the Intan window's `review` opens on a cache written beside them
 │   ├── annotation/           # GUI-free manual-ROI model: label store, trace table, RoiModel, NGFF labels zarr; slow / fast event curation; the domain file; the trace zarr of `mbo stack-annotate` (neurite_trace.py)
 │   ├── cli.py                # `mbo` (click)
 │   └── assets/docs/          # in-app help pages
@@ -885,8 +885,8 @@ layer.
 
 - **Naming.** `results_name(source, when, extra_tags, pipeline)`: the source
   filename's stem, `extra_tags`, the timestamp, the pipeline, dot separated
-  (`session1.mesc` → `session1.2026-09-21-14-30-22.vnoiser.zarr`), written beside its
-  input. The stamp is local time to the second (`RESULTS_STAMP`), so a rerun is a new
+  (`session1.mesc` → `session1.2026-09-21-14-30-22.vnoiser.zarr`), written to `<pipeline>/`
+  in its input's output folder (§7.6 Persistence). The stamp is local time to the second (`RESULTS_STAMP`), so a rerun is a new
   file and a listing sorts chronologically. Nothing matches a results name by
   pattern: `results_stamp(path)` reads the stamp back with `datetime.strptime`,
   `newest_results(folder, pipeline)` picks the latest run, and a run belongs to the
@@ -912,7 +912,7 @@ layer.
   new pipeline; never invent a trace or image kind, add it to the registry.
 - **Writing.** It is the vnoiser pipeline's default
   (`VnoiserSettings.runtime.output_format == "zarr"`): the run works in a
-  `<name>.work` scratch folder, writes the results file beside the input, moves
+  `<name>.work` scratch folder, writes the results file to `vnoiser/` in the input's output folder, moves
   `test.h5`, `traces/`, `pipeline.json` and `timings.json` into its `vnoiser/`
   (`pipeline_files`) and deletes the scratch folder. `mbo vnoiser --pkl`
   (`output_format == "pkl"`) writes the archive's PF folder instead. `mbo results
@@ -1188,9 +1188,12 @@ re-exported from `gui/manual_roi` and listed in its `__all__`.
   the playhead to the frame. The ROI widget shares its host's playhead
   (`PreviewDataWidget.playhead`). A new time-bound view subscribes to the playhead
   or reads its time each frame; it never reads another view's cursor.
-- **Intan window.** `gui/intan_view.IntanView` is the Studio's window over an
-  `IntanPanel` (Widgets > Intan, on by default; File > Open of a `.rhd` opens one by
-  hand). The recording on screen finds its Intan recording by `start_time`, read
+- **Intan window.** The Studio's Intan window is `gui/intan_app.py` in a process of
+  its own (Widgets > Intan, on by default; File > Open of a `.rhd` opens one by
+  hand). `gui/intan_view.IntanLink` opens it and, over a socket on this machine
+  (JSON), tells it the recording on screen (`scan_message`: its Intan recording,
+  start and seconds) and the playhead's time; the window sends back the time its
+  cursor was dragged to and closes when the socket does. The recording on screen finds its Intan recording by `start_time`, read
   as the Intan computer's clock showed it (`intan_clock`: a `.rhd` name carries
   that clock's time and no zone; the `intan_zone` preference names the zone, this
   machine's own when empty)
@@ -1202,7 +1205,9 @@ re-exported from `gui/manual_roi` and listed in its `__all__`.
   wall clocks, of several the nearest), held as
   `TimeAxis(1.0, -start)`: the panel shades the train, keeps its cursor on the
   playhead and a drag of the cursor seeks the playhead. No train of that length
-  leaves the window unlinked and says so. Nothing here names an imaging format.
+  leaves the window unlinked and says so. With the window's File > Follow the
+  Studio off, a recording on screen with another Intan recording leaves the one
+  shown. Nothing here names an imaging format.
 - **Slice.** `gui/slice.Slice` is the slice on screen the same way: every slider's
   0-based index by the viewer's dim name (`positions`), which array axis each slider
   scrolls (`roles`, from `viewer_roles`: the squeeze wrapper's kept axes when the
@@ -1256,12 +1261,19 @@ re-exported from `gui/manual_roi` and listed in its `__all__`.
   their curation: `discarded`, `classes`, `colors`, `iscell` overrides).
   `annotation.write_label_image` writes any label image that way
   (`arrays/suite2p._add_suite2p_labels` uses it for a converted zarr's
-  `labels/suite2p`). A restore reads the ROI folder, then beside the data; a file
+  `labels/suite2p`). A restore reads the ROI folder, then where it was saved before (`saved_file`); a file
   saved for data of another shape is left alone and the data saves as
   `<stem>_<nz>x<ny>x<nx>.rois.zarr` (`_save_suffix`). The ROI folder
-  (`annotation.paths.roi_folder(fpath, root)`) is beside the data, or
-  `<root>/<name>_<hash of the path>/` when the user picks a folder (`roi_folder`);
-  both options live in `preferences`, set from the ROIs tab's OVERLAY > on disk row. Tints live for the session. Ctrl+z is a stack
+  (`annotation.paths.roi_folder(fpath, root, tag)`, `LazyArray.output_dir`) is the one folder
+  everything made from a recording is written to: `<stem>_processed/` beside a file (a
+  directory is its own), or `<root>/<name>_<hash of the path>/` when the user picks a
+  folder (`roi_folder`). An output sits at the level it covers: what belongs to the whole
+  file at the top (the domain file, `vnoiser/`), what belongs to one recording of a file
+  holding several in `<tag>/` (`unit_tag`: its rois zarr, registration files, dashboard
+  `figures/`, and a pipeline's default folder `<pipeline>/`, `pipelines._base.default_output_dir`).
+  A reader also finds a file written beside the data before this (`saved_file`); nothing is
+  written there. No caller passes the folder preference down: `roi_folder` reads it.
+  Both options live in `preferences`, set from the ROIs tab's OVERLAY > on disk row. Tints live for the session. Ctrl+z is a stack
   of store snapshots (`_push_undo` before every add, delete, mark and deselect;
   `undo` restores the store in place, `RoiLabelStore.restore`, one `restore` event).
   A file holding several recordings (a `.mesc`) keeps all of it per recording:

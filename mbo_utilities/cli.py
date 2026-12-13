@@ -2176,7 +2176,6 @@ def vnoiser(
     if not HAS_VNOISER:
         raise SystemExit(f"vnoiser is not installed: {VNOISER_HINT}")
     from mbo_utilities.annotation.domains import DomainFile, find_domains
-    from mbo_utilities.preferences import get_roi_folder
     from mbo_utilities.vnoiser.params import VnoiserSettings
     from mbo_utilities.vnoiser.pipeline import (
         read_domains,
@@ -2196,9 +2195,8 @@ def vnoiser(
                 param_hint="MESC_PATH",
             )
         mesc_path = Path(found)
-    root = get_roi_folder() or None
     if init:
-        path = write_domains_template(mesc_path, units=list(units) or None, root=root)
+        path = write_domains_template(mesc_path, units=list(units) or None)
         click.echo(
             f"wrote {path}; name the domains and group the ROIs, then run `mbo vnoiser` again"
         )
@@ -2206,7 +2204,7 @@ def vnoiser(
     domains_file = (
         Path(domains_path)
         if domains_path is not None
-        else find_domains(mesc_path, root)
+        else find_domains(mesc_path)
     )
     if domains_path is None and domains_file is not None:
         # a file holding only trims has no table to run

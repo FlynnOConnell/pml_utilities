@@ -310,6 +310,16 @@ class LazyArray:
         return None
 
     @property
+    def output_dir(self) -> Path | None:
+        """The folder everything made from this recording is written to (``annotation.paths.roi_folder``): ``<stem>_processed`` beside its file, with a folder per recording inside for a file holding several; None for an array with no path."""
+        from mbo_utilities.annotation.paths import roi_folder, unit_tag
+
+        source = self.source_path
+        if source is None:
+            return None
+        return roi_folder(source, tag=unit_tag(getattr(self, "unit_key", None)))
+
+    @property
     def source_path(self) -> Path | None:
         """Canonical path `imread()` uses to reconstruct this array.
 

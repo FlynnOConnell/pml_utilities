@@ -198,6 +198,17 @@ def zstack_depth_info(mesc_path, unit_key: str) -> dict | None:
         return None if vp is None else _depth_of(unit, vp)
 
 
+def zstack_voxel_um(mesc_path, unit_key: str, shape: tuple) -> tuple | None:
+    """``(dz, dy, dx)`` in microns of a Z-stack unit of ``shape`` (Z, Y, X); None when it stores no viewport or depth."""
+    viewport = viewport_geometry(mesc_path, unit_key)
+    depth = zstack_depth_info(mesc_path, unit_key)
+    if viewport is None or depth is None:
+        return None
+    n_z, n_y, n_x = shape
+    dz = (depth["max_z"] - depth["min_z"]) / max(n_z - 1, 1)
+    return float(dz), viewport["height"] / n_y, viewport["width"] / n_x
+
+
 def z_step_um(depth: dict) -> float:
     return (depth["max_z"] - depth["min_z"]) / max(depth["zdim"] - 1, 1)
 

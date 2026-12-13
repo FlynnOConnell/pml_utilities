@@ -308,12 +308,10 @@ def _drawn_store(path: Path, arr):
     another size.
     """
     from mbo_utilities.annotation.ngff import RoiFile
-    from mbo_utilities.preferences import get_roi_folder
-    from mbo_utilities.annotation.paths import labels_path
+    from mbo_utilities.annotation.paths import labels_path, saved_file, unit_tag
 
-    tag = str(arr.unit_key).strip("/").replace("/", "_")
-    rois = labels_path(path, tag, root=get_roi_folder() or None)
-    if not rois.exists():
+    rois = saved_file(labels_path(path, unit_tag(arr.unit_key)), path)
+    if rois is None:
         return None, None
     store = RoiFile.load(rois).store
     if (store.ny, store.nx) != (arr.ny, arr.nx):
@@ -348,7 +346,10 @@ def load_rows(
     registration files in its ROI folder, when it has any. The newest vnoiser
     run of the unit on that channel gives each row it denoised that trace as
     its ``denoised (vnoiser)`` kind: a mask domain the drawn ROI of its name,
-    a one-line domain the line, a whole-ROI domain of several the domain row;
+    a one-line domain the line, a whole-ROI domain of several the domain row
+    (made from the run's own mean when the domain file has none; a domain the
+    file has since given other lines keeps the run's trace and names the
+    lines it is of in ``extra["denoised_lines"]``);
     an ROI only the run measured (an algo ROI, a pixel rule) is a row of its own.
 
     The traces are cached under ``~/.mbo/cache/dashboard``; nothing is
@@ -369,7 +370,6 @@ def load_rows(
     from mbo_utilities.arrays import with_registration
     from mbo_utilities.lazy_array import base_array
     from mbo_utilities.masknmf.registration import registration_files
-    from mbo_utilities.preferences import get_roi_folder
     from mbo_utilities.reader import imread
     from mbo_utilities.results import unit_for_source, unit_frames
     from mbo_utilities.analysis.linescan import unit_roi_means
@@ -379,7 +379,7 @@ def load_rows(
     path = Path(path)
     arr = imread(path, unit=unit)
     store, rois = _drawn_store(path, arr)
-    files = registration_files(arr, get_roi_folder() or None) if registered else []
+    files = registration_files(arr) if registered else []
     arr = with_registration(arr, files)
     cache = _cache_path(path, unit, channel, rois, files)
     if cache.exists():
@@ -416,7 +416,7 @@ def load_rows(
     munit = unit.rsplit("/", 1)[-1]
     source = f"{munit} {'lines' if arr.metadata.get('mesc_layout') == 'packed' else 'patches'}"
     positions = getattr(base_array(arr), "line_positions", None) or []
-    found = find_domains(path, get_roi_folder() or None)
+    found = find_domains(path)
     book = DomainFile() if found is None else DomainFile.read(found)
     layout, names = book.layout_of(scan_of(munit)), book.roi_names(scan_of(munit))
     rows = []
@@ -475,7 +475,7 @@ def load_rows(
             )
         )
     if trim_s is None:
-        trim_s = trim_seconds(path, unit, get_roi_folder() or None)
+        trim_s = trim_seconds(path, unit)
     start, stop = trimmed_window(None, lines.shape[1], round(trim_s * fs))
     if start:
         for row in rows:
@@ -515,12 +515,20 @@ def load_rows(
                 if r.source == DOMAIN_SOURCE and r.extra["lines"] == members
             ]
         frames = None if window is None else (*window, 1)
-        if not taking and "raw" in run.traces:
-            # an ROI only the run measured (an algo ROI, a pixel rule): its own trace, a row of its own
+        if not taking:
+            # the domain file has since given the domain other lines: the run's trace stays, said to be of the old ones
+            taking = [r for r in rows if r.source == DOMAIN_SOURCE and r.member == name]
+            for row in taking:
+                row.extra["denoised_lines"] = members
+        pixel_rule = isinstance(entry, dict) and entry.get("pixels", "all") != "all"
+        whole = name in domains and not pixel_rule
+        # a unit with a layout takes its groups of whole lines from it alone
+        if not taking and "raw" in run.traces and not (whole and layout is not None):
+            # an ROI only the run measured: its own trace, a row of its own; one of whole lines is a domain row
             own = RoiTrace(
                 uid=0,
                 member=name,
-                source=results.pipeline,
+                source=DOMAIN_SOURCE if whole else results.pipeline,
                 label=name,
                 fs=fs,
                 z=members[0],

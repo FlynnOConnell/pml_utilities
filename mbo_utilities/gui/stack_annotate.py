@@ -30,20 +30,21 @@ from masknmf.visualization.pixel_mask import apply_brush, paint_disk
 
 import mbo_utilities
 from mbo_utilities.analysis import neurite_tracing as tracing
+from mbo_utilities.analysis import soma_distance
 from mbo_utilities.analysis.mesc_placement import StackPlacement
 from mbo_utilities.annotation import UNLABELED
 from mbo_utilities.annotation.neurite_trace import TRACE_SUFFIX, Trace, read_trace, write_trace
 from mbo_utilities.annotation.store import class_color
 from mbo_utilities.arrays.mesc import MescArray, list_mesc_units
-from mbo_utilities.arrays.mesc_geometry import viewport_geometry, zstack_depth_info
+from mbo_utilities.arrays.mesc_geometry import zstack_voxel_um
 from mbo_utilities.gui import stack_scan_layer as scan_layer
 from mbo_utilities.gui import stack_trace_layer as trace_layer
 from mbo_utilities.gui._imgui_helpers import same_line_if_fits, selected_button_style
 from mbo_utilities.gui._ndviewer import MboNDViewer, _ref_to_index, sliders_height
 from mbo_utilities.gui._theme import em
 from mbo_utilities.gui.manual_roi import ManualRoiWidget
-from mbo_utilities.gui.mesc_reference import place_rois, placement_summary
-from mbo_utilities.annotation.paths import ROIS_SUFFIX
+from mbo_utilities.gui.mesc_reference import place_rois, placement_summary, roi_domains
+from mbo_utilities.annotation.paths import ROIS_SUFFIX, saved_file
 
 WINDOW_SIZE = (1700, 1000)
 PANEL_WIDTH_PX = 460
@@ -113,6 +114,10 @@ class StackAnnotator:
     limits: list = field(default_factory=list)  ## per channel, (vmin, vmax) of XZ, YZ and the 3D view
     trace: Optional[trace_layer.TraceLayer] = None
     trace_job: Optional[Future] = None
+    tree: Optional[soma_distance.SomaTree] = None  ## the trace measured from its soma
+    roi_nodes: dict = field(default_factory=dict)  ## scan ROI -> (row of tree.points, gap in um)
+    dirty_tree: bool = False
+    soma_looked_for: bool = False  ## the scan's soma ROIs were tried as the trace's soma
     scan_source: Optional[MescArray] = None  ## the MESc scan placed on the stack
     scan_job: Optional[Future] = None
     placement: Optional[StackPlacement] = None
@@ -172,13 +177,10 @@ def open_stack(filepath_stack: str, unit: Optional[str], voxel_um: Optional[tupl
         raise ValueError(f"{unit} is not a Z-stack; the Z-stacks in {Path(filepath_stack).name} are {', '.join(units_stack)}")
     if voxel_um is not None:
         return arr, tuple(voxel_um)
-    viewport = viewport_geometry(filepath_stack, unit)
-    depth = zstack_depth_info(filepath_stack, unit)
-    if viewport is None or depth is None:
+    scale_um = zstack_voxel_um(filepath_stack, unit, arr.shape[-3:])
+    if scale_um is None:
         raise ValueError(f"{unit} stores no viewport or depth; give --voxel dz dy dx")
-    n_z, n_y, n_x = arr.shape[-3:]
-    dz = (depth["max_z"] - depth["min_z"]) / max(n_z - 1, 1)
-    return arr, (float(dz), viewport["height"] / n_y, viewport["width"] / n_x)
+    return arr, scale_um
 
 
 def signed_distance(mask: np.ndarray) -> np.ndarray:
@@ -546,8 +548,9 @@ def build(
         window_flags=imgui.WindowFlags_.no_collapse | imgui.WindowFlags_.no_resize | imgui.WindowFlags_.no_title_bar,
     )
     move_crosshair(state=state, y=n_y // 2, x=n_x // 2)
-    if Path(filepath_trace(state=state)).exists():
-        show_trace(state=state, trace=read_trace(filepath_trace(state=state)))
+    filepath_saved = saved_file(filepath_trace(state=state), state.filepath_stack)
+    if filepath_saved is not None:
+        show_trace(state=state, trace=read_trace(filepath_saved))
     if state.scan_source is not None:
         state.scan_job = state.executor.submit(
             place_rois, mesc=state.scan_source, stack_path=state.filepath_stack, stack_key=arr.unit_key
@@ -589,6 +592,33 @@ def show_trace(state: StackAnnotator, trace: Trace) -> None:
         z=z,
         clicks_allowed=partial(trace_clicks_allowed, state),
     )
+    state.dirty_tree = True
+
+
+def measure_from_soma(state: StackAnnotator) -> None:
+    """Measure the trace from its soma again and draw the cell, and the route to the scan ROI the panel is on."""
+    layer = state.trace
+    state.tree = soma_distance.soma_tree(trace=layer.trace)
+    state.roi_nodes, route = {}, None
+    if state.tree is None:
+        trace_layer.show_tree(layer=layer, cell=set(), route=None)
+        return
+    if state.scan is not None:
+        state.roi_nodes = soma_distance.rois_on_cell(tree=state.tree, voxel_um=state.scale_um, records=state.scan.records)
+        rows = [state.roi_nodes[state.scan.records[state.scan_roi]["roi"]][0]]
+        while state.tree.before[rows[-1]] >= 0:
+            rows.append(state.tree.before[rows[-1]])
+        route = state.tree.points[rows[::-1]]
+    trace_layer.show_tree(layer=layer, cell=state.tree.cell, route=route)
+
+
+def mark_soma(state: StackAnnotator) -> None:
+    """Put the trace's soma at the crosshair on the slice on screen."""
+    z, _channel, _pos = view_position(state=state)
+    state.trace.trace.soma = (float(z), *(float(v) for v in state.crosshair))
+    state.trace.unsaved = True
+    state.dirty_tree = True
+    state.widget.status = "soma marked; Save trace keeps it"
 
 
 def start_trace(state: StackAnnotator) -> None:
@@ -610,10 +640,16 @@ def edit_trace(state: StackAnnotator, action: str) -> None:
     layer = state.trace
     if action == "delete":
         n_done = trace_layer.delete_picked_paths(layer=layer)
+    elif action == "join":
+        n_done = int(trace_layer.join_picked_paths(layer=layer))
     else:
         n_done = trace_layer.resolve_picked_links(layer=layer, accept=action == "accept")
     if n_done:
         state.edit_order.append("trace")
+        state.dirty_tree = True
+    if action == "join":
+        state.widget.status = "joined 2 paths" if n_done else "pick two paths first (click, shift + click)"
+        return
     noun = "path(s)" if action == "delete" else "link(s)"
     past = {"delete": "deleted", "accept": "accepted", "reject": "rejected"}[action]
     state.widget.status = f"{past} {n_done} {noun}" if n_done else f"pick {noun} first (click, shift + click)"
@@ -623,6 +659,7 @@ def undo_trace(state: StackAnnotator, kind: str) -> None:
     """Undo one trace step: an edit, or a new trace, which brings the one it replaced back with its own undo steps."""
     if kind == "trace":
         trace_layer.undo(layer=state.trace)
+        state.dirty_tree = True
         state.widget.status = "trace edit undone"
         return
     trace, undo_steps = state.traces_replaced.pop()
@@ -653,6 +690,7 @@ def show_scan_position(state: StackAnnotator, indices: dict) -> None:
 def go_to_scan_roi(state: StackAnnotator, index: int) -> None:
     """Move the crosshair and the slice to the middle of the scan's ROI ``index`` of those drawn."""
     state.scan_roi = index
+    state.dirty_tree = True
     z, y, x = scan_layer.roi_position(layer=state.scan, index=index)
     _n_z, n_y, n_x = state.arr.shape[-3:]
     move_crosshair(state=state, y=int(np.clip(y, 0, n_y - 1)), x=int(np.clip(x, 0, n_x - 1)), z=z)
@@ -795,6 +833,7 @@ def draw_frame(state: StackAnnotator) -> None:
         trace = state.trace_job.result()
         state.trace_job = None
         if state.trace is not None:
+            trace.soma, trace.soma_radius_um = state.trace.trace.soma, state.trace.trace.soma_radius_um
             state.traces_replaced.append((state.trace.trace, state.trace.undo_steps))
             state.edit_order.append("retrace")
         show_trace(state=state, trace=trace)
@@ -805,6 +844,21 @@ def draw_frame(state: StackAnnotator) -> None:
         state.scan_job = None
         if records:
             show_scan(state=state, records=records)
+            ## NOTE: a scan asks for distances, so a stack without a saved trace is traced unasked
+            if state.trace is None and state.trace_job is None:
+                start_trace(state=state)
+    if state.trace is not None and state.scan is not None and not state.soma_looked_for:
+        state.soma_looked_for = True
+        if state.trace.trace.soma is None:
+            state.trace.trace.soma = soma_distance.soma_of_scan(
+                records=state.scan.records, domains=roi_domains(state.scan_source)
+            )
+            if state.trace.trace.soma is not None:
+                state.dirty_tree = True
+                state.widget.status = "soma put on the scan's soma ROIs; Soma at crosshair moves it"
+    if state.dirty_tree and state.trace is not None:
+        measure_from_soma(state=state)
+    state.dirty_tree = False
 
 
 def stamp(state: StackAnnotator, point: tuple) -> None:
@@ -1288,6 +1342,28 @@ def draw_scan_controls(state: StackAnnotator) -> None:
     )
     if imgui.is_item_hovered():
         imgui.set_tooltip(placement_summary(placement))
+    if not state.roi_nodes or not imgui.begin_table("##soma_distances", 3, imgui.TableFlags_.row_bg):
+        return
+    imgui.table_setup_column("ROI")
+    imgui.table_setup_column("soma distance (um)")
+    imgui.table_setup_column("off trace (um)")
+    imgui.table_headers_row()
+    for index, record in enumerate(layer.records):
+        row, gap = state.roi_nodes[record["roi"]]
+        imgui.table_next_row()
+        imgui.table_next_column()
+        if imgui.selectable(
+            f"ROI {record['roi'] + 1}##soma_distance", index == state.scan_roi, imgui.SelectableFlags_.span_all_columns
+        )[0]:
+            go_to_scan_roi(state=state, index=index)
+        imgui.table_next_column()
+        if gap <= soma_distance.MAX_GAP_UM:
+            imgui.text(f"{state.tree.along_um[row]:.1f}")
+        else:
+            imgui.text_disabled("off cell")
+        imgui.table_next_column()
+        imgui.text(f"{gap:.1f}")
+    imgui.end_table()
 
 
 def draw_trace_controls(state: StackAnnotator) -> None:
@@ -1316,15 +1392,30 @@ def draw_trace_controls(state: StackAnnotator) -> None:
         ("Delete paths", "delete", "Delete the picked paths and the links that end on them."),
         ("Accept links", "accept", "Turn the picked links into paths."),
         ("Reject links", "reject", "Drop the picked links."),
+        ("Join paths", "join", "Join the two picked paths where they come closest."),
     )
-    for label, action, tooltip in buttons:
+    for index, (label, action, tooltip) in enumerate(buttons):
+        if index:
+            same_line_if_fits(imgui.calc_text_size(label).x + 2 * imgui.get_style().frame_padding.x)
         if imgui.button(label):
             edit_trace(state=state, action=action)
         if imgui.is_item_hovered():
             imgui.set_tooltip(tooltip)
-        imgui.same_line()
-    imgui.new_line()
     trace = layer.trace
+    if imgui.button("Soma at crosshair"):
+        mark_soma(state=state)
+    if imgui.is_item_hovered():
+        imgui.set_tooltip("Mark the soma at the crosshair on this slice; distances are measured from it.")
+    imgui.same_line()
+    imgui.set_next_item_width(em(8))
+    changed_radius, trace.soma_radius_um = imgui.slider_float("##soma_radius", trace.soma_radius_um, 1.0, 20.0, "radius %.1f um")
+    if imgui.is_item_hovered():
+        imgui.set_tooltip("Paths within this radius of the soma start at it.")
+    if changed_radius:
+        layer.unsaved = True
+        state.dirty_tree = True
+    if state.tree is not None:
+        imgui.text_disabled(f"cell: {len(state.tree.cell)} of {len(trace.paths)} paths")
     imgui.text_disabled(
         f"channel {trace.channel + 1}: {len(trace.paths)} paths, {len(trace.links)} links;"
         f" picked {len(layer.picked_paths)} paths, {len(layer.picked_links)} links{'   unsaved' if layer.unsaved else ''}"

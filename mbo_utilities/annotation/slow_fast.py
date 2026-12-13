@@ -48,6 +48,8 @@ __all__ = [
     "export_tables",
     "kept_dprime",
     "kept_times",
+    "raw_trace",
+    "trace_dprime",
 ]
 
 MODE = "slow_fast"
@@ -103,12 +105,31 @@ def curated_trace(session) -> np.ndarray:
     return session.events.x if session.mode == MODE else session.denoised
 
 
-def kept_dprime(session) -> tuple[float, int]:
-    """``(d', n)`` of a session's candidates not called no, on their own trace,
-    so vnoiser's d' runs higher by the noise it took out.
+def raw_trace(session) -> np.ndarray | None:
+    """The trace a session's d' is measured on, for either method: the
+    baseline-subtracted dF/F, or what vnoiser's denoised trace was made from.
+    The denoiser widens a spike past d's 1 ms windows, so its own trace is not used.
     """
-    peaks = np.round(kept_times(session) * session.fs).astype(np.int64)
-    return event_dprime(curated_trace(session), peaks, session.fs)
+    return session.events.x if session.mode == MODE else session.raw
+
+
+def dprime_at(session, times_s) -> tuple[float, int]:
+    """``(d', n)`` of a session's raw trace at ``times_s``; ``(nan, 0)`` without one."""
+    trace = raw_trace(session)
+    if trace is None:
+        return float("nan"), 0
+    peaks = np.round(np.asarray(times_s, dtype=float) * session.fs).astype(np.int64)
+    return event_dprime(trace, peaks, session.fs)
+
+
+def trace_dprime(session) -> tuple[float, int]:
+    """``(d', n)`` of every candidate of a session, before any call."""
+    return dprime_at(session, session.times_s)
+
+
+def kept_dprime(session) -> tuple[float, int]:
+    """``(d', n)`` of a session's candidates not called no."""
+    return dprime_at(session, kept_times(session))
 
 
 class SlowFastSession:

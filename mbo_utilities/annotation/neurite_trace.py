@@ -46,6 +46,8 @@ class Trace:
     links: np.ndarray = field(default_factory=lambda: np.zeros((0, 2, 3), np.float32))  # (n_links, 2, 3)
     voxel_um: tuple = (1.0, 1.0, 1.0)  # (dz, dy, dx)
     channel: int = 0
+    soma: tuple | None = None  # (z, y, x) in voxels where the cell's soma was marked
+    soma_radius_um: float = 6.0  # paths within it start at the soma
 
     @property
     def next_id(self) -> int:
@@ -109,6 +111,8 @@ def write_trace(trace: Trace, path, *, shape: tuple[int, int, int], source: dict
             "shape": [int(n) for n in shape],
             "voxel_um": [float(v) for v in trace.voxel_um],
             "channel": int(trace.channel),
+            "soma": None if trace.soma is None else [float(v) for v in trace.soma],
+            "soma_radius_um": float(trace.soma_radius_um),
         }
     )
     if path.exists():
@@ -132,4 +136,6 @@ def read_trace(path) -> Trace:
         links=root["links"][:],
         voxel_um=tuple(float(v) for v in root.attrs["voxel_um"]),
         channel=int(root.attrs["channel"]),
+        soma=None if root.attrs.get("soma") is None else tuple(root.attrs["soma"]),
+        soma_radius_um=float(root.attrs.get("soma_radius_um", Trace.soma_radius_um)),
     )

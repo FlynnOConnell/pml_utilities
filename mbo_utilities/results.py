@@ -989,15 +989,18 @@ def results_dir_of(path) -> Path | None:
 
 def vnoiser_run_for_mesc(mesc_path) -> Path | None:
     """The vnoiser pipeline's latest output for a line scan: the newest results
-    file beside it that was made from it, else a ``PF`` folder of pickles
+    file made from it in its output folder's ``vnoiser``, else beside it, else a ``PF`` folder of pickles
     beside it or one folder up (the ``<expt>/<expt>/<expt>.mesc`` layout keeps
     ``<expt>/PF``); None when there is none. Another recording's run in the
     same folder is never this one's.
     """
+    from mbo_utilities.annotation.paths import roi_folder
+
     mesc_path = Path(mesc_path)
-    found = newest_results(mesc_path.parent, "vnoiser", source=mesc_path)
-    if found is not None:
-        return found
+    for folder in (roi_folder(mesc_path) / "vnoiser", mesc_path.parent):
+        found = newest_results(folder, "vnoiser", source=mesc_path)
+        if found is not None:
+            return found
     for parent in (mesc_path.parent.parent, mesc_path.parent):
         found = results_dir_of(parent / "PF")
         # the archive's PF folders name no recording
@@ -1210,8 +1213,7 @@ class ResultsArray(ReductionMixin, LazyArray):
 
     def _open_source(self) -> None:
         """Open the recording this run processed as the image, when it is reachable."""
-        from mbo_utilities.annotation.paths import roi_folder
-        from mbo_utilities.preferences import get_roi_folder
+        from mbo_utilities.annotation.paths import roi_folder, saved_file, unit_tag
         from mbo_utilities.reader import imread
 
         recording = self.source_recording
@@ -1225,9 +1227,9 @@ class ResultsArray(ReductionMixin, LazyArray):
         files = (self.results.source.get("registration") or {}).get(scan)
         if files:
             # the run read this scan through its registration files; one that moved is looked for in the ROI folder
-            folder = roi_folder(recording, get_roi_folder() or None)
+            folder = roi_folder(recording, tag=unit_tag(source_unit))
             found = [
-                next((file for file in (Path(named), folder / Path(named).name) if file.is_file()), None)
+                Path(named) if Path(named).is_file() else saved_file(folder / Path(named).name, recording)
                 for named in files
             ]
             if all(found):

@@ -24,7 +24,7 @@ from pathlib import Path
 import numpy as np
 
 from mbo_utilities.analysis.roi_traces import Domain, domains_from_json
-from mbo_utilities.annotation.paths import roi_folder
+from mbo_utilities.annotation.paths import roi_folder, saved_file
 
 __all__ = [
     "DOMAINS_SUFFIX",
@@ -40,6 +40,7 @@ __all__ = [
     "trim_frames",
     "trim_seconds",
     "trimmed_window",
+    "write_membership",
     "write_roi_name",
     "write_trim",
 ]
@@ -251,8 +252,8 @@ def domains_path(fpath, root=None) -> Path:
 
 def find_domains(fpath, root=None) -> Path | None:
     """``fpath``'s domain file, else a ``domains.json`` beside it, else None."""
-    path = domains_path(fpath, root)
-    if path.is_file():
+    path = saved_file(domains_path(fpath, root), fpath, root)
+    if path is not None:
         return path
     legacy = Path(fpath).parent / LEGACY_FILE
     return legacy if legacy.is_file() else None
@@ -306,6 +307,35 @@ def write_roi_name(fpath, unit, roi: int, name: str, n_rois: int, scans=(), root
     found = find_domains(fpath, root)
     book = DomainFile() if found is None else DomainFile.read(found)
     book.name_roi(scan_of(unit), roi, name, n_rois, [scan_of(s) for s in scans])
+    return book.write(domains_path(fpath, root))
+
+
+def write_membership(fpath, unit, name: str, roi: int, member: bool, start: dict, root=None) -> Path:
+    """Put ``roi`` into the domain ``name`` of ``unit``'s layout, or take it out, and save the domain file.
+
+    An ROI may sit in several domains. A unit with no layout gets one of its
+    own from ``start`` (``{name: rois}``); a domain left with no ROI is
+    dropped, and so is a layout left with no domain.
+    """
+    found = find_domains(fpath, root)
+    book = DomainFile() if found is None else DomainFile.read(found)
+    scan, roi = scan_of(unit), int(roi)
+    layout = book.layout_of(scan) or Layout([scan], start or {name: [roi]})
+    out = {}
+    for d in domains_from_json(layout.domains):
+        rois = list(d.rois)
+        if d.name == name:
+            rois = sorted({*rois, roi}) if member else [r for r in rois if r != roi]
+        if rois:
+            mask = d.mask and {r: v for r, v in d.mask.items() if r in rois}
+            out[d.name] = Domain(d.name, rois, d.pixels, d.fraction, mask).to_json()
+    if member:
+        out.setdefault(name, [roi])
+    if out:
+        run = None if layout.run is None else [n for n in layout.run if n in out]
+        book.put(Layout(layout.scans, out, run))
+    else:
+        book.layouts = [lay for lay in book.layouts if lay is not layout]
     return book.write(domains_path(fpath, root))
 
 

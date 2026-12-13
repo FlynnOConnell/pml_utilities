@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
+import sysconfig
 import time
 from datetime import datetime
 from pathlib import Path
@@ -13,21 +15,57 @@ import psutil
 from mbo_utilities.preferences import get_mbo_dirs
 
 
-def launch_window(module: str, args: list[str], log_name: str) -> int:
+# each takes this environment's site-packages as its first argument
+TKAGG = "import site, sys; site.addsitedir(sys.argv[1]); from matplotlib.backends import _tkagg"
+RUN_MODULE = (
+    "import runpy, site, sys; site.addsitedir(sys.argv[1]); module = sys.argv[2]; del sys.argv[1:3]; "
+    "runpy.run_module(module, run_name='__main__', alter_sys=True)"
+)
+
+
+def tk_python() -> str:
+    """An interpreter in which matplotlib draws on Tk: this one, else an installed uv Python of the same minor version.
+
+    Some of uv's builds (3.12.9) link Tk into the interpreter, where matplotlib's
+    Tk canvas cannot reach it; a later build runs this environment's packages.
+    """
+    site_packages = sysconfig.get_path("purelib")
+    if subprocess.run([sys.executable, "-c", TKAGG, site_packages], capture_output=True).returncode == 0:
+        return sys.executable
+    listed = subprocess.run(
+        ["uv", "python", "list", "--only-installed", "--output-format", "json"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    minor = f"{sys.version_info.major}.{sys.version_info.minor}."
+    for found in json.loads(listed.stdout):
+        if found["implementation"] != "cpython" or not found["version"].startswith(minor):
+            continue
+        if subprocess.run([found["path"], "-c", TKAGG, site_packages], capture_output=True).returncode == 0:
+            return found["path"]
+    raise RuntimeError(
+        f"no Python {minor.rstrip('.')} here opens a matplotlib Tk window; `uv python install {minor.rstrip('.')}` adds one"
+    )
+
+
+def launch_window(module: str, args: list[str], log_name: str, python: str = sys.executable) -> int:
     """Run ``python -m <module> <args>`` detached and return its pid.
 
     The window outlives the viewer that opened it; its output goes to
-    ``~/.mbo/logs/<stamp>_<log_name>.log``.
+    ``~/.mbo/logs/<stamp>_<log_name>.log``. Another interpreter as ``python``
+    (:func:`tk_python`) runs the module on this environment's packages.
     """
-    python = sys.executable
+    cmd = [python, "-m", module, *args]
+    if python != sys.executable:
+        cmd = [python, "-c", RUN_MODULE, sysconfig.get_path("purelib"), module, *args]
     if sys.platform == "win32" and python.endswith("python.exe"):
         # no console window beside the new one
         pythonw = python[:-10] + "pythonw.exe"
         if Path(pythonw).exists():
-            python = pythonw
+            cmd[0] = pythonw
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     log_file = get_mbo_dirs()["logs"] / f"{stamp}_{log_name}.log"
-    cmd = [python, "-m", module, *args]
     with log_file.open("a", encoding="utf-8") as out:
         if sys.platform == "win32":
             proc = subprocess.Popen(
