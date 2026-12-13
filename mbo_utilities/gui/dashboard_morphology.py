@@ -14,6 +14,7 @@ no state of its own, every attribute is :class:`~.dashboard_app.DashboardApp`'s.
 
 from __future__ import annotations
 
+import dataclasses
 from pathlib import Path
 
 import numpy as np
@@ -21,9 +22,12 @@ from imgui_bundle import hello_imgui, imgui, implot
 from imgui_bundle import portable_file_dialogs as pfd
 
 from mbo_utilities import log
+from mbo_utilities.analysis import soma_distance
 from mbo_utilities.analysis.mesc_placement import StackPlacement
+from mbo_utilities.annotation.neurite_trace import TRACE_SUFFIX, read_trace
+from mbo_utilities.annotation.paths import ROIS_SUFFIX, labels_path
 from mbo_utilities.arrays.mesc import MescArray
-from mbo_utilities.arrays.mesc_geometry import viewport_geometry
+from mbo_utilities.arrays.mesc_geometry import viewport_geometry, zstack_voxel_um
 from mbo_utilities.dashboard import (
     DOMAIN_SOURCE,
     FigureOutline,
@@ -33,6 +37,7 @@ from mbo_utilities.dashboard import (
     nice_bar,
 )
 from mbo_utilities.gui.imgui.lines import line, plot_style, vec4
+from mbo_utilities.preferences import get_roi_folder
 from mbo_utilities.gui.mesc_reference import (
     ReferenceImage,
     _projection,
@@ -86,6 +91,16 @@ def load_picture(path, unit: str, channel: int) -> tuple:
         arr.motion_correction,
         roi_domains(arr),
     )
+
+
+def trace_stack(image: ReferenceImage, channel: int):
+    """Trace one channel of a placed Z-stack as ``mbo stack-annotate`` does, on a thread."""
+    from mbo_utilities.analysis import neurite_tracing
+
+    stack = image.stack
+    voxel_um = zstack_voxel_um(stack.filenames[0], stack.unit_key, stack.shape[-3:])
+    channel = min(channel, stack.shape[1] - 1)
+    return neurite_tracing.trace_volume(volume=np.asarray(stack[0, channel], np.float32), voxel_um=voxel_um, channel=channel)
 
 
 def load_stacks(
@@ -163,6 +178,8 @@ class MorphologyMixin:
         """
         self.morph_images, self.morph_key = {}, None
         self.morph_refused, self.morph_domains = [], {}
+        self.soma_um, self._soma_seen, self.soma_note = {}, None, ""
+        self.soma_stack, self._soma_job, self._soma_traced = None, None, (None, None)
         self.morph_note, self._morph_arr, self.motion = "", None, None
         self._morph_textures.clear()
         self._morph_pixels, self._morph_on = {}, None
@@ -207,6 +224,67 @@ class MorphologyMixin:
                 return
             shown, pixels = future.result()
             self._morph_pixels[shown] = pixels
+        self._measure_from_soma()
+
+    def _measure_from_soma(self) -> None:
+        """Give each ROI its distance from the soma along the trace of the best stack the scan sits in.
+
+        A saved trace with a soma marked is read as it is, and again each time it is saved. Without
+        one the stack is traced here on a thread, as ``mbo stack-annotate`` traces it, and the soma is
+        the middle of the ROIs in the group named soma; nothing is written.
+        """
+        if self._soma_job is not None and self._soma_job[1].done():
+            (traced, future), self._soma_job = self._soma_job, None
+            if future.exception() is not None:
+                self._soma_traced = (traced, None)
+                self.soma_note = f"no trace: {future.exception()}"
+                logger.error(self.soma_note)
+            else:
+                self._soma_traced = (traced, future.result())
+        images = sorted((im for im in self.morph_images.values() if im.stack is not None), key=_trust, reverse=True)
+        traces = []
+        for image in images:
+            tag = image.stack.unit_key.strip("/").replace("/", "_")
+            rois = str(labels_path(image.stack.filenames[0], tag, get_roi_folder() or None))
+            path = Path(rois.removesuffix(ROIS_SUFFIX) + TRACE_SUFFIX)
+            if path.exists():
+                traces.append((path, path.stat().st_mtime_ns, image))
+        seen = (
+            [(path, changed) for path, changed, _image in traces],
+            [image.key for image in images],
+            dict(self.morph_domains),
+            self._soma_traced[0],
+        )
+        if seen == self._soma_seen:
+            return
+        self._soma_seen, self.soma_um, self.soma_stack = seen, {}, images[0] if images else None
+        if not images:
+            return
+        saved = {image.key: read_trace(path) for path, _changed, image in traces}
+        image = next((im for im in images if im.key in saved and saved[im.key].soma is not None), images[0])
+        self.soma_stack = image
+        key = (image.key, self.channel)
+        trace = saved.get(image.key)
+        if trace is None and self._soma_traced[0] == key:
+            trace = self._soma_traced[1]
+            if trace is None:
+                return
+        if trace is None:
+            if self._soma_job is None:
+                self._soma_job = (key, self._morpher.submit(trace_stack, image, self.channel))
+                self.soma_note = "soma distances: tracing the Z-stack..."
+            return
+        self.soma_note = ""
+        if trace.soma is None:
+            soma = soma_distance.soma_of_scan(records=image.records, domains=self.morph_domains)
+            if soma is None:
+                self.soma_note = "no soma distances: no ROI is in a group named soma"
+                return
+            trace = dataclasses.replace(trace, soma=soma)
+            self.soma_note = "soma distances are of an automatic trace, not checked"
+        tree = soma_distance.soma_tree(trace=trace)
+        found = soma_distance.rois_on_cell(tree=tree, voxel_um=trace.voxel_um, records=image.records)
+        self.soma_um = {roi: (float(tree.along_um[row]), gap) for roi, (row, gap) in found.items()}
 
     def _measure_stacks(self) -> None:
         self.morph_note = "measuring Z-stacks..."
@@ -308,6 +386,10 @@ class MorphologyMixin:
                     weight=PICKED_WEIGHT if picked else UNPICKED_WEIGHT,
                     legend=False,
                 )
+        for record in image.records:
+            if record["roi"] in self.hovered_lines:
+                col, y = record["pixels"].T
+                line(f"##hover{record['roi']}", y, x=col, color=BAR_RGB, weight=PICKED_WEIGHT, legend=False)
 
     def _draw_scale_bar(self, scale: float) -> None:
         limits = implot.get_plot_limits()
@@ -333,7 +415,10 @@ class MorphologyMixin:
     def _hover_text(self, record: dict) -> str:
         row = self._roi_rows().get(record["roi"])
         parts = [row.name if row is not None else f"ROI {record['roi']}"]
-        if record["roi"] in self.morph_domains:
+        groups = [g.name for g in self._groups() if record["roi"] in g.extra["lines"]]
+        if groups:
+            parts.append("in " + ", ".join(groups))
+        elif record["roi"] in self.morph_domains:
             parts.append(self.morph_domains[record["roi"]])
         if record["slice"] is not None:
             parts.append(f"slice {record['slice'] + 1}")
@@ -429,6 +514,7 @@ class MorphologyMixin:
                 if implot.is_plot_hovered():
                     record = self._roi_at(image)
                     if record is not None:
+                        self._hovering.add(record["roi"])
                         imgui.set_tooltip(self._hover_text(record))
                         row = self._roi_rows().get(record["roi"])
                         if imgui.is_mouse_clicked(0) and row is not None:
