@@ -73,7 +73,7 @@ WIDGET_REGISTRY: tuple[WidgetEntry, ...] = (
     WidgetEntry(
         key="intan",
         label="Intan",
-        tooltip="The Intan recording made with the recording on screen, in a window on the same playhead.",
+        tooltip="The Intan recording made with the recording on screen, in a window of its own on the same playhead.",
     ),
     WidgetEntry(
         key="signal_quality",
