@@ -25,7 +25,7 @@ from mbo_utilities import log
 from mbo_utilities.analysis import soma_distance
 from mbo_utilities.analysis.mesc_placement import StackPlacement
 from mbo_utilities.annotation.neurite_trace import TRACE_SUFFIX, read_trace
-from mbo_utilities.annotation.paths import ROIS_SUFFIX, labels_path
+from mbo_utilities.annotation.paths import ROIS_SUFFIX, labels_path, saved_file, unit_tag
 from mbo_utilities.arrays.mesc import MescArray
 from mbo_utilities.arrays.mesc_geometry import viewport_geometry, zstack_voxel_um
 from mbo_utilities.dashboard import (
@@ -37,7 +37,6 @@ from mbo_utilities.dashboard import (
     nice_bar,
 )
 from mbo_utilities.gui.imgui.lines import line, plot_style, vec4
-from mbo_utilities.preferences import get_roi_folder
 from mbo_utilities.gui.mesc_reference import (
     ReferenceImage,
     _projection,
@@ -244,10 +243,10 @@ class MorphologyMixin:
         images = sorted((im for im in self.morph_images.values() if im.stack is not None), key=_trust, reverse=True)
         traces = []
         for image in images:
-            tag = image.stack.unit_key.strip("/").replace("/", "_")
-            rois = str(labels_path(image.stack.filenames[0], tag, get_roi_folder() or None))
-            path = Path(rois.removesuffix(ROIS_SUFFIX) + TRACE_SUFFIX)
-            if path.exists():
+            stack_file = image.stack.filenames[0]
+            rois = str(labels_path(stack_file, unit_tag(image.stack.unit_key)))
+            path = saved_file(rois.removesuffix(ROIS_SUFFIX) + TRACE_SUFFIX, stack_file)
+            if path is not None:
                 traces.append((path, path.stat().st_mtime_ns, image))
         seen = (
             [(path, changed) for path, changed, _image in traces],

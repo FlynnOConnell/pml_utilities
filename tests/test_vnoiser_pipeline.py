@@ -13,6 +13,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from mbo_utilities import preferences
 
 pytest.importorskip("vnoiser")
 
@@ -171,6 +172,11 @@ def test_settings_scale_to_the_frame_rate():
     assert settings.at_fs(1075.2688).events.bp_high == pytest.approx(
         0.95 * 1075.2688 / 2
     )
+
+
+def run_folder(tmp_path):
+    """The vnoiser folder of the one recording under ``tmp_path`` that has an output folder."""
+    return next(tmp_path.glob("*_processed")) / "vnoiser"
 
 
 def _chessboard_mesc(path, *, n_frames=1200, step_ms=5.0, extra_unit=False):
@@ -421,8 +427,8 @@ def test_one_roi_of_one_channel_runs_and_belongs_to_its_file(tmp_path):
     assert vnoiser_unit_for_mesc(mesc, "MUnit_1").unit == "scan1"
     assert vnoiser_run_for_mesc(other) is None
     assert vnoiser_unit_for_mesc(other, "MUnit_1") is None
-    assert newest_results(tmp_path, "vnoiser") == run
-    assert newest_results(tmp_path, "vnoiser", source=other) is None
+    assert newest_results(run_folder(tmp_path), "vnoiser") == run
+    assert newest_results(run_folder(tmp_path), "vnoiser", source=other) is None
 
     widget = VnoiserPipelineWidget(
         SimpleNamespace(fpath=mesc, image_widget=None, invert_deflection=False)
@@ -479,9 +485,9 @@ def test_zarr_is_the_default_output_and_holds_the_whole_run(tmp_path):
             "scan_labels": {"1": ["New env"]},
         },
     )
-    zarr_path = newest_results(tmp_path, "vnoiser")
+    zarr_path = newest_results(run_folder(tmp_path), "vnoiser")
     zarr_name = zarr_path.name
-    # named after its input, stamped to the second, beside the file and nowhere else
+    # named after its input, stamped to the second, in the file's output folder and nowhere else
     assert zarr_name.startswith("chess_session1.") and zarr_name.endswith(
         ".vnoiser.zarr"
     )
@@ -546,7 +552,7 @@ def test_zarr_is_the_default_output_and_holds_the_whole_run(tmp_path):
     )
     assert run.results.settings == results.settings
     assert isinstance(imread(zarr_path), ResultsArray) and isinstance(
-        imread(tmp_path), ResultsArray
+        imread(run_folder(tmp_path)), ResultsArray
     )
     assert vnoiser_run_for_mesc(mesc) == zarr_path
     assert vnoiser_unit_for_mesc(mesc, "MSession_0/MUnit_1").unit == "scan1"
@@ -561,7 +567,7 @@ def test_zarr_is_the_default_output_and_holds_the_whole_run(tmp_path):
     )
     second = next(p for k, p in again.items() if k.endswith(".zarr"))
     assert results_stamp(second) >= results_stamp(zarr_path)
-    assert newest_results(tmp_path, "vnoiser") == second and list(
+    assert newest_results(run_folder(tmp_path), "vnoiser") == second and list(
         Results.read(second).units
     ) == ["scan1"]
 
@@ -598,7 +604,7 @@ def test_every_step_is_timed_and_logged(tmp_path):
         logger.removeHandler(records)
     from mbo_utilities.results import ResultsArray, newest_results, pipeline_files
 
-    zarr_path = newest_results(tmp_path, "vnoiser")
+    zarr_path = newest_results(run_folder(tmp_path), "vnoiser")
     own = pipeline_files(zarr_path)
     messages = [r.getMessage() for r in records.buffer]
     assert any(
@@ -959,7 +965,7 @@ def test_widget_seeds_from_a_previous_zarr_run(tmp_path, layout):
     assert widget._labels == ["Odor on", "Reward switch"]
     assert widget._scan_labels == {"MSession_0/MUnit_3": ["Odor on", "Reward switch"]}
     assert widget.settings.runtime.reference_fs == 1000.0
-    assert widget._outdir == str(tmp_path)
+    assert widget._outdir == str(tmp_path / "session1_processed" / "vnoiser")
 
 
 def test_widget_ticks_the_unit_on_screen_and_follows_it(tmp_path):
@@ -1114,7 +1120,7 @@ def test_a_trimmed_scan_is_read_from_its_trim_and_says_so(tmp_path, monkeypatch)
     assert late["t"][0] == pytest.approx(2.0) and len(late["t"]) == 200
 
     run_vnoiser_pipeline(mesc, domains=domains, units=["MUnit_1"], first_env=["1"])
-    results = Results.open(newest_results(tmp_path, "vnoiser"))
+    results = Results.open(newest_results(run_folder(tmp_path), "vnoiser"))
     assert results.source["trim_s"] == {"1": 0.5}
     assert results.source["scan_frames"] == {"1": [100, 1200]}
     unit = next(iter(results.units.values()))
@@ -1193,7 +1199,7 @@ def test_widget_saves_and_loads_its_domains_file(tmp_path, monkeypatch):
         VnoiserPipelineWidget,
     )
 
-    monkeypatch.setattr(tab, "get_roi_folder", lambda: "")
+    monkeypatch.setattr(preferences, "get_roi_folder", lambda: "")
     mesc = tmp_path / "chess.mesc"
     _chessboard_mesc(mesc, extra_unit=True)
     widget = VnoiserPipelineWidget(
@@ -1210,7 +1216,7 @@ def test_widget_saves_and_loads_its_domains_file(tmp_path, monkeypatch):
     widget._labels = ["Odor on"]
     widget._scan_labels = {second: ["Odor on"]}
     widget._save_domains_file()
-    spec = read_domains(tmp_path / "chess.domains.json")
+    spec = read_domains(tmp_path / "chess_processed" / "chess.domains.json")
     assert spec["scan_ids"] == ["1", "2"] and spec["first_env"] == ["1", "2"]
     assert spec["domains"]["soma"] == [0, 2] and spec["run"] == ["soma"]
     assert spec["labels"] == ["Odor on"] and spec["scan_labels"] == {"2": ["Odor on"]}
@@ -1232,7 +1238,7 @@ def test_widget_saves_and_loads_its_domains_file(tmp_path, monkeypatch):
     widget._load_domains_file()
     assert widget._labels == []
 
-    (tmp_path / "chess.domains.json").write_text("{")
+    (tmp_path / "chess_processed" / "chess.domains.json").write_text("{")
     widget._load_domains_file()
     assert widget._last_status.startswith("chess.domains.json")
     assert [r.name for r in widget._domains] == ["soma", "cell"]
@@ -1252,7 +1258,7 @@ def test_widget_takes_the_names_another_window_wrote(tmp_path, monkeypatch):
         VnoiserPipelineWidget,
     )
 
-    monkeypatch.setattr(tab, "get_roi_folder", lambda: "")
+    monkeypatch.setattr(preferences, "get_roi_folder", lambda: "")
     mesc = tmp_path / "chess.mesc"
     _chessboard_mesc(mesc, extra_unit=True)
     widget = VnoiserPipelineWidget(
@@ -1293,7 +1299,7 @@ def test_widget_keeps_one_table_per_layout(tmp_path, monkeypatch):
         VnoiserPipelineWidget,
     )
 
-    monkeypatch.setattr(tab, "get_roi_folder", lambda: "")
+    monkeypatch.setattr(preferences, "get_roi_folder", lambda: "")
     mesc = tmp_path / "chess.mesc"
     _chessboard_mesc(mesc, extra_unit=True)
     parent = SimpleNamespace(
@@ -1313,7 +1319,7 @@ def test_widget_keeps_one_table_per_layout(tmp_path, monkeypatch):
     widget._scans = {first: False, second: True}
     widget._save_domains_file()
 
-    book = DomainFile.read(tmp_path / "chess.domains.json")
+    book = DomainFile.read(tmp_path / "chess_processed" / "chess.domains.json")
     assert [(lay.scans, list(lay.domains)) for lay in book.layouts] == [
         (["1"], ["soma"]),
         (["2"], ["dend"]),

@@ -26,7 +26,7 @@ from mbo_utilities.gui._selection_ui import (
     set_selection,
     source_timepoints,
 )
-from mbo_utilities.gui.widgets.pipelines._base import PipelineWidget
+from mbo_utilities.gui.widgets.pipelines._base import PipelineWidget, default_output_dir
 from mbo_utilities.gui.widgets.pipelines.settings import (
     _dataset_size_bytes,
     _draw_md_field,
@@ -112,6 +112,7 @@ class MaskNMFPipelineWidget(PipelineWidget):
         super().__init__(parent)
         self._parameters = None
         self._outdir = ""
+        self._outdir_default = ""
         self._outdir_dialog = None
         self._fix_phase = True
         self._use_fft = True
@@ -298,6 +299,11 @@ class MaskNMFPipelineWidget(PipelineWidget):
                 set_last_dir("masknmf_outdir", result)
             self._outdir_dialog = None
 
+        # an untouched folder follows the recording on screen; a chosen one stays
+        default = default_output_dir(self._array(), self.task_type)
+        if self._outdir in ("", self._outdir_default):
+            self._outdir = default
+        self._outdir_default = default
         imgui.text_colored(_SUB_COLOR, "Output folder")
         imgui.set_next_item_width(
             max(imgui.get_content_region_avail().x - _BTN_W - 12, 100)

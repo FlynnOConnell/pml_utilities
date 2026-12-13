@@ -10,7 +10,6 @@ from mbo_utilities.annotation.domains import (
     line_label,
     scan_of,
 )
-from mbo_utilities.preferences import get_roi_folder
 
 ON_THICKNESS = 2.5
 SELECTED_THICKNESS = 4.5
@@ -298,7 +297,7 @@ class StandardTraces:
 
     def relabel(self) -> None:
         """Name each row after its ROI and the domain the domain file gives it."""
-        found = find_domains(self.arr.filenames[0], get_roi_folder() or None)
+        found = find_domains(self.arr.filenames[0])
         names = (
             {}
             if found is None
@@ -348,7 +347,7 @@ def attach_standard_traces(parent) -> StandardTraces | None:
     if parent.manual_roi is None or parent.top_strip is None:
         return None
     pending = getattr(parent, "_registration_pending", False) and parent._registered_wanted
-    if view is None and pending and registration_files(arr, get_roi_folder() or None):
+    if view is None and pending and registration_files(arr):
         # the host's next update reads the unit through these files and attaches the rows then
         return None
     # a registered unit's rows are read through its registration, like the viewer

@@ -44,7 +44,7 @@ from mbo_utilities.gui._ndviewer import MboNDViewer, _ref_to_index, sliders_heig
 from mbo_utilities.gui._theme import em
 from mbo_utilities.gui.manual_roi import ManualRoiWidget
 from mbo_utilities.gui.mesc_reference import place_rois, placement_summary, roi_domains
-from mbo_utilities.annotation.paths import ROIS_SUFFIX
+from mbo_utilities.annotation.paths import ROIS_SUFFIX, saved_file
 
 WINDOW_SIZE = (1700, 1000)
 PANEL_WIDTH_PX = 460
@@ -548,8 +548,9 @@ def build(
         window_flags=imgui.WindowFlags_.no_collapse | imgui.WindowFlags_.no_resize | imgui.WindowFlags_.no_title_bar,
     )
     move_crosshair(state=state, y=n_y // 2, x=n_x // 2)
-    if Path(filepath_trace(state=state)).exists():
-        show_trace(state=state, trace=read_trace(filepath_trace(state=state)))
+    filepath_saved = saved_file(filepath_trace(state=state), state.filepath_stack)
+    if filepath_saved is not None:
+        show_trace(state=state, trace=read_trace(filepath_saved))
     if state.scan_source is not None:
         state.scan_job = state.executor.submit(
             place_rois, mesc=state.scan_source, stack_path=state.filepath_stack, stack_key=arr.unit_key
