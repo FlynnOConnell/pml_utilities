@@ -348,7 +348,10 @@ def load_rows(
     registration files in its ROI folder, when it has any. The newest vnoiser
     run of the unit on that channel gives each row it denoised that trace as
     its ``denoised (vnoiser)`` kind: a mask domain the drawn ROI of its name,
-    a one-line domain the line, a whole-ROI domain of several the domain row;
+    a one-line domain the line, a whole-ROI domain of several the domain row
+    (made from the run's own mean when the domain file has none; a domain the
+    file has since given other lines keeps the run's trace and names the
+    lines it is of in ``extra["denoised_lines"]``);
     an ROI only the run measured (an algo ROI, a pixel rule) is a row of its own.
 
     The traces are cached under ``~/.mbo/cache/dashboard``; nothing is
@@ -515,12 +518,20 @@ def load_rows(
                 if r.source == DOMAIN_SOURCE and r.extra["lines"] == members
             ]
         frames = None if window is None else (*window, 1)
-        if not taking and "raw" in run.traces:
-            # an ROI only the run measured (an algo ROI, a pixel rule): its own trace, a row of its own
+        if not taking:
+            # the domain file has since given the domain other lines: the run's trace stays, said to be of the old ones
+            taking = [r for r in rows if r.source == DOMAIN_SOURCE and r.member == name]
+            for row in taking:
+                row.extra["denoised_lines"] = members
+        pixel_rule = isinstance(entry, dict) and entry.get("pixels", "all") != "all"
+        whole = name in domains and not pixel_rule
+        # a unit with a layout takes its groups of whole lines from it alone
+        if not taking and "raw" in run.traces and not (whole and layout is not None):
+            # an ROI only the run measured: its own trace, a row of its own; one of whole lines is a domain row
             own = RoiTrace(
                 uid=0,
                 member=name,
-                source=results.pipeline,
+                source=DOMAIN_SOURCE if whole else results.pipeline,
                 label=name,
                 fs=fs,
                 z=members[0],
