@@ -1,6 +1,7 @@
 """What can be read off traces sampled in time: their power spectrum, how they
-correlate, what they do around events, how far those events stand out, and how
-much of them their motion correction explains.
+correlate, what they do around events, how far those events stand out, which
+events several traces share, the shape of an average event, and how much of
+them their motion correction explains.
 
 Every function takes plain arrays on one clock, so the same read-out runs on a
 raw trace or on anything already filtered: a band-limited correlation is
@@ -20,13 +21,17 @@ __all__ = [
     "MAD_TO_SD",
     "MotionCoupling",
     "correlation_matrix",
+    "coincident_groups",
     "detect_events",
     "dprime",
+    "event_amplitudes",
     "event_dprime",
+    "lagged_correlation",
     "motion_coupling",
     "noise_floor_hz",
     "power_spectrum",
     "triggered_average",
+    "waveform_kinetics",
 ]
 
 # the median absolute deviation of a Gaussian times this is its SD
@@ -126,6 +131,81 @@ def triggered_average(
     snippets -= snippets[:, :, : max(before // 2, 1)].mean(axis=2, keepdims=True)
     sem = snippets.std(axis=1) / np.sqrt(len(kept))
     return snippets.mean(axis=1), sem, len(kept)
+
+
+def event_amplitudes(y: np.ndarray, events: np.ndarray, before: int) -> np.ndarray:
+    """Each event's height: ``y`` at the event less its mean over the ``before // 2``
+    samples from ``before`` earlier, the baseline :func:`triggered_average` takes off;
+    NaN for an event too near the start.
+    """
+    out = np.full(len(events), np.nan)
+    kept = events >= before
+    window = (events[kept] - before)[:, None] + np.arange(max(before // 2, 1))
+    out[kept] = y[events[kept]] - y[window].mean(axis=1)
+    return out
+
+
+def coincident_groups(events: list[np.ndarray], window: int) -> tuple[np.ndarray, list[np.ndarray]]:
+    """Group the events of several traces: an event joins the group open when it
+    falls within ``window`` samples of that group's first event, else opens one.
+
+    Returns
+    -------
+    tuple
+        ``(first, member)``: each group's first sample ``(n_groups,)``, and for each
+        trace the group of each of its events.
+    """
+    times = np.concatenate([np.asarray(e, np.int64) for e in events])
+    traces = np.repeat(np.arange(len(events)), [len(e) for e in events])
+    order = np.argsort(times, kind="stable")
+    group = np.empty(len(times), np.int64)
+    first, start = [], None
+    for i in order:
+        if start is None or times[i] - start > window:
+            start = times[i]
+            first.append(start)
+        group[i] = len(first) - 1
+    return np.asarray(first, np.int64), [group[traces == k] for k in range(len(events))]
+
+
+def _crossing(y: np.ndarray, start: int, level: float, step: int) -> float:
+    """The fractional index where ``y`` first falls below ``level`` walking from ``start`` by ``step``; NaN if it never does."""
+    below = np.flatnonzero(y[start::step] < level) if step > 0 else np.flatnonzero(y[start::-1] < level)
+    if below.size == 0:
+        return float("nan")
+    i = start + step * int(below[0])
+    j = i - step
+    return j + (y[j] - level) / (y[j] - y[i]) * step
+
+
+def waveform_kinetics(mean: np.ndarray, before: int, fs: float) -> tuple[float, float, float, float]:
+    """``(amplitude, rise, decay, half_width)`` of an average event with its baseline
+    taken off, the event at sample ``before``: the peak at or after it, the 10 to 90%
+    rise, the time from the peak to 1/e of it (the decay time constant of a single
+    exponential) and the width at half the peak, all in ms; NaN where a level is not
+    crossed inside the window.
+    """
+    peak = before + int(np.argmax(mean[before:]))
+    amplitude = float(mean[peak])
+    if not amplitude > 0:
+        return amplitude, float("nan"), float("nan"), float("nan")
+    ms = 1000.0 / fs
+    rise = _crossing(mean, peak, 0.9 * amplitude, -1) - _crossing(mean, peak, 0.1 * amplitude, -1)
+    decay = _crossing(mean, peak, amplitude / np.e, 1) - peak
+    half = _crossing(mean, peak, 0.5 * amplitude, 1) - _crossing(mean, peak, 0.5 * amplitude, -1)
+    return amplitude, rise * ms, decay * ms, half * ms
+
+
+def lagged_correlation(x: np.ndarray, y: np.ndarray, lags: np.ndarray, samples: np.ndarray) -> np.ndarray:
+    """Pearson r of ``x[i]`` and ``y[i + lag]`` over the sample indices ``samples``, for
+    each of ``lags``; a sample whose partner falls off ``y`` is left out at that lag.
+    """
+    out = np.full(len(lags), np.nan)
+    for k, lag in enumerate(lags):
+        kept = samples[(samples + lag >= 0) & (samples + lag < len(y))]
+        if kept.size > 1:
+            out[k] = np.corrcoef(x[kept], y[kept + lag])[0, 1]
+    return out
 
 
 def dprime(top: np.ndarray, bottom: np.ndarray) -> float:
