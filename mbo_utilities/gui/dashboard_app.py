@@ -27,6 +27,7 @@ import copy
 import re
 import subprocess
 import sys
+import time
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
@@ -253,6 +254,11 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         self._kept: tuple | None = None
         self._set_x: tuple[float, float] | None = None
         self._rows_drawn = 0
+        self.playing = False
+        self.play_speed = 1.0  ## seconds of recording per second
+        self._played_at = 0.0
+        self.hold_y = False
+        self._held: set[tuple] = set()  ## (row, view) whose y range hold_y has set
         # the unit's lines under the mouse, in the ROI table or on the image: last frame's, and this frame's so far
         self.hovered_lines: frozenset = frozenset()
         self._hovering: set = set()
@@ -534,6 +540,14 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
             hello_imgui.get_runner_params().app_shall_exit = True
         self.hovered_lines, self._hovering = frozenset(self._hovering), set()
         self._poll()
+        if self.playing:
+            now = time.perf_counter()
+            step = (now - self._played_at) * self.play_speed
+            self._played_at = now
+            x0, x1 = self.x_view
+            if x1 + step >= self.duration[1]:
+                step, self.playing = self.duration[1] - x1, False
+            self._set_x = (x0 + step, x1 + step)
         if self._dialog is not None and self._dialog.ready():
             picked = self._dialog.result()
             self._dialog = None
@@ -958,6 +972,22 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
 
     def _draw_traces(self) -> None:
         picked = self._picked_rows()
+        if imgui.button("Pause" if self.playing else "Play"):
+            self.playing, self._played_at = not self.playing, time.perf_counter()
+            x0, x1 = self.x_view
+            if self.playing and x1 >= self.duration[1]:
+                self._set_x = (self.duration[0], self.duration[0] + x1 - x0)
+        imgui.set_item_tooltip("Scroll the traces through the recording at the speed beside it.")
+        imgui.same_line()
+        imgui.set_next_item_width(hello_imgui.em_size(5))
+        _, speed = imgui.input_float("s / s", self.play_speed, 0.0, 0.0, "%g")
+        self.play_speed = max(speed, 1e-3)
+        imgui.set_item_tooltip("Seconds of recording per second of playback.")
+        imgui.same_line()
+        changed, self.hold_y = imgui.checkbox("hold y", self.hold_y)
+        if changed:
+            self._held.clear()
+        imgui.set_item_tooltip("Fix each row's y range to its whole recording instead of fitting it to the time in view.")
         with plot_style(grid=True):
             self._draw_overview(picked[0])
             height = max(
@@ -970,7 +1000,8 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
 
     def _draw_overview(self, row) -> None:
         """The whole recording of the first plotted ROI, the windows shaded
-        and the view as a box: drag it to pan, click elsewhere to jump.
+        and the view as a box: drag it to pan, its edges to resize, click
+        elsewhere to jump.
         """
         result = self._results.get(row.key)
         flags = (
@@ -1016,9 +1047,7 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
             0, x0, lo, x1, hi, imgui.ImVec4(1, 1, 1, 0.9), 0, False, False, False
         )
         if moved:
-            width = x1 - x0
-            center = (nx0 + nx1) / 2
-            self._set_x = (center - width / 2, center + width / 2)
+            self._set_x = (min(nx0, nx1), max(nx0, nx1))
         elif (
             implot.is_plot_hovered()
             and imgui.is_mouse_clicked(imgui.MouseButton_.left)
@@ -1074,13 +1103,17 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
             "time (s)" if last else "",
             f"{row.name} ({self._y_unit()})",
             implot.AxisFlags_.none if last else X_AXIS_HIDDEN,
-            implot.AxisFlags_.auto_fit | implot.AxisFlags_.range_fit,
+            implot.AxisFlags_.none if self.hold_y else implot.AxisFlags_.auto_fit | implot.AxisFlags_.range_fit,
         )
         if self._set_x is not None:
             implot.setup_axis_limits(
                 implot.ImAxis_.x1, *self._set_x, implot.Cond_.always
             )
         result = self._results.get(row.key)
+        if self.hold_y and result is not None and (row.key, result.view) not in self._held:
+            lo, hi = (float(v) for v in np.nanpercentile(result.shown, (0.1, 99.9)))
+            implot.setup_axis_limits(implot.ImAxis_.y1, lo, hi, implot.Cond_.always)
+            self._held.add((row.key, result.view))
         limits = implot.get_plot_limits()
         x0, x1 = limits.x.min, limits.x.max
         if first:

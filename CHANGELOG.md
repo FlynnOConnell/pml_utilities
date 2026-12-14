@@ -61,5 +61,6 @@ smaller internal tweaks are left out.
 - The viewers open on Wayland: with PyQt6 they run under XWayland, since rendercanvas cannot present to a Qt Wayland window from PyQt6.
 - **Process > MaskNMF** opens masknmf's own Parameters popup and runs masknmf's own pipeline (two-photon calcium, voltage and the rest) on each z-plane. pml_utilities picks the plane, channel and frames, applies the read features and hands masknmf a `(T, Y, X)` view. Each plane's run folder is masknmf's, under `<output>/zplaneNN/`, with a results zarr beside its `results.hdf5`. **View results** opens the last run in masknmf's viewer.
 - `mbo dashboard` calls events local or global by each row's role (spine or shaft): an **Events** and a **Spine / shaft** tab, ticks on the traces, and **Export summary sheet**, one page laid out like the spine / shaft voltage summary template.
+- The dashboard's Traces page plays through the recording (**Play**, **s / s**), holds each row's y range (**hold y**), and the overview box's edges resize the view.
 - Removed: running drawn ROIs through suite2p or masknmf from the ROI tool (its RUN section, `shift+t` and the `.manual.zarr` run files). The Curation tab's **TRACE** section keeps the mean traces of drawn ROIs.
 - Removed: `mbo asap7`, `mbo reg-denoise`, `mbo --qc`, the Registration QC viewer and the ASAP7 notebook template.
