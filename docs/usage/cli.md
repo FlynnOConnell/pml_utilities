@@ -517,6 +517,31 @@ saved. Without one the dashboard traces the stack itself (about 10 s, nothing
 written) and puts the soma on the ROIs of the group named `soma`. **edit trace**
 opens the stack in `mbo stack-annotate` with the scan on it.
 
+## Real time
+
+```bash
+mbo realtime                                         # MESc on this machine
+mbo realtime --url ws://host:8888                    # MESc elsewhere
+mbo realtime --intan D:/intan/sleep_261215_101500    # and sleep stages of that recording while RHX writes it
+```
+
+| panel | shows |
+|---|---|
+| **MESc** | the microscope state and the acquisition state, asked on a timer (**watch**), and every change in the file tree with its time |
+| **Tree** | `getChildTree()` as MESc answers it |
+| **Console** | any FemtoAPI command, its reply and the milliseconds it took. Only getters and readers are sent until **allow commands that change MESc** is ticked |
+| **Channel** | one slab of a channel (`handle` is file,session,unit,channel) read as JSON and plotted |
+| **Sleep** | the stage of each 5 s epoch of an RHX recording folder, its EMG RMS and theta / delta against SomnoScope's thresholds, and the newest epoch's EEG and EMG |
+
+Every command and reply is appended to `~/.mbo/logs/<stamp>_femto_api.jsonl`. The window speaks the
+manual's simple websocket protocol (`mbo_utilities/femto_api.py`), so it needs `websockets` and not the
+vendor's `femtoapi` package.
+
+The sleep stages need SomnoScope. Its thresholds come from the first 10 min of the recording
+(**baseline**); after that each epoch gets a stage from its own samples once RHX has written it, and
+is appended to `live_epochs.csv` in the recording's `.somnoscope` folder. SomnoScope's passes that
+read later epochs are left out, so twitches are called Wake.
+
 ## Intan
 
 ```bash

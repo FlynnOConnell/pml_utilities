@@ -54,6 +54,7 @@ smaller internal tweaks are left out.
 
 ## v4.1.0 — unreleased
 
+- `mbo realtime`: MESc through its FemtoAPI server (state, file tree, command console, channel read, every exchange timed and saved; only getters and readers until told otherwise), and SomnoScope sleep stages of an Intan recording while RHX writes it, one per 5 s epoch after a baseline, saved to `live_epochs.csv`.
 - `mbo stack-annotate`: annotate dendrites, spines and other structures through a Z-stack in XY, XZ, YZ and 3D, with a brush on all three planes and an editable automatic trace, saved as `<stem>.trace.zarr` (paths, link proposals and an OME-NGFF label image). A `.mesc` with several Z-stacks lists them; the MESc tab's **Annotate in 3D** opens the one on screen. Install the `annotate` extra.
 - Distance from the soma: **Soma at crosshair** in `mbo stack-annotate` marks the soma on the trace, each ROI of a `--scan` gets its distance along the paths joined to it, with its route drawn, and `mbo dashboard` shows the distances in a **soma (um)** column, from the saved trace or from one it makes itself with the soma on the group named `soma`; **edit trace** there opens the stack annotator. **Join paths** joins two picked paths.
 - The stack annotator draws a crosshair on XY where XZ and YZ cut it; `g` or the **crosshair** checkbox shows or hides it with the side views' guide lines.
