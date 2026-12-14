@@ -1723,6 +1723,31 @@ def intan(path):
     open_intan(path)
 
 
+@main.command("realtime")
+@click.option("--url", default="ws://localhost:8888", show_default=True, help="The FemtoAPI server's websocket.")
+@click.option("--intan", type=click.Path(exists=True, file_okay=False), default=None, help="An RHX recording folder to stage while it is written.")
+@click.option("--eeg", nargs=2, default=None, help="EEG channel and the one subtracted; default the Intan window's EEG row.")
+@click.option("--emg", nargs=2, default=None, help="EMG channel and the one subtracted; default the Intan window's EMG row.")
+def realtime(url, intan, eeg, emg):
+    r"""MESc through its FemtoAPI server, and sleep stages of an Intan
+    recording while RHX writes it.
+
+    MESc: state, file tree, a command console and a channel read; every
+    exchange is timed and saved under ~/.mbo/logs, and only getters and
+    readers are sent until told otherwise. Sleep: SomnoScope's thresholds
+    from a baseline, then one stage per 5 s epoch, appended to
+    live_epochs.csv in the recording's .somnoscope folder.
+
+    \b
+      mbo realtime
+      mbo realtime --intan D:/intan/sleep_261215_101500
+      mbo realtime --intan D:/intan/rec --eeg A-018 A-019 --emg A-012 A-013
+    """
+    from mbo_utilities.gui.realtime_app import open_realtime
+
+    open_realtime(url, intan, eeg, emg)
+
+
 @main.command("serve")
 @click.argument("path", type=click.Path(exists=True), required=False)
 @click.option(
