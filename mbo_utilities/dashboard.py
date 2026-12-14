@@ -1204,11 +1204,11 @@ def morphology_figure(
     return fig
 
 
-def _save_figure(fig: Figure, path: Path, settings: FigureSettings) -> None:
-    """Save ``fig`` with editable text, its format from ``path``'s suffix."""
+def _save_figure(fig: Figure, path: Path, settings: FigureSettings, tight: bool = True) -> None:
+    """Save ``fig`` with editable text, its format from ``path``'s suffix; ``tight`` crops it to what it draws."""
     with matplotlib.rc_context(EDITABLE_TEXT):
         fig.savefig(
-            path, dpi=settings.dpi, transparent=settings.transparent, **SAVE_KWARGS
+            path, dpi=settings.dpi, transparent=settings.transparent, **(SAVE_KWARGS if tight else {})
         )
     if path.suffix == ".svg" and _font() == "Nimbus Sans":
         ## NOTE: Nimbus Sans has Arial's metrics; named Arial, the SVG opens

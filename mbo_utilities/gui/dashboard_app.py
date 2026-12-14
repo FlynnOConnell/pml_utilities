@@ -36,6 +36,7 @@ import numpy as np
 from imgui_bundle import hello_imgui, imgui, imgui_ctx, immapp, immvision, implot
 from imgui_bundle import portable_file_dialogs as pfd
 
+import mbo_utilities
 from mbo_utilities import log
 from mbo_utilities.analysis.dff import NOISE_ESTIMATES
 from mbo_utilities.analysis.filters import FILTERS, describe
@@ -67,13 +68,17 @@ from mbo_utilities.dashboard import (
     figure_rgba,
     load_rows,
     process,
+    row_times,
     trace_figure,
     trace_units,
 )
+from mbo_utilities.dashboard_sheet import ROLE_COLORS, SummarySheet, export_summary_sheet
 from mbo_utilities.gui import _setup
 from mbo_utilities.gui.dashboard_morphology import (
     PANEL_WIDTH,
     MorphologyMixin,
+    grey_rgba,
+    um_per_px,
     write_morphology,
 )
 from mbo_utilities.gui.dashboard_readouts import PAGES, ReadoutsMixin
@@ -112,6 +117,8 @@ ROW_HEIGHT = 140
 MIN_ROW_HEIGHT = 40
 ROW_HANDLE = 6
 PREVIEW_DPI = 100
+ZOOM_S = 1.0  ## the summary sheet's zoom, around the first global event
+ZOOM_MAX_S = 2.0  ## a Traces view this short is the zoom itself
 UNDER_RGB = (0.45, 0.45, 0.45)
 WINDOW_RGB = (0.95, 0.85, 0.35)
 ERROR = imgui.ImVec4(1.0, 0.45, 0.45, 1.0)
@@ -184,6 +191,11 @@ def render_preview(traces: list[FigureTrace], settings: FigureSettings) -> np.nd
     """The figure as its PNG would look, ``(height, width, 3)`` uint8 at ``PREVIEW_DPI``."""
     fig = trace_figure(traces, settings)
     return np.ascontiguousarray(figure_rgba(fig, settings, PREVIEW_DPI)[..., :3])
+
+
+def write_summary(sheet: SummarySheet, stem: Path, info: dict) -> str:
+    written = export_summary_sheet(sheet, stem, info)
+    return f"wrote {len(written)} files to {written[0].parent}"
 
 
 def write_exports(jobs: list[tuple]) -> str:
@@ -1345,6 +1357,12 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         imgui.set_item_tooltip(
             "Save the panel as shown and, with a placed stack, the ROI positions as a CSV."
         )
+        events = None if self.readouts is None else self.readouts.events
+        imgui.begin_disabled(events is None or not any(events.roles) or self._exporting is not None)
+        if imgui.button("Export summary sheet") and events is not None:
+            self._exporting = self._worker.submit(write_summary, *self.summary_job())
+        imgui.end_disabled()
+        imgui.set_item_tooltip("Save the read-out rows' events and spine / shaft pairs on one page (PDF, SVG, PNG).")
         imgui.same_line()
         if imgui.small_button("Open folder"):
             self.open_folder()
@@ -1420,6 +1438,83 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
                 )
             )
         return jobs
+
+    def summary_job(self) -> tuple:
+        """``(sheet, stem, info)`` of the read-out rows, taken on the draw
+        thread. The zoom is the Traces view when it is ``ZOOM_MAX_S`` or
+        shorter, else ``ZOOM_S`` around the first global event.
+        """
+        e = self.readouts.events
+        rows = self.readout_rows
+        unit = self._unit_info()
+        start, stop = self.x_view
+        if stop - start > ZOOM_MAX_S:
+            times = np.sort(np.concatenate([t[k == "global"] for t, k in zip(e.times, e.kinds)] + [np.zeros(0)]))
+            middle = times[0] if times.size else e.span[0] + ZOOM_S / 2
+            start, stop = middle - ZOOM_S / 2, middle + ZOOM_S / 2
+        image, outlines, owners, view, um = None, [], [], None, 1.0
+        if self._morph_on is not None:
+            colors = {line: ROLE_COLORS[self._role(r)] for line, r in self._line_owners().items()}
+            outlines, owners = self.figure_outlines(colors)
+            image = grey_rgba(self._morph_pixels[self._morph_on])[..., 0]
+            view, um = self.morph_view, um_per_px(self._morph_arr, self.morph_images[self.morph_key])
+        keys = [r.key for r in rows]
+        distances = [d for r in rows if (d := self._soma_distance(r)) is not None]
+        sheet = SummarySheet(
+            source=f"{self.path} {self.unit}",
+            header={
+                "Animal": "",
+                "Date": str(unit.get("start_time") or "")[:10],
+                "Cell / FOV": self.path.stem,
+                "Session": self.unit,
+                "Indicator": "",
+                "Analyst": "",
+                "Pipeline ver.": f"pml_utilities {mbo_utilities.__version__}",
+            },
+            parameters=[
+                ("Microscope", f"MESc {unit.get('modality_name', '')}".strip()),
+                ("Indicator", ""),
+                ("Frame / line rate", f"{float(rows[0].fs or 1.0) / 1000:.3g} kHz"),
+                ("Dwell time", ""),
+                ("Laser λ / power", ""),
+                ("Objective", ""),
+                ("Depth", ""),
+                ("Duration", f"{self.duration[1] - self.duration[0]:.0f} s"),
+                ("Branch order", ""),
+                ("Path dist. to soma", f"{min(distances):.0f} to {max(distances):.0f} µm" if distances else ""),
+                ("Layer", ""),
+                ("Behav. state", ""),
+                ("Stimulus", ""),
+            ],
+            traces=[
+                FigureTrace(r.name, self._results[r.key].t, self._results[r.key].shown, None, ROLE_COLORS[self._role(r)])
+                for r in rows
+            ],
+            y_unit=self._y_unit(),
+            events=e,
+            settings=copy.deepcopy(self.readout),
+            zoom=(start, stop),
+            epochs=[(w["start"], w["stop"]) for w in self.windows],
+            motion=self.motion,
+            raw=[(row_times(r, len(r.F)), np.asarray(r.F, np.float64)) for r in rows if r.F is not None],
+            image=image,
+            outlines=outlines,
+            outline_rows=[keys.index(r.key) if r.key in keys else -1 for r in owners],
+            um_per_px=um,
+            view=view,
+        )
+        info = {
+            "source": str(self.path),
+            "unit": self.unit,
+            "channel": self.channel,
+            "view": asdict(self.view),
+            "readout": asdict(self.readout),
+            "span_s": list(e.span),
+            "zoom_s": [start, stop],
+            "roles": dict(zip(e.labels, e.roles)),
+            "rows": [r.record() for r in rows],
+        }
+        return sheet, Path(self.folder) / self.stem("summary", *e.span), info
 
     def open_folder(self) -> None:
         folder = Path(self.folder)

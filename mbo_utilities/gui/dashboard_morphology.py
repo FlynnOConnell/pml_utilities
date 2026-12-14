@@ -534,16 +534,13 @@ class MorphologyMixin:
             imgui.set_item_tooltip(placement_summary(image.placement))
         imgui.text_disabled(self._morph_status())
 
-    def morphology_job(self) -> tuple:
-        """What the worker needs to write the panel as shown, taken on the
-        draw thread; :func:`write_morphology` is the worker's half.
-        """
+    def figure_outlines(self, colors: dict) -> tuple[list[FigureOutline], list]:
+        """The outline of every line of the shown image whose ROI is in ``colors`` (ROI: colour), and the row each is of."""
         image = self.morph_images[self.morph_key]
         rows = self._line_owners()
-        settings = self._settings(*self.x_view)
-        outlines, named = [], set()
+        outlines, owners, named = [], [], set()
         for r in image.records:
-            if r["roi"] not in rows:
+            if r["roi"] not in colors or r["roi"] not in rows:
                 continue
             row = rows[r["roi"]]
             # a domain's name goes on its first line only
@@ -551,10 +548,20 @@ class MorphologyMixin:
                 FigureOutline(
                     "" if row.key in named else row.name,
                     np.asarray(r["pixels"]),
-                    self._color(row, "dark"),
+                    colors[r["roi"]],
                 )
             )
+            owners.append(row)
             named.add(row.key)
+        return outlines, owners
+
+    def morphology_job(self) -> tuple:
+        """What the worker needs to write the panel as shown, taken on the
+        draw thread; :func:`write_morphology` is the worker's half.
+        """
+        image = self.morph_images[self.morph_key]
+        settings = self._settings(*self.x_view)
+        outlines, _ = self.figure_outlines({k: self._color(r, "dark") for k, r in self._line_owners().items()})
         munit = str(self.unit).rsplit("/", 1)[-1]
         stem = Path(self.folder) / f"{self.path.stem}_{munit}_morphology"
         info = {

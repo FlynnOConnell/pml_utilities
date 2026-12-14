@@ -30,6 +30,7 @@ pml_utilities/
 │   ├── vnoiser/              # pipeline package: params / runner / outputs
 │   ├── annotation/           # drawn ROIs: store, OME-NGFF rois zarr, paths, mean traces (measure.py)
 │   ├── dashboard.py          # a .mesc unit's line and drawn-ROI traces (cached), processed, as stacked figures with scale bars; gui/dashboard_app.py is its hello_imgui window (`mbo dashboard`)
+│   ├── dashboard_sheet.py    # the spine / shaft summary sheet: one page of the dashboard's rows, their local and global events and spine / shaft pairs
 │   ├── hpc/                  # submitit/SLURM runner for the suite2p pipeline (`mbo hpc`)
 │   ├── gui/                  # The Studio (imgui + fastplotlib)
 │   │   ├── gateway.py        # `mbo serve`: launcher + one studio_server process per browser session
