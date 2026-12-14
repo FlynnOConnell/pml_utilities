@@ -27,6 +27,7 @@ import copy
 import re
 import subprocess
 import sys
+import time
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
@@ -36,6 +37,7 @@ import numpy as np
 from imgui_bundle import hello_imgui, imgui, imgui_ctx, immapp, immvision, implot
 from imgui_bundle import portable_file_dialogs as pfd
 
+import mbo_utilities
 from mbo_utilities import log
 from mbo_utilities.analysis.dff import NOISE_ESTIMATES
 from mbo_utilities.analysis.filters import FILTERS, describe
@@ -43,8 +45,10 @@ from mbo_utilities.annotation.display import DFF_METHODS, denoised_source
 from mbo_utilities.annotation.domains import (
     DomainFile,
     find_domains,
+    scan_of,
     trim_seconds,
     write_membership,
+    write_role,
     write_trim,
 )
 from mbo_utilities.dashboard import (
@@ -53,6 +57,7 @@ from mbo_utilities.dashboard import (
     KIND_UNITS,
     KINDS,
     PALETTES,
+    ROLES,
     SCALES,
     THEMES,
     FigureSettings,
@@ -64,13 +69,17 @@ from mbo_utilities.dashboard import (
     figure_rgba,
     load_rows,
     process,
+    row_times,
     trace_figure,
     trace_units,
 )
+from mbo_utilities.dashboard_sheet import ROLE_COLORS, SummarySheet, export_summary_sheet
 from mbo_utilities.gui import _setup
 from mbo_utilities.gui.dashboard_morphology import (
     PANEL_WIDTH,
     MorphologyMixin,
+    grey_rgba,
+    um_per_px,
     write_morphology,
 )
 from mbo_utilities.gui.dashboard_readouts import PAGES, ReadoutsMixin
@@ -82,7 +91,7 @@ from mbo_utilities.gui.imgui.lines import (
     vec4,
 )
 from mbo_utilities.gui.launch import launch_window
-from mbo_utilities.analysis.soma_distance import MAX_GAP_UM
+from mbo_utilities.analysis.soma_distance import MAX_GAP_UM, along_between
 from mbo_utilities.annotation.paths import roi_folder, unit_tag
 
 logger = log.get("gui.dashboard_app")
@@ -98,7 +107,7 @@ PANEL_IMAGE = "Image"
 PANEL_PREVIEW = "Figure preview"
 DOCKED_PANELS = (PANEL_ROIS, PANEL_SETTINGS, PANEL_PLOTS)
 SIDE_PANELS = (PANEL_ROIS, PANEL_SETTINGS)
-LEFT_RATIO = 0.17
+LEFT_RATIO = 0.23
 SETTINGS_RATIO = 0.55
 IMAGE_SIZE = (PANEL_WIDTH, PANEL_WIDTH + 100)
 PREVIEW_SIZE = (900, 600)
@@ -109,6 +118,8 @@ ROW_HEIGHT = 140
 MIN_ROW_HEIGHT = 40
 ROW_HANDLE = 6
 PREVIEW_DPI = 100
+ZOOM_S = 1.0  ## the summary sheet's zoom, around the first global event
+ZOOM_MAX_S = 2.0  ## a Traces view this short is the zoom itself
 UNDER_RGB = (0.45, 0.45, 0.45)
 WINDOW_RGB = (0.95, 0.85, 0.35)
 ERROR = imgui.ImVec4(1.0, 0.45, 0.45, 1.0)
@@ -167,6 +178,12 @@ def row_source(row) -> str:
     return str(row.source).rsplit(" ", 1)[-1]
 
 
+def role_key(row) -> str:
+    """The name a row's role is saved under: ``roi<k>`` for a line or patch, as the domain file names it, else its name."""
+    extra = row.extra or {}
+    return f"roi{extra['line']}" if "line" in extra else row.name
+
+
 def rgb(color: str) -> tuple[float, float, float]:
     return matplotlib.colors.to_rgb(color)
 
@@ -175,6 +192,11 @@ def render_preview(traces: list[FigureTrace], settings: FigureSettings) -> np.nd
     """The figure as its PNG would look, ``(height, width, 3)`` uint8 at ``PREVIEW_DPI``."""
     fig = trace_figure(traces, settings)
     return np.ascontiguousarray(figure_rgba(fig, settings, PREVIEW_DPI)[..., :3])
+
+
+def write_summary(sheet: SummarySheet, stem: Path, info: dict) -> str:
+    written = export_summary_sheet(sheet, stem, info)
+    return f"wrote {len(written)} files to {written[0].parent}"
 
 
 def write_exports(jobs: list[tuple]) -> str:
@@ -208,6 +230,7 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         self.registered = bool(registered)
         self.rows: list = []
         self.picked: set[tuple] = set()
+        self.roles: dict[str, str] = {}
         self.view = TraceView()
         self.show_under = True
         self.figure = FigureSettings()
@@ -231,6 +254,11 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         self._kept: tuple | None = None
         self._set_x: tuple[float, float] | None = None
         self._rows_drawn = 0
+        self.playing = False
+        self.play_speed = 1.0  ## seconds of recording per second
+        self._played_at = 0.0
+        self.hold_y = False
+        self._held: set[tuple] = set()  ## (row, view) whose y range hold_y has set
         # the unit's lines under the mouse, in the ROI table or on the image: last frame's, and this frame's so far
         self.hovered_lines: frozenset = frozenset()
         self._hovering: set = set()
@@ -371,6 +399,8 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         first = rows[0].frames[0] if rows and rows[0].frames else 0
         self.duration = (first / fs, (first + max(n - 1, 1)) / fs)
         self.trim_s = trim_seconds(self.path, self.unit)
+        found = find_domains(self.path)
+        self.roles = {} if found is None else dict(DomainFile.read(found).roles.get(scan_of(self.unit), {}))
         self.x_view = self.duration
         self._set_x = self.duration
         if self._kept is None:
@@ -416,6 +446,39 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         write_membership(self.path, self.unit, name, line, member, start)
         self._kept = (self.picked, self.windows, self.active)
         self.choose(self.unit)
+
+    def set_role(self, row, role: str) -> None:
+        """Give ``row`` the role spine or shaft (empty: none) and save it in the domain file."""
+        write_role(self.path, self.unit, role_key(row), role)
+        if role:
+            self.roles[role_key(row)] = role
+        else:
+            self.roles.pop(role_key(row), None)
+
+    def row_positions(self, rows) -> np.ndarray:
+        """Each row's middle in um, ``(n_rows, 3)``: a line's, a group's mean over its lines; NaN for a row with no position."""
+        lines = self._roi_rows()
+        out = np.full((len(rows), 3), np.nan)
+        for i, row in enumerate(rows):
+            ends = [lines[k].extra for k in self._row_lines(row) if "start_um" in (lines[k].extra or {})]
+            if ends:
+                out[i] = np.mean([(np.asarray(e["start_um"]) + np.asarray(e["end_um"])) / 2 for e in ends], axis=0)
+        return out
+
+    def row_distances(self, rows) -> np.ndarray:
+        """Each two rows' distance along the traced dendrite in um, ``(n_rows, n_rows)``: the mean over their lines on the cell; NaN without a trace."""
+        out = np.full((len(rows), len(rows)), np.nan)
+        if self.soma_tree is None:
+            return out
+        points = [
+            [self.soma_um[k][2] for k in self._row_lines(row) if k in self.soma_um and self.soma_um[k][1] <= MAX_GAP_UM]
+            for row in rows
+        ]
+        for i in range(len(rows)):
+            for j in range(len(rows)):
+                if points[i] and points[j]:
+                    out[i, j] = np.mean([along_between(self.soma_tree, a, b) for a in points[i] for b in points[j]])
+        return out
 
     def _groups(self) -> list:
         """The rows that are groups of the unit's lines."""
@@ -477,6 +540,14 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
             hello_imgui.get_runner_params().app_shall_exit = True
         self.hovered_lines, self._hovering = frozenset(self._hovering), set()
         self._poll()
+        if self.playing:
+            now = time.perf_counter()
+            step = (now - self._played_at) * self.play_speed
+            self._played_at = now
+            x0, x1 = self.x_view
+            if x1 + step >= self.duration[1]:
+                step, self.playing = self.duration[1] - x1, False
+            self._set_x = (x0 + step, x1 + step)
         if self._dialog is not None and self._dialog.ready():
             picked = self._dialog.result()
             self._dialog = None
@@ -685,7 +756,7 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         if self.roi_sort is None:
             return rows
         column, ascending = self.roi_sort
-        keys = (natural_key, row_length, self._soma_sort_key, row_source)
+        keys = (natural_key, row_length, self._soma_sort_key, self._role, row_source)
         return sorted(rows, key=keys[column], reverse=not ascending)
 
     def _soma_distance(self, row) -> float | None:
@@ -700,6 +771,9 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
     def _soma_sort_key(self, row) -> float:
         distance = self._soma_distance(row)
         return np.inf if distance is None else distance
+
+    def _role(self, row) -> str:
+        return self.roles.get(role_key(row), "")
 
     def _draw_rois(self) -> None:
         if not self.rows:
@@ -736,12 +810,13 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
             | imgui.TableFlags_.sortable
             | imgui.TableFlags_.sort_tristate
         )
-        if not imgui.begin_table("##rois", 4, flags):
+        if not imgui.begin_table("##rois", 5, flags):
             return
         imgui.table_setup_scroll_freeze(0, 1)
         imgui.table_setup_column("ROI", imgui.TableColumnFlags_.width_stretch)
         imgui.table_setup_column("um", imgui.TableColumnFlags_.width_fixed)
         imgui.table_setup_column("soma (um)", imgui.TableColumnFlags_.width_fixed)
+        imgui.table_setup_column("role", imgui.TableColumnFlags_.width_fixed)
         imgui.table_setup_column("source", imgui.TableColumnFlags_.width_fixed)
         imgui.table_headers_row()
         specs = imgui.table_get_sort_specs()
@@ -830,6 +905,14 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
             gaps = ", ".join(f"{self.soma_um[k][1]:.0f}" for k in lines if k in self.soma_um)
             imgui.set_item_tooltip(f"{gaps} um from the traced cell: edit the trace in mbo stack-annotate")
         imgui.table_next_column()
+        options = ("", *ROLES)
+        role = self.roles.get(role_key(row), "")
+        imgui.set_next_item_width(hello_imgui.em_size(4.5))
+        changed, i = imgui.combo(f"##role{scope}{row.key}", options.index(role), list(options))
+        if changed:
+            self.set_role(row, options[i])
+        imgui.set_item_tooltip("Spine or shaft: the Events and Spine / shaft pages call events by it.")
+        imgui.table_next_column()
         if "denoised_lines" in (row.extra or {}):
             imgui.text_colored(ERROR, "rerun")
             of = ", ".join(f"ROI {k}" for k in row.extra["denoised_lines"])
@@ -868,6 +951,8 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
             (PAGES[1], self._draw_spectrum, True),
             (PAGES[2], self._draw_correlation, True),
             (PAGES[3], self._draw_triggered, True),
+            (PAGES[4], self._draw_events, True),
+            (PAGES[5], self._draw_spine_shaft, True),
         ):
             flags = imgui.TabItemFlags_.none
             if page == self._set_page:
@@ -887,6 +972,22 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
 
     def _draw_traces(self) -> None:
         picked = self._picked_rows()
+        if imgui.button("Pause" if self.playing else "Play"):
+            self.playing, self._played_at = not self.playing, time.perf_counter()
+            x0, x1 = self.x_view
+            if self.playing and x1 >= self.duration[1]:
+                self._set_x = (self.duration[0], self.duration[0] + x1 - x0)
+        imgui.set_item_tooltip("Scroll the traces through the recording at the speed beside it.")
+        imgui.same_line()
+        imgui.set_next_item_width(hello_imgui.em_size(5))
+        _, speed = imgui.input_float("s / s", self.play_speed, 0.0, 0.0, "%g")
+        self.play_speed = max(speed, 1e-3)
+        imgui.set_item_tooltip("Seconds of recording per second of playback.")
+        imgui.same_line()
+        changed, self.hold_y = imgui.checkbox("hold y", self.hold_y)
+        if changed:
+            self._held.clear()
+        imgui.set_item_tooltip("Fix each row's y range to its whole recording instead of fitting it to the time in view.")
         with plot_style(grid=True):
             self._draw_overview(picked[0])
             height = max(
@@ -899,7 +1000,8 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
 
     def _draw_overview(self, row) -> None:
         """The whole recording of the first plotted ROI, the windows shaded
-        and the view as a box: drag it to pan, click elsewhere to jump.
+        and the view as a box: drag it to pan, its edges to resize, click
+        elsewhere to jump.
         """
         result = self._results.get(row.key)
         flags = (
@@ -945,9 +1047,7 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
             0, x0, lo, x1, hi, imgui.ImVec4(1, 1, 1, 0.9), 0, False, False, False
         )
         if moved:
-            width = x1 - x0
-            center = (nx0 + nx1) / 2
-            self._set_x = (center - width / 2, center + width / 2)
+            self._set_x = (min(nx0, nx1), max(nx0, nx1))
         elif (
             implot.is_plot_hovered()
             and imgui.is_mouse_clicked(imgui.MouseButton_.left)
@@ -1003,13 +1103,17 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
             "time (s)" if last else "",
             f"{row.name} ({self._y_unit()})",
             implot.AxisFlags_.none if last else X_AXIS_HIDDEN,
-            implot.AxisFlags_.auto_fit | implot.AxisFlags_.range_fit,
+            implot.AxisFlags_.none if self.hold_y else implot.AxisFlags_.auto_fit | implot.AxisFlags_.range_fit,
         )
         if self._set_x is not None:
             implot.setup_axis_limits(
                 implot.ImAxis_.x1, *self._set_x, implot.Cond_.always
             )
         result = self._results.get(row.key)
+        if self.hold_y and result is not None and (row.key, result.view) not in self._held:
+            lo, hi = (float(v) for v in np.nanpercentile(result.shown, (0.1, 99.9)))
+            implot.setup_axis_limits(implot.ImAxis_.y1, lo, hi, implot.Cond_.always)
+            self._held.add((row.key, result.view))
         limits = implot.get_plot_limits()
         x0, x1 = limits.x.min, limits.x.max
         if first:
@@ -1286,6 +1390,12 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         imgui.set_item_tooltip(
             "Save the panel as shown and, with a placed stack, the ROI positions as a CSV."
         )
+        events = None if self.readouts is None else self.readouts.events
+        imgui.begin_disabled(events is None or not any(events.roles) or self._exporting is not None)
+        if imgui.button("Export summary sheet") and events is not None:
+            self._exporting = self._worker.submit(write_summary, *self.summary_job())
+        imgui.end_disabled()
+        imgui.set_item_tooltip("Save the read-out rows' events and spine / shaft pairs on one page (PDF, SVG, PNG).")
         imgui.same_line()
         if imgui.small_button("Open folder"):
             self.open_folder()
@@ -1361,6 +1471,83 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
                 )
             )
         return jobs
+
+    def summary_job(self) -> tuple:
+        """``(sheet, stem, info)`` of the read-out rows, taken on the draw
+        thread. The zoom is the Traces view when it is ``ZOOM_MAX_S`` or
+        shorter, else ``ZOOM_S`` around the first global event.
+        """
+        e = self.readouts.events
+        rows = self.readout_rows
+        unit = self._unit_info()
+        start, stop = self.x_view
+        if stop - start > ZOOM_MAX_S:
+            times = np.sort(np.concatenate([t[k == "global"] for t, k in zip(e.times, e.kinds)] + [np.zeros(0)]))
+            middle = times[0] if times.size else e.span[0] + ZOOM_S / 2
+            start, stop = middle - ZOOM_S / 2, middle + ZOOM_S / 2
+        image, outlines, owners, view, um = None, [], [], None, 1.0
+        if self._morph_on is not None:
+            colors = {line: ROLE_COLORS[self._role(r)] for line, r in self._line_owners().items()}
+            outlines, owners = self.figure_outlines(colors)
+            image = grey_rgba(self._morph_pixels[self._morph_on])[..., 0]
+            view, um = self.morph_view, um_per_px(self._morph_arr, self.morph_images[self.morph_key])
+        keys = [r.key for r in rows]
+        distances = [d for r in rows if (d := self._soma_distance(r)) is not None]
+        sheet = SummarySheet(
+            source=f"{self.path} {self.unit}",
+            header={
+                "Animal": "",
+                "Date": str(unit.get("start_time") or "")[:10],
+                "Cell / FOV": self.path.stem,
+                "Session": self.unit,
+                "Indicator": "",
+                "Analyst": "",
+                "Pipeline ver.": f"pml_utilities {mbo_utilities.__version__}",
+            },
+            parameters=[
+                ("Microscope", f"MESc {unit.get('modality_name', '')}".strip()),
+                ("Indicator", ""),
+                ("Frame / line rate", f"{float(rows[0].fs or 1.0) / 1000:.3g} kHz"),
+                ("Dwell time", ""),
+                ("Laser λ / power", ""),
+                ("Objective", ""),
+                ("Depth", ""),
+                ("Duration", f"{self.duration[1] - self.duration[0]:.0f} s"),
+                ("Branch order", ""),
+                ("Path dist. to soma", f"{min(distances):.0f} to {max(distances):.0f} µm" if distances else ""),
+                ("Layer", ""),
+                ("Behav. state", ""),
+                ("Stimulus", ""),
+            ],
+            traces=[
+                FigureTrace(r.name, self._results[r.key].t, self._results[r.key].shown, None, ROLE_COLORS[self._role(r)])
+                for r in rows
+            ],
+            y_unit=self._y_unit(),
+            events=e,
+            settings=copy.deepcopy(self.readout),
+            zoom=(start, stop),
+            epochs=[(w["start"], w["stop"]) for w in self.windows],
+            motion=self.motion,
+            raw=[(row_times(r, len(r.F)), np.asarray(r.F, np.float64)) for r in rows if r.F is not None],
+            image=image,
+            outlines=outlines,
+            outline_rows=[keys.index(r.key) if r.key in keys else -1 for r in owners],
+            um_per_px=um,
+            view=view,
+        )
+        info = {
+            "source": str(self.path),
+            "unit": self.unit,
+            "channel": self.channel,
+            "view": asdict(self.view),
+            "readout": asdict(self.readout),
+            "span_s": list(e.span),
+            "zoom_s": [start, stop],
+            "roles": dict(zip(e.labels, e.roles)),
+            "rows": [r.record() for r in rows],
+        }
+        return sheet, Path(self.folder) / self.stem("summary", *e.span), info
 
     def open_folder(self) -> None:
         folder = Path(self.folder)

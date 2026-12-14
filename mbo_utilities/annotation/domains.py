@@ -6,7 +6,8 @@ experiment). Stored line positions cannot tell layouts apart (stan110_expt1's
 lines move up to 7.6 um between scans that share a table), so a layout lists its
 scans. Block starts (``first_env``) and labels are per scan and sit at the top,
 with the trim: the seconds every reader leaves off the start of a scan
-(``trim_s`` for the file, ``scan_trim`` for a scan with its own).
+(``trim_s`` for the file, ``scan_trim`` for a scan with its own), and the role
+the dashboard gives each of a scan's rows (``roles``: spine or shaft).
 
 The file is ``<stem>.domains.json`` in the recording's ROI folder
 (:func:`~mbo_utilities.annotation.paths.roi_folder`), beside the data unless the
@@ -41,6 +42,7 @@ __all__ = [
     "trim_seconds",
     "trimmed_window",
     "write_membership",
+    "write_role",
     "write_roi_name",
     "write_trim",
 ]
@@ -79,8 +81,9 @@ class Layout:
 class DomainFile:
     """Every layout of a recording file, its block starts in order, the
     experiment's label list (None when never set), what changed at each
-    block start, and the seconds left off the start of every scan
-    (``trim_s``) or of one (``scan_trim``).
+    block start, the seconds left off the start of every scan
+    (``trim_s``) or of one (``scan_trim``), and each scan's row roles
+    (``roles``: scan -> row -> spine or shaft).
     """
 
     layouts: list[Layout] = field(default_factory=list)
@@ -89,6 +92,7 @@ class DomainFile:
     scan_labels: dict[str, list[str]] = field(default_factory=dict)
     trim_s: float = 0.0
     scan_trim: dict[str, float] = field(default_factory=dict)
+    roles: dict[str, dict[str, str]] = field(default_factory=dict)
 
     def trim_of(self, scan) -> float:
         """Seconds left off the start of ``scan``: its own, else the file's."""
@@ -203,6 +207,8 @@ class DomainFile:
             out["trim_s"] = self.trim_s
         if self.scan_trim:
             out["scan_trim"] = dict(self.scan_trim)
+        if self.roles:
+            out["roles"] = {s: dict(v) for s, v in self.roles.items()}
         return out
 
     @classmethod
@@ -228,6 +234,7 @@ class DomainFile:
             },
             float(doc.get("trim_s") or 0.0),
             scan_trim,
+            {str(s): {str(k): str(v) for k, v in r.items()} for s, r in (doc.get("roles") or {}).items()},
         )
 
     @classmethod
@@ -299,6 +306,19 @@ def write_trim(fpath, seconds: float | None, unit=None, root=None) -> Path:
     found = find_domains(fpath, root)
     book = DomainFile() if found is None else DomainFile.read(found)
     book.set_trim(seconds, None if unit is None else scan_of(unit))
+    return book.write(domains_path(fpath, root))
+
+
+def write_role(fpath, unit, row: str, role: str, root=None) -> Path:
+    """Store ``row``'s role in ``unit`` (spine or shaft; empty takes it off) in ``fpath``'s domain file."""
+    found = find_domains(fpath, root)
+    book = DomainFile() if found is None else DomainFile.read(found)
+    roles = book.roles.setdefault(scan_of(unit), {})
+    if role:
+        roles[str(row)] = str(role)
+    else:
+        roles.pop(str(row), None)
+    book.roles = {s: r for s, r in book.roles.items() if r}
     return book.write(domains_path(fpath, root))
 
 

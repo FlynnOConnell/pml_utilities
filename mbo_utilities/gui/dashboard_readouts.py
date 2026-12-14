@@ -1,6 +1,7 @@
 """The dashboard's read-outs: the plotted rows' spectrum, their correlation
-with each other and the motion correction, and their average around the
-trigger row's events.
+with each other and the motion correction, their average around the
+trigger row's events, and every row's events called local or global by the
+spine and shaft rows they fall on.
 
 They measure what the rows show, so a filter set in Processing is the band of
 the correlation, and they run over the active window, else the recording past
@@ -14,29 +15,45 @@ from __future__ import annotations
 import copy
 from pathlib import Path
 
+import matplotlib.colors
 import numpy as np
 from imgui_bundle import imgui, implot
 
 from mbo_utilities.analysis.filters import describe
-from mbo_utilities.dashboard import Readouts, compute_readouts, export_readouts
+from mbo_utilities.dashboard import (
+    EVENT_KINDS,
+    KIND_COLORS,
+    EventStats,
+    Readouts,
+    compute_events,
+    compute_readouts,
+    export_readouts,
+)
 from mbo_utilities.gui.imgui.lines import line, vec4, vlines
 
-__all__ = ["PAGES", "ReadoutsMixin", "run_readouts", "write_readouts"]
+__all__ = ["KIND_RGB", "PAGES", "ReadoutsMixin", "run_readouts", "write_readouts"]
 
-PAGES = ("Traces", "Spectrum", "Correlation", "Triggered average")
+PAGES = ("Traces", "Spectrum", "Correlation", "Triggered average", "Events", "Spine / shaft")
 SCALE_WIDTH = 60
 EVENT_RGB = (0.95, 0.85, 0.35)
+KIND_RGB = {kind: matplotlib.colors.to_rgb(color) for kind, color in KIND_COLORS.items()}
 SEM_ALPHA = 0.15
+TABLE_SHARE = 0.35  ## of the Events page the per-ROI table may take
+TICK_PX = 10.0
 
 
 def run_readouts(
-    labels, results, fs, trigger, span, settings, motion, motion_filter
+    labels, results, fs, trigger, span, settings, motion, motion_filter, roles, positions, distances
 ) -> Readouts:
     """Stack the rows' samples on a worker thread and measure them."""
     traces = np.stack([r.shown for r in results])
-    return compute_readouts(
+    readouts = compute_readouts(
         labels, results[0].t, traces, fs, trigger, span, settings, motion, motion_filter
     )
+    readouts.events = compute_events(
+        roles, results[0].t, traces, fs, span, settings, labels, positions, distances
+    )
+    return readouts
 
 
 def write_readouts(readouts: Readouts, stem) -> str:
@@ -69,6 +86,7 @@ class ReadoutsMixin:
         picked = self._picked_rows()
         _, *span = self._readout_span()
         trigger = self._trigger_row(picked)
+        roles = [self._role(r) for r in picked]
         key = (
             self._view_key,
             tuple(r.key for r in picked),
@@ -76,6 +94,8 @@ class ReadoutsMixin:
             trigger.key,
             repr(self.readout),
             self.motion is None,
+            tuple(roles),
+            self.soma_tree is None,
         )
         if key == self._readouts_key:
             return
@@ -93,6 +113,9 @@ class ReadoutsMixin:
             None
             if self.view.filter.kind == "none"
             else copy.deepcopy(self.view.filter),
+            roles,
+            self.row_positions(picked),
+            self.row_distances(picked),
         )
         self._reading_rows = picked
 
@@ -211,15 +234,248 @@ class ReadoutsMixin:
         )
 
     def _draw_event_marks(self, row, x0: float, x1: float) -> None:
-        """The trigger row's events in the time on screen."""
+        """Events in the time on screen: each row's local and global ones once
+        any row has a role, else the trigger row's.
+        """
         r = self.readouts
         if not self.show_events or r is None or self.readout_rows is None:
             return
-        if row.key != self.readout_rows[r.trigger].key:
+        keys = [k.key for k in self.readout_rows]
+        e = r.events
+        if e is not None and any(e.roles) and row.key in keys:
+            k = keys.index(row.key)
+            top = implot.get_plot_pos().y
+            draw = implot.get_plot_draw_list()
+            implot.push_plot_clip_rect()
+            for kind in EVENT_KINDS:
+                times = e.times[k][e.kinds[k] == kind]
+                first, last = np.searchsorted(times, (x0, x1))
+                color = imgui.get_color_u32(vec4(KIND_RGB[kind]))
+                for t in times[first:last]:
+                    x = implot.plot_to_pixels(float(t), 0.0).x
+                    draw.add_line(imgui.ImVec2(x, top), imgui.ImVec2(x, top + TICK_PX), color, 1.5)
+            implot.pop_plot_clip_rect()
+            limits = implot.get_plot_limits()
+            implot.annotation(
+                x1,
+                limits.y.max,
+                imgui.ImVec4(0.8, 0.8, 0.8, 1.0),
+                imgui.ImVec2(-4, 4),
+                True,
+                f"SNR {e.snr[k]:.1f}, SD {e.sigma[k]:.3g}",
+            )
+            return
+        if row.key != keys[r.trigger]:
             return
         first, last = np.searchsorted(r.event_times, (x0, x1))
         if last > first:
             vlines("##events", r.event_times[first:last], EVENT_RGB, legend=False)
+
+    def _event_rows(self, e: EventStats, kind: str) -> list[int]:
+        """The rows with events of ``kind``, in plotting order."""
+        return [k for k in range(len(e.labels)) if e.count[kind][k] > 0]
+
+    def _draw_events(self, r: Readouts) -> None:
+        """Averages around local and global events, the per-ROI table, rates and amplitudes in bins, and the intervals."""
+        e = r.events
+        if not any(e.roles):
+            imgui.text_disabled("Give rows a role (spine or shaft) in the ROI table to call events local or global.")
+            return
+        avail = imgui.get_content_region_avail()
+        line_height = imgui.get_frame_height_with_spacing()
+        table_height = min((len(e.labels) + 3) * line_height, TABLE_SHARE * avail.y)
+        plot_height = (avail.y - table_height - imgui.get_text_line_height_with_spacing()) / 2
+        width = (avail.x - imgui.get_style().item_spacing.x) / 2
+        for i, kind in enumerate(EVENT_KINDS):
+            if i:
+                imgui.same_line()
+            if implot.begin_plot(f"{kind}##average", imgui.ImVec2(width, plot_height)):
+                fit = implot.AxisFlags_.auto_fit
+                implot.setup_axes("time from event (ms)", self._y_unit(), fit, fit)
+                implot.setup_legend(implot.Location_.north_east)
+                for k in self._event_rows(e, kind):
+                    color = self._row_rgb(self.readout_rows[k])
+                    implot.plot_shaded(
+                        f"##ci{kind}{k}",
+                        np.ascontiguousarray(e.lags_ms),
+                        np.ascontiguousarray(e.mean[kind][k] - e.ci[kind][k]),
+                        np.ascontiguousarray(e.mean[kind][k] + e.ci[kind][k]),
+                        implot.Spec(fill_color=vec4(color, SEM_ALPHA), flags=implot.ItemFlags_.no_legend),
+                    )
+                    line(f"{e.labels[k]} ({e.count[kind][k]})", e.mean[kind][k], x=e.lags_ms, color=color)
+                implot.end_plot()
+        self._draw_event_table(e, table_height)
+        third = (avail.x - 2 * imgui.get_style().item_spacing.x) / 3
+        for name, values, unit in (("rate", e.rate, "Hz"), ("amplitude", e.bin_amplitude, self._y_unit())):
+            if implot.begin_plot(f"##{name}", imgui.ImVec2(third, plot_height)):
+                fit = implot.AxisFlags_.auto_fit
+                implot.setup_axes("time (s)", f"{name} ({unit})", fit, fit)
+                implot.setup_legend(implot.Location_.north_east)
+                for kind in EVENT_KINDS:
+                    implot.plot_stairs(
+                        kind,
+                        np.ascontiguousarray(e.bins_s, np.float64),
+                        np.ascontiguousarray(values[kind], np.float64),
+                        implot.Spec(line_color=vec4(KIND_RGB[kind])),
+                    )
+                implot.end_plot()
+            imgui.same_line()
+        if implot.begin_plot("##iei", imgui.ImVec2(third, plot_height)):
+            implot.setup_axes("interval (ms)", "fraction", implot.AxisFlags_.auto_fit, implot.AxisFlags_.auto_fit)
+            implot.setup_axis_scale(implot.ImAxis_.x1, implot.Scale_.log10)
+            implot.setup_legend(implot.Location_.south_east)
+            for kind in EVENT_KINDS:
+                iei = np.sort(e.iei_ms[kind])
+                if iei.size:
+                    line(f"{kind} ({iei.size})", (np.arange(1, iei.size + 1) / iei.size), x=iei, color=KIND_RGB[kind])
+            implot.end_plot()
+        imgui.text_disabled(
+            f"{e.span[0]:.3g} to {e.span[1]:.3g} s; mean and 95% CI; rate and amplitude in 1 s bins, "
+            "local rate per spine"
+        )
+
+    def _draw_event_table(self, e: EventStats, height: float) -> None:
+        """One row per ROI, then the spine and shaft means and SDs."""
+        columns = (
+            "ROI",
+            "role",
+            "n (L / G)",
+            "freq (Hz, L / G)",
+            "amp (L / G)",
+            "rise (ms, L / G)",
+            "tau (ms, L / G)",
+            "half-width (ms, L / G)",
+            "SNR",
+            "FP (Hz)",
+        )
+        flags = imgui.TableFlags_.borders_inner_v | imgui.TableFlags_.row_bg | imgui.TableFlags_.scroll_y
+        flags |= imgui.TableFlags_.scroll_x | imgui.TableFlags_.sizing_fixed_fit
+        if not imgui.begin_table("##event_table", len(columns), flags, imgui.ImVec2(0, height)):
+            return
+        imgui.table_setup_scroll_freeze(0, 1)
+        for name in columns:
+            imgui.table_setup_column(name)
+        imgui.table_headers_row()
+        duration = e.span[1] - e.span[0]
+        n = len(e.labels)
+        cells = np.full((n, 6, 2), np.nan)  ## (rows, n freq amp rise tau half-width, local global)
+        for j, kind in enumerate(EVENT_KINDS):
+            cells[:, 0, j] = e.count[kind]
+            cells[:, 1, j] = e.count[kind] / duration
+            cells[:, 2:, j] = e.kinetics[kind]
+        for k in range(n):
+            self._event_table_row(e.labels[k], e.roles[k], cells[k], f"{e.snr[k]:.1f}", f"{e.fp_hz[k]:.2f}")
+        for role in ("spine", "shaft"):
+            rows = [k for k in range(n) if e.roles[k] == role]
+            if rows:
+                mean, sd = np.nanmean(cells[rows], axis=0), np.nanstd(cells[rows], axis=0)
+                snr = f"{np.nanmean(e.snr[rows]):.1f} +/- {np.nanstd(e.snr[rows]):.1f}"
+                fp = f"{np.nanmean(e.fp_hz[rows]):.2f} +/- {np.nanstd(e.fp_hz[rows]):.2f}"
+                self._event_table_row(f"{role} mean +/- sd", "", mean, snr, fp, sd)
+        imgui.end_table()
+        imgui.set_item_tooltip("L / G: local and global events. FP: events of the trace turned over.")
+
+    def _event_table_row(self, label, role, cells, snr, fp, sd=None) -> None:
+        """One table row: local / global in each kinetic column, then SNR and FP."""
+        imgui.table_next_row()
+        imgui.table_next_column()
+        imgui.text(label)
+        imgui.table_next_column()
+        imgui.text(role)
+        for c in range(6):
+            imgui.table_next_column()
+            parts = [
+                "-" if not np.isfinite(cells[c, j]) else (f"{cells[c, j]:.3g}" if sd is None else f"{cells[c, j]:.3g}+/-{sd[c, j]:.2g}")
+                for j in range(2)
+            ]
+            imgui.text(" / ".join(parts))
+        imgui.table_next_column()
+        imgui.text(snr)
+        imgui.table_next_column()
+        imgui.text(fp)
+
+    def _draw_spine_shaft(self, r: Readouts) -> None:
+        """Each spine and its nearest shaft: their height ratio by kind and over time, the share of each spine's events by kind, the two traces' correlation by lag, and the spines' synchrony against distance."""
+        e = r.events
+        if not e.pairs:
+            imgui.text_disabled("Give rows spine and shaft roles in the ROI table to pair each spine with its nearest shaft.")
+            return
+        avail = imgui.get_content_region_avail()
+        spacing = imgui.get_style().item_spacing.x
+        height = (avail.y - imgui.get_text_line_height_with_spacing()) / 2
+        width = (avail.x - spacing) / 2
+        fit = implot.AxisFlags_.auto_fit
+        names = [f"{e.labels[k]} / {e.labels[j]}" for k, j in e.pairs]
+        ## NOTE: local ratios run to tens or hundreds, global ones near 1, so each kind has its own y axis
+        if implot.begin_plot("##ratio_pairs", imgui.ImVec2(width, height)):
+            implot.setup_axes("", "local spine / shaft")
+            implot.setup_axis(implot.ImAxis_.y2, "global spine / shaft", implot.AxisFlags_.opposite)
+            implot.setup_axis_limits(implot.ImAxis_.x1, -0.5, len(names) - 0.5, implot.Cond_.always)
+            for j, kind in enumerate(EVENT_KINDS):
+                ratios = e.ratios[kind][np.isfinite(e.ratios[kind])]
+                if ratios.size:
+                    pad = 0.15 * max(np.ptp(ratios), abs(ratios.max()), 1e-12)
+                    axis = (implot.ImAxis_.y1, implot.ImAxis_.y2)[j]
+                    implot.setup_axis_limits(axis, ratios.min() - pad, ratios.max() + pad, implot.Cond_.always)
+            implot.setup_axis_ticks(implot.ImAxis_.x1, list(map(float, range(len(names)))), names)
+            implot.setup_legend(implot.Location_.north_east)
+            for j, kind in enumerate(EVENT_KINDS):
+                implot.set_axes(implot.ImAxis_.x1, (implot.ImAxis_.y1, implot.ImAxis_.y2)[j])
+                x = np.arange(len(names)) + (j - 0.5) * 0.2
+                color = vec4(KIND_RGB[kind])
+                implot.plot_scatter(kind, x, np.ascontiguousarray(e.ratios[kind]), implot.Spec(marker_fill_color=color, marker_line_color=color))
+            implot.end_plot()
+        imgui.same_line()
+        if implot.begin_plot("##ratio_time", imgui.ImVec2(width, height)):
+            implot.setup_axes("time (s)", "local spine / shaft", fit, fit)
+            implot.setup_axis(implot.ImAxis_.y2, "global spine / shaft", fit | implot.AxisFlags_.opposite)
+            implot.setup_legend(implot.Location_.north_east)
+            for j, kind in enumerate(EVENT_KINDS):
+                implot.set_axes(implot.ImAxis_.x1, (implot.ImAxis_.y1, implot.ImAxis_.y2)[j])
+                implot.plot_stairs(
+                    kind,
+                    np.ascontiguousarray(e.bins_s, np.float64),
+                    np.ascontiguousarray(e.ratio_bins[kind], np.float64),
+                    implot.Spec(line_color=vec4(KIND_RGB[kind])),
+                )
+            implot.end_plot()
+        third = (avail.x - 2 * spacing) / 3
+        spines = [k for k in range(len(e.labels)) if e.roles[k] == "spine"]
+        if implot.begin_plot("##fraction", imgui.ImVec2(third, height)):
+            implot.setup_axes("", "fraction of events", implot.AxisFlags_.lock, implot.AxisFlags_.lock)
+            implot.setup_axis_limits(implot.ImAxis_.x1, -0.5, len(spines) - 0.5, implot.Cond_.always)
+            implot.setup_axis_limits(implot.ImAxis_.y1, 0.0, 1.0, implot.Cond_.always)
+            implot.setup_axis_ticks(implot.ImAxis_.x1, list(map(float, range(len(spines)))), [e.labels[k] for k in spines])
+            implot.setup_legend(implot.Location_.north, implot.LegendFlags_.outside | implot.LegendFlags_.horizontal)
+            totals = np.array([max(len(e.kinds[k]), 1) for k in spines], np.float64)
+            shares = np.array([[np.sum(e.kinds[k] == kind) for k in spines] for kind in EVENT_KINDS], np.float64) / totals
+            ## NOTE: implot draws every bar from 0, so the stack is drawn top first
+            for j in reversed(range(len(EVENT_KINDS))):
+                top = np.ascontiguousarray(shares[: j + 1].sum(axis=0))
+                implot.plot_bars(EVENT_KINDS[j], top, 0.6, 0.0, implot.Spec(fill_color=vec4(KIND_RGB[EVENT_KINDS[j]])))
+            implot.end_plot()
+        imgui.same_line()
+        if implot.begin_plot("##xcorr", imgui.ImVec2(third, height)):
+            implot.setup_axes("lag of shaft (ms)", "r", fit, fit)
+            implot.setup_legend(implot.Location_.north_east)
+            for kind in EVENT_KINDS:
+                if np.isfinite(e.xcorr[kind]).any():
+                    peak = e.xcorr_lags_ms[np.nanargmax(e.xcorr[kind])]
+                    line(f"{kind}: peak {peak:+.2f} ms", e.xcorr[kind], x=e.xcorr_lags_ms, color=KIND_RGB[kind])
+            implot.end_plot()
+        imgui.same_line()
+        distance = np.array([d for _, _, d, _ in e.sync], np.float64)
+        if not np.isfinite(distance).any():
+            imgui.text_disabled("Trace the dendrite in mbo stack-annotate\nfor synchrony against distance.")
+        elif implot.begin_plot("##sync", imgui.ImVec2(third, height)):
+            implot.setup_axes("distance along dendrite (um)", "synchrony", fit, fit)
+            share = np.array([s for *_, s in e.sync], np.float64)
+            implot.plot_scatter("##sync", distance, share, implot.Spec(marker_fill_color=vec4(KIND_RGB["local"])))
+            implot.end_plot()
+        imgui.text_disabled(
+            f"{len(e.pairs)} spines, each with its nearest shaft; ratio of mean heights; correlation within the "
+            "average's window of each event; synchrony: share of two spines' events that are not global within the coincidence window"
+        )
 
     def _draw_readout_settings(self) -> None:
         s = self.readout
@@ -251,6 +507,12 @@ class ReadoutsMixin:
         imgui.set_item_tooltip(
             "Left out unless a window is active: a scan opens on a transient on every row."
         )
+        _, value = imgui.input_float("coincidence (ms)", s.coincidence_ms, 0.0, 0.0, "%g")
+        s.coincidence_ms = max(value, 0.0)
+        imgui.set_item_tooltip("Events of several rows this close are one event.")
+        _, value = imgui.input_int("global rows", s.global_rows, 0, 0)
+        s.global_rows = max(value, 1)
+        imgui.set_item_tooltip("An event on a shaft and at least this many rows is global.")
         _, self.show_events = imgui.checkbox(
             "mark events on the trace", self.show_events
         )

@@ -25,11 +25,13 @@ pml_utilities/
 │   │   └── isoview/          # IsoView light-sheet trees (four layouts, one class)
 │   ├── metadata/             # canonical vocabulary, alias resolution, OutputMetadata
 │   ├── pipeline_registry.py  # PipelineInfo + entry-point loading
+│   ├── femto_api.py          # MESc's FemtoAPI server over a plain websocket: commands on a thread, each exchange timed and captured; gui/realtime_app.py is its window with live sleep stages (`mbo realtime`)
 │   ├── results.py            # the results zarr every pipeline molds into + ResultsArray (§7.5)
 │   ├── masknmf/              # plane_view + run_planes: masknmf's own pipelines per plane, then the results zarr; registration.py: one rigid shifts file per z-plane
 │   ├── vnoiser/              # pipeline package: params / runner / outputs
 │   ├── annotation/           # drawn ROIs: store, OME-NGFF rois zarr, paths, mean traces (measure.py)
 │   ├── dashboard.py          # a .mesc unit's line and drawn-ROI traces (cached), processed, as stacked figures with scale bars; gui/dashboard_app.py is its hello_imgui window (`mbo dashboard`)
+│   ├── dashboard_sheet.py    # the spine / shaft summary sheet: one page of the dashboard's rows, their local and global events and spine / shaft pairs
 │   ├── hpc/                  # submitit/SLURM runner for the suite2p pipeline (`mbo hpc`)
 │   ├── gui/                  # The Studio (imgui + fastplotlib)
 │   │   ├── gateway.py        # `mbo serve`: launcher + one studio_server process per browser session
@@ -40,7 +42,7 @@ pml_utilities/
 │   │   ├── widgets/pipelines # Run tab: one PipelineWidget per pipeline
 │   │   ├── tasks.py          # worker task table: task_<name>(args, logger)
 │   │   └── _worker.py        # python -m mbo_utilities.gui._worker <task_type> <args_json>
-│   ├── analysis/             # scan-phase, linescan, phasecorr math, MESc stack placement; filters.py: zero-phase trace filters sized in Hz and ms; trace_readouts.py: spectrum, correlation, triggered average, d', motion coupling; neurite_tracing.py: one z-stack channel traced into paths and link proposals (skan); soma_distance.py: a trace measured from its marked soma, and each scan ROI's distance along it; pulses.py: the pulse trains on a digital line and the one a recording's frames clocked; frame_tables.py: a camera's video and per-frame CSV (pupil, eye) placed on the digital line with as many pulses as it has frames; sleep_stages.py: SomnoScope's stages of an EEG and EMG pair, written to `<stem>.somnoscope/` (the mbo cache when the recording's folder is read only) with the channels and notch they came from, read back by epoch with the corrections of SomnoScope's review window, which the Intan window's `review` opens on a cache written beside them
+│   ├── analysis/             # scan-phase, linescan, phasecorr math, MESc stack placement; filters.py: zero-phase trace filters sized in Hz and ms; trace_readouts.py: spectrum, correlation, triggered average, d', motion coupling; neurite_tracing.py: one z-stack channel traced into paths and link proposals (skan); soma_distance.py: a trace measured from its marked soma, and each scan ROI's distance along it; pulses.py: the pulse trains on a digital line and the one a recording's frames clocked; frame_tables.py: a camera's video and per-frame CSV (pupil, eye) placed on the digital line with as many pulses as it has frames; sleep_stages.py: SomnoScope's stages of an EEG and EMG pair, written to `<stem>.somnoscope/` (the mbo cache when the recording's folder is read only) with the channels and notch they came from, read back by epoch with the corrections of SomnoScope's review window, which the Intan window's `review` opens on a cache written beside them; live_staging.py: the same stages, one 5 s epoch at a time, of a recording RHX is still writing
 │   ├── annotation/           # GUI-free manual-ROI model: label store, trace table, RoiModel, NGFF labels zarr; slow / fast event curation; the domain file; the trace zarr of `mbo stack-annotate` (neurite_trace.py)
 │   ├── cli.py                # `mbo` (click)
 │   └── assets/docs/          # in-app help pages
@@ -661,7 +663,9 @@ scans whose ROI numbers mean the same lines (scans, domains, `run`), never found
 from line positions (stan110_expt1's move up to 7.6 um under one archive table),
 plus the file-wide `first_env`, `labels` and `scan_labels`, and the trim: the
 seconds left off the start of every scan (`trim_s`) or of one (`scan_trim`), set
-in the MESc tab's `trim` column or the dashboard and read through `trim_seconds`.
+in the MESc tab's `trim` column or the dashboard and read through `trim_seconds`,
+and each scan's row roles (`roles`, spine or shaft), set in the dashboard's `role`
+column (`write_role`).
 An ROI's name is its domain's: `DomainFile.name_roi` (`write_roi_name`) moves a line
 into the whole-ROI domain of that name, so lines given one name (`soma`, `apical1`)
 are one domain, and a scan with no layout first gets one domain per ROI shared by
