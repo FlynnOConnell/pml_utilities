@@ -43,8 +43,10 @@ from mbo_utilities.annotation.display import DFF_METHODS, denoised_source
 from mbo_utilities.annotation.domains import (
     DomainFile,
     find_domains,
+    scan_of,
     trim_seconds,
     write_membership,
+    write_role,
     write_trim,
 )
 from mbo_utilities.dashboard import (
@@ -53,6 +55,7 @@ from mbo_utilities.dashboard import (
     KIND_UNITS,
     KINDS,
     PALETTES,
+    ROLES,
     SCALES,
     THEMES,
     FigureSettings,
@@ -82,7 +85,7 @@ from mbo_utilities.gui.imgui.lines import (
     vec4,
 )
 from mbo_utilities.gui.launch import launch_window
-from mbo_utilities.analysis.soma_distance import MAX_GAP_UM
+from mbo_utilities.analysis.soma_distance import MAX_GAP_UM, along_between
 from mbo_utilities.annotation.paths import roi_folder, unit_tag
 
 logger = log.get("gui.dashboard_app")
@@ -167,6 +170,12 @@ def row_source(row) -> str:
     return str(row.source).rsplit(" ", 1)[-1]
 
 
+def role_key(row) -> str:
+    """The name a row's role is saved under: ``roi<k>`` for a line or patch, as the domain file names it, else its name."""
+    extra = row.extra or {}
+    return f"roi{extra['line']}" if "line" in extra else row.name
+
+
 def rgb(color: str) -> tuple[float, float, float]:
     return matplotlib.colors.to_rgb(color)
 
@@ -208,6 +217,7 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         self.registered = bool(registered)
         self.rows: list = []
         self.picked: set[tuple] = set()
+        self.roles: dict[str, str] = {}
         self.view = TraceView()
         self.show_under = True
         self.figure = FigureSettings()
@@ -371,6 +381,8 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         first = rows[0].frames[0] if rows and rows[0].frames else 0
         self.duration = (first / fs, (first + max(n - 1, 1)) / fs)
         self.trim_s = trim_seconds(self.path, self.unit)
+        found = find_domains(self.path)
+        self.roles = {} if found is None else dict(DomainFile.read(found).roles.get(scan_of(self.unit), {}))
         self.x_view = self.duration
         self._set_x = self.duration
         if self._kept is None:
@@ -416,6 +428,39 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         write_membership(self.path, self.unit, name, line, member, start)
         self._kept = (self.picked, self.windows, self.active)
         self.choose(self.unit)
+
+    def set_role(self, row, role: str) -> None:
+        """Give ``row`` the role spine or shaft (empty: none) and save it in the domain file."""
+        write_role(self.path, self.unit, role_key(row), role)
+        if role:
+            self.roles[role_key(row)] = role
+        else:
+            self.roles.pop(role_key(row), None)
+
+    def row_positions(self, rows) -> np.ndarray:
+        """Each row's middle in um, ``(n_rows, 3)``: a line's, a group's mean over its lines; NaN for a row with no position."""
+        lines = self._roi_rows()
+        out = np.full((len(rows), 3), np.nan)
+        for i, row in enumerate(rows):
+            ends = [lines[k].extra for k in self._row_lines(row) if "start_um" in (lines[k].extra or {})]
+            if ends:
+                out[i] = np.mean([(np.asarray(e["start_um"]) + np.asarray(e["end_um"])) / 2 for e in ends], axis=0)
+        return out
+
+    def row_distances(self, rows) -> np.ndarray:
+        """Each two rows' distance along the traced dendrite in um, ``(n_rows, n_rows)``: the mean over their lines on the cell; NaN without a trace."""
+        out = np.full((len(rows), len(rows)), np.nan)
+        if self.soma_tree is None:
+            return out
+        points = [
+            [self.soma_um[k][2] for k in self._row_lines(row) if k in self.soma_um and self.soma_um[k][1] <= MAX_GAP_UM]
+            for row in rows
+        ]
+        for i in range(len(rows)):
+            for j in range(len(rows)):
+                if points[i] and points[j]:
+                    out[i, j] = np.mean([along_between(self.soma_tree, a, b) for a in points[i] for b in points[j]])
+        return out
 
     def _groups(self) -> list:
         """The rows that are groups of the unit's lines."""
@@ -685,7 +730,7 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         if self.roi_sort is None:
             return rows
         column, ascending = self.roi_sort
-        keys = (natural_key, row_length, self._soma_sort_key, row_source)
+        keys = (natural_key, row_length, self._soma_sort_key, self._role, row_source)
         return sorted(rows, key=keys[column], reverse=not ascending)
 
     def _soma_distance(self, row) -> float | None:
@@ -700,6 +745,9 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
     def _soma_sort_key(self, row) -> float:
         distance = self._soma_distance(row)
         return np.inf if distance is None else distance
+
+    def _role(self, row) -> str:
+        return self.roles.get(role_key(row), "")
 
     def _draw_rois(self) -> None:
         if not self.rows:
@@ -736,12 +784,13 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
             | imgui.TableFlags_.sortable
             | imgui.TableFlags_.sort_tristate
         )
-        if not imgui.begin_table("##rois", 4, flags):
+        if not imgui.begin_table("##rois", 5, flags):
             return
         imgui.table_setup_scroll_freeze(0, 1)
         imgui.table_setup_column("ROI", imgui.TableColumnFlags_.width_stretch)
         imgui.table_setup_column("um", imgui.TableColumnFlags_.width_fixed)
         imgui.table_setup_column("soma (um)", imgui.TableColumnFlags_.width_fixed)
+        imgui.table_setup_column("role", imgui.TableColumnFlags_.width_fixed)
         imgui.table_setup_column("source", imgui.TableColumnFlags_.width_fixed)
         imgui.table_headers_row()
         specs = imgui.table_get_sort_specs()
@@ -830,6 +879,14 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
             gaps = ", ".join(f"{self.soma_um[k][1]:.0f}" for k in lines if k in self.soma_um)
             imgui.set_item_tooltip(f"{gaps} um from the traced cell: edit the trace in mbo stack-annotate")
         imgui.table_next_column()
+        options = ("", *ROLES)
+        role = self.roles.get(role_key(row), "")
+        imgui.set_next_item_width(hello_imgui.em_size(4.5))
+        changed, i = imgui.combo(f"##role{scope}{row.key}", options.index(role), list(options))
+        if changed:
+            self.set_role(row, options[i])
+        imgui.set_item_tooltip("Spine or shaft: the Events and Spine / shaft pages call events by it.")
+        imgui.table_next_column()
         if "denoised_lines" in (row.extra or {}):
             imgui.text_colored(ERROR, "rerun")
             of = ", ".join(f"ROI {k}" for k in row.extra["denoised_lines"])
@@ -868,6 +925,8 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
             (PAGES[1], self._draw_spectrum, True),
             (PAGES[2], self._draw_correlation, True),
             (PAGES[3], self._draw_triggered, True),
+            (PAGES[4], self._draw_events, True),
+            (PAGES[5], self._draw_spine_shaft, True),
         ):
             flags = imgui.TabItemFlags_.none
             if page == self._set_page:

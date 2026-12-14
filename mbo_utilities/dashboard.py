@@ -8,7 +8,9 @@ of any span draw about one point per pixel column. :func:`trace_figure` draws
 rows one per cell, each in its own colour on its own scale with a labelled
 bar, over a time axis; :func:`export_figure` writes PNG, SVG, PDF, the
 window as CSV and the settings as JSON. :func:`compute_readouts` measures
-rows over a span and :func:`morphology_figure` draws them on their tissue.
+rows over a span, :func:`compute_events` calls each row's events local or
+global by the spine and shaft rows they fall on, and :func:`morphology_figure`
+draws them on their tissue.
 The dashboard window (``gui/dashboard_app.py``) is one view of these.
 """
 
@@ -32,11 +34,16 @@ from matplotlib.figure import Figure
 from mbo_utilities import log
 from mbo_utilities.analysis.filters import FilterSettings, apply_filter
 from mbo_utilities.analysis.trace_readouts import (
+    MAD_TO_SD,
+    coincident_groups,
     correlation_matrix,
     detect_events,
+    event_amplitudes,
+    lagged_correlation,
     noise_floor_hz,
     power_spectrum,
     triggered_average,
+    waveform_kinetics,
 )
 from mbo_utilities.annotation.display import (
     DENOISED,
@@ -57,9 +64,14 @@ __all__ = [
     "PALETTES",
     "ReadoutSettings",
     "DOMAIN_SOURCE",
+    "EVENT_KINDS",
+    "KIND_COLORS",
+    "EventStats",
+    "ROLES",
     "Readouts",
     "TraceView",
     "bar_label",
+    "compute_events",
     "compute_readouts",
     "cut",
     "export_figure",
@@ -130,6 +142,11 @@ KIND_UNITS = {
 CACHE_VERSION = 2
 DOMAIN_SOURCE = "domains"  # a domain row's source; its lines are extra["lines"]
 PYRAMID_FACTOR = 4
+ROLES = ("spine", "shaft")
+EVENT_KINDS = ("local", "global")
+KIND_COLORS = {"local": "#ff9933", "global": "#9e66d9"}
+BIN_S = 1.0
+CI_Z = 1.96
 
 
 @dataclass
@@ -217,6 +234,8 @@ class ReadoutSettings:
     ``before_ms`` to ``after_ms`` around each. ``skip_s`` leaves out the start
     of a recording when no window is active: a scan opens on a transient on
     every row, which the correlation and the average would take for a signal.
+    Events of several rows within ``coincidence_ms`` of each other are one
+    event; it is global on a shaft and ``global_rows`` rows or more.
     """
 
     skip_s: float = 1.0
@@ -226,6 +245,8 @@ class ReadoutSettings:
     polarity: int = 1
     before_ms: float = 20.0
     after_ms: float = 20.0
+    coincidence_ms: float = 2.0
+    global_rows: int = 3
 
 
 @dataclass
@@ -249,6 +270,52 @@ class Readouts:
     lags_ms: np.ndarray
     mean: np.ndarray  ## (n_rows, n_lags)
     sem: np.ndarray  ## (n_rows, n_lags)
+    events: EventStats | None = None
+
+
+@dataclass
+class EventStats:
+    """Every plotted row's events over ``span``, each called by the rows it falls on:
+    ``local`` on one spine and nothing else, ``global`` on a shaft and
+    ``global_rows`` rows or more, ``other`` neither. Heights are in the direction
+    of ``polarity``, so an event is a peak.
+
+    Per row and kind: the average around its events with the half-width of its
+    95% CI, the number averaged, and the average's amplitude, 10 to 90% rise,
+    decay time and half-width (``kinetics``, ms). ``pairs`` are each spine and
+    the shaft nearest it; ``ratios`` the spine's mean height over the shaft's at
+    the spine's events, and ``ratio_bins`` the same pooled over the pairs in
+    ``BIN_S`` bins (a ratio of means: the shaft's height at a local event is
+    near 0, so single ratios run to any size); ``xcorr`` the two traces'
+    correlation by lag over the samples around each kind's events, mean over
+    the pairs. ``sync`` is each two spines' events that are not global, as the
+    share they have together, with the distance between them along the dendrite.
+    """
+
+    labels: list[str]
+    roles: list[str]
+    span: tuple[float, float]
+    times: list[np.ndarray]  ## per row (n_events,) s
+    kinds: list[np.ndarray]  ## per row (n_events,) local, global or other
+    amplitudes: list[np.ndarray]  ## per row (n_events,)
+    sigma: np.ndarray  ## (n_rows,) robust SD of the trace
+    snr: np.ndarray  ## (n_rows,) median event height over sigma
+    fp_hz: np.ndarray  ## (n_rows,) events per s of the trace turned over
+    lags_ms: np.ndarray
+    mean: dict  ## kind: (n_rows, n_lags)
+    ci: dict  ## kind: (n_rows, n_lags)
+    count: dict  ## kind: (n_rows,)
+    kinetics: dict  ## kind: (n_rows, 4) amplitude, rise, decay, half-width
+    bins_s: np.ndarray  ## (n_bins,) bin starts
+    rate: dict  ## kind: (n_bins,) Hz; global counts each event once, local is the mean over spines
+    bin_amplitude: dict  ## kind: (n_bins,)
+    iei_ms: dict  ## kind: intervals between a row's events, pooled; global between events
+    pairs: list  ## (spine row, shaft row)
+    ratios: dict  ## kind: (n_pairs,)
+    ratio_bins: dict  ## kind: (n_bins,)
+    xcorr_lags_ms: np.ndarray
+    xcorr: dict  ## kind: (n_lags,)
+    sync: list  ## (spine row, spine row, um along the dendrite or nan, share)
 
 
 @dataclass
@@ -898,6 +965,160 @@ def compute_readouts(
         lags_ms=np.arange(-before, after + 1) * 1000 / fs,
         mean=mean,
         sem=sem,
+    )
+
+
+def compute_events(
+    roles: list[str],
+    t: np.ndarray,
+    traces: np.ndarray,
+    fs: float,
+    span: tuple[float, float],
+    settings: ReadoutSettings,
+    labels: list[str],
+    positions: np.ndarray,
+    distances: np.ndarray,
+) -> EventStats:
+    """Find every row's events over ``span`` and call them by the spine and shaft rows they fall on.
+
+    Parameters
+    ----------
+    roles : list[str]
+        Each row's role: spine, shaft or empty.
+    traces : np.ndarray
+        The rows as shown at ``t`` seconds. Shape (n_rows, n_samples).
+    positions : np.ndarray
+        Each row's middle in um; NaN where it has none. Shape (n_rows, 3).
+    distances : np.ndarray
+        Each two rows' distance along the dendrite in um; NaN where unknown. Shape (n_rows, n_rows).
+
+    Raises
+    ------
+    ValueError
+        If ``span`` holds fewer than two samples.
+    """
+    first, last = np.searchsorted(t, span[0]), np.searchsorted(t, span[1], "right")
+    if last - first < 2:
+        raise ValueError(f"{span[0]:g} to {span[1]:g} s holds fewer than two samples")
+    s = settings
+    times, signed = t[first:last], s.polarity * traces[:, first:last]
+    n_rows, n_samples = signed.shape
+    duration = float(times[-1] - times[0])
+    before = int(round(s.before_ms * fs / 1000))
+    after = int(round(s.after_ms * fs / 1000))
+    events = [detect_events(y, fs, s.threshold_sd, s.gap_ms, 1) for y in signed]
+    starts, member = coincident_groups(events, max(int(round(s.coincidence_ms * fs / 1000)), 1))
+    on = np.zeros((len(starts), n_rows), bool)
+    for k, groups in enumerate(member):
+        on[groups, k] = True
+    spine = np.array([r == "spine" for r in roles], bool)
+    shaft = np.array([r == "shaft" for r in roles], bool)
+    is_global = on[:, shaft].any(axis=1) & (on.sum(axis=1) >= s.global_rows)
+    is_local = (on.sum(axis=1) == 1) & on[:, spine].any(axis=1)
+    called = np.where(is_global, "global", np.where(is_local, "local", "other"))
+    kinds = [called[groups] for groups in member]
+    amplitudes = [event_amplitudes(y, e, before) for y, e in zip(signed, events)]
+    centred = signed - np.median(signed, axis=1, keepdims=True)
+    sigma = MAD_TO_SD * np.median(np.abs(centred), axis=1)
+    snr = np.array([np.nanmedian(a) if a.size else np.nan for a in amplitudes]) / sigma
+    fp_hz = np.array([len(detect_events(y, fs, s.threshold_sd, s.gap_ms, -1)) for y in signed]) / duration
+    n_lags = before + after + 1
+    mean, ci, count, kinetics = {}, {}, {}, {}
+    for kind in EVENT_KINDS:
+        mean[kind], ci[kind] = np.zeros((n_rows, n_lags)), np.zeros((n_rows, n_lags))
+        count[kind], kinetics[kind] = np.zeros(n_rows, np.int64), np.full((n_rows, 4), np.nan)
+        for k in range(n_rows):
+            m, sem, n = triggered_average(signed[k : k + 1], events[k][kinds[k] == kind], before, after)
+            mean[kind][k], ci[kind][k], count[kind][k] = m[0], CI_Z * sem[0], n
+            if n:
+                kinetics[kind][k] = waveform_kinetics(m[0], before, fs)
+    edges = np.arange(times[0], times[-1] + BIN_S, BIN_S)
+    bins = edges[:-1]
+    at = [times[e] for e in events]
+    global_starts = times[starts[is_global]]
+    spines, shafts = np.flatnonzero(spine), np.flatnonzero(shaft)
+    rate = {
+        "global": np.histogram(global_starts, edges)[0] / BIN_S,
+        "local": np.mean([np.histogram(at[k][kinds[k] == "local"], edges)[0] for k in spines], axis=0) / BIN_S
+        if spines.size
+        else np.zeros(len(bins)),
+    }
+    bin_amplitude = {}
+    for kind in EVENT_KINDS:
+        when = np.concatenate([at[k][kinds[k] == kind] for k in range(n_rows)] + [np.zeros(0)])
+        height = np.concatenate([amplitudes[k][kinds[k] == kind] for k in range(n_rows)] + [np.zeros(0)])
+        kept = np.isfinite(height)
+        n = np.histogram(when[kept], edges)[0]
+        total = np.histogram(when[kept], edges, weights=height[kept])[0]
+        bin_amplitude[kind] = np.where(n > 0, total / np.maximum(n, 1), np.nan)
+    iei_ms = {
+        "global": np.diff(global_starts) * 1000,
+        "local": np.concatenate([np.diff(at[k][kinds[k] == "local"]) * 1000 for k in spines] + [np.zeros(0)]),
+    }
+    pairs = []
+    if shafts.size and np.isfinite(positions[spines]).all() and np.isfinite(positions[shafts]).all():
+        for k in spines:
+            gaps = np.linalg.norm(positions[shafts] - positions[k], axis=1)
+            pairs.append((int(k), int(shafts[np.argmin(gaps)])))
+    ratios, ratio_bins, xcorr = {}, {}, {}
+    xcorr_lags = np.arange(-before, before + 1)
+    for kind in EVENT_KINDS:
+        ratios[kind], curves = np.full(len(pairs), np.nan), []
+        spine_sum, shaft_sum = np.zeros(len(bins)), np.zeros(len(bins))
+        for p, (k, j) in enumerate(pairs):
+            peaks = events[k][kinds[k] == kind]
+            spine_height = amplitudes[k][kinds[k] == kind]
+            shaft_height = event_amplitudes(signed[j], peaks, before)
+            kept = np.isfinite(spine_height) & np.isfinite(shaft_height)
+            if kept.any():
+                ratios[kind][p] = spine_height[kept].mean() / shaft_height[kept].mean()
+            spine_sum += np.histogram(times[peaks][kept], edges, weights=spine_height[kept])[0]
+            shaft_sum += np.histogram(times[peaks][kept], edges, weights=shaft_height[kept])[0]
+            samples = np.unique((peaks[:, None] + np.arange(-before, after + 1)).ravel())
+            samples = samples[(samples >= 0) & (samples < n_samples)]
+            curves.append(lagged_correlation(signed[k], signed[j], xcorr_lags, samples))
+        with np.errstate(divide="ignore", invalid="ignore"):
+            ratio_bins[kind] = np.where(shaft_sum != 0, spine_sum / shaft_sum, np.nan)
+        xcorr[kind] = np.nanmean(curves, axis=0) if curves else np.full(len(xcorr_lags), np.nan)
+    window_s = s.coincidence_ms / 1000
+    sync = []
+    for i, a in enumerate(spines):
+        for b in spines[i + 1 :]:
+            ta, tb = at[a][kinds[a] != "global"], at[b][kinds[b] != "global"]
+            if not (ta.size and tb.size):
+                continue
+            nearest = np.searchsorted(tb, ta)
+            gap = np.minimum(
+                np.abs(ta - tb[np.clip(nearest, 0, tb.size - 1)]),
+                np.abs(ta - tb[np.clip(nearest - 1, 0, tb.size - 1)]),
+            )
+            together = int(np.sum(gap <= window_s))
+            sync.append((int(a), int(b), float(distances[a, b]), together / np.sqrt(ta.size * tb.size)))
+    return EventStats(
+        labels=list(labels),
+        roles=list(roles),
+        span=(float(times[0]), float(times[-1])),
+        times=at,
+        kinds=kinds,
+        amplitudes=amplitudes,
+        sigma=sigma,
+        snr=snr,
+        fp_hz=fp_hz,
+        lags_ms=np.arange(-before, after + 1) * 1000 / fs,
+        mean=mean,
+        ci=ci,
+        count=count,
+        kinetics=kinetics,
+        bins_s=bins,
+        rate=rate,
+        bin_amplitude=bin_amplitude,
+        iei_ms=iei_ms,
+        pairs=pairs,
+        ratios=ratios,
+        ratio_bins=ratio_bins,
+        xcorr_lags_ms=xcorr_lags * 1000 / fs,
+        xcorr=xcorr,
+        sync=sync,
     )
 
 
