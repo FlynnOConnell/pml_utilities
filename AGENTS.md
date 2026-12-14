@@ -661,7 +661,9 @@ scans whose ROI numbers mean the same lines (scans, domains, `run`), never found
 from line positions (stan110_expt1's move up to 7.6 um under one archive table),
 plus the file-wide `first_env`, `labels` and `scan_labels`, and the trim: the
 seconds left off the start of every scan (`trim_s`) or of one (`scan_trim`), set
-in the MESc tab's `trim` column or the dashboard and read through `trim_seconds`.
+in the MESc tab's `trim` column or the dashboard and read through `trim_seconds`,
+and each scan's row roles (`roles`, spine or shaft), set in the dashboard's `role`
+column (`write_role`).
 An ROI's name is its domain's: `DomainFile.name_roi` (`write_roi_name`) moves a line
 into the whole-ROI domain of that name, so lines given one name (`soma`, `apical1`)
 are one domain, and a scan with no layout first gets one domain per ROI shared by
