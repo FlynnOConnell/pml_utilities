@@ -107,6 +107,19 @@ def rois_on_cell(tree: SomaTree, voxel_um: tuple, records: list) -> dict:
     return found
 
 
+def along_between(tree: SomaTree, a: int, b: int) -> float:
+    """The distance in um between points ``a`` and ``b`` of the tree along its paths: through the last point their routes from the soma share."""
+    route = set()
+    i = a
+    while i >= 0:
+        route.add(i)
+        i = int(tree.before[i])
+    j = b
+    while j not in route:
+        j = int(tree.before[j])
+    return float(tree.along_um[a] + tree.along_um[b] - 2 * tree.along_um[j])
+
+
 def soma_of_scan(records: list, domains: dict) -> tuple | None:
     """
     Place the soma at the middle of the scan's ROIs whose domain is named soma.
