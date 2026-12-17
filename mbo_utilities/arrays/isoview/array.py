@@ -468,9 +468,10 @@ def _parse_isoview_xml(xml_path: Path) -> dict:
         meta["zplanes"] = int(dims[-1])
 
     if "exposure_time" in meta and meta["exposure_time"] > 0:
-        meta["fps"] = round(1000.0 / meta["exposure_time"], 2)
+        # the camera's rate, not fs: fs is a timepoint's, here a volume's
+        meta["camera_fps"] = 1000.0 / meta["exposure_time"]
         if "zplanes" in meta:
-            meta["vps"] = round(meta["fps"] / meta["zplanes"], 2)
+            meta["vps"] = meta["camera_fps"] / meta["zplanes"]
 
     # pixel resolution = pixel pitch / magnification; the XML's per-view pitch and first camera's
     # magnification, else the legacy 6.5 um and the objective's magnification

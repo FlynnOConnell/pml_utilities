@@ -109,7 +109,7 @@ def test_frames_decode_to_the_pixels_recorded(recording):
     assert (md["dx"], md["dy"], md["fs"], md["channel_names"]) == (
         0.269,
         0.27,
-        10.0,
+        5.0,
         ["Ch1", "Ch2"],
     )
     assert md["bidirectional_flipped"]

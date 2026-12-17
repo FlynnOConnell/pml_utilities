@@ -673,7 +673,6 @@ class MP4Array(ReductionMixin, Shape5DMixin):
         self._metadata = dict(metadata) if metadata else {}
         if self._fps:
             self._metadata.setdefault("fs", self._fps)
-            self._metadata.setdefault("fps", self._fps)
 
     @classmethod
     def can_open(cls, path: Path | str) -> bool:

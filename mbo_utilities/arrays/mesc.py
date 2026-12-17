@@ -1230,22 +1230,32 @@ class MescArray(RoiFeatureMixin, ReductionMixin, PhaseCorrectionMixin, Shape5DMi
         fs = raw_fs / layout.light_paths if raw_fs else None
         geo = _multicube_geometry(self._unit) if self.modality == 11 else None
         dz = geo["voxel_size_z_um"] if geo else None
+        pixel_y = pixel_size
+        if self.modality in (1, 2) and not pixel_size:
+            # a frame or z-stack has no scan pattern: its viewport spans the image, and MinZ..MaxZ its ZDim slices
+            from mbo_utilities.arrays.mesc_geometry import _viewport_of
+
+            viewport = _viewport_of(self._unit)
+            if viewport is not None:
+                pixel_size, pixel_y = viewport["width"] / layout.nx, viewport["height"] / layout.ny
+            attrs = self._unit.attrs
+            if self.modality == 2 and {"MinZ", "MaxZ", "ZDim"} <= set(attrs.keys()) and int(attrs["ZDim"]) > 1:
+                dz = abs(float(attrs["MaxZ"]) - float(attrs["MinZ"])) / (int(attrs["ZDim"]) - 1)
 
         if layout.frame_maps is not None:
             channel_names = ["Green", "Red"]
         else:
             defaults = ["Green", "Red"]
             channel_names = [
-                str(_attr(self._unit.get(f"Channel_{c}", self._unit), "Name") or "")
+                str(_attr(self._unit, f"Channel_{c}_Name") or "")
                 or (defaults[c] if c < len(defaults) else f"Channel_{c}")
                 for c in range(layout.nc)
             ]
 
         md: dict = {
             "fs": fs,
-            "frame_rate": fs,
             "dx": float(pixel_size) if pixel_size else None,
-            "dy": float(pixel_size) if pixel_size else None,
+            "dy": float(pixel_y) if pixel_y else None,
             "dz": dz,
             "num_timepoints": self._nt,
             "num_zplanes": layout.nz,

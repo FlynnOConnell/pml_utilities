@@ -15,7 +15,6 @@ trip are not checked for them:
 
 ## Readers stamping aliases (§6.4.2)
 
-- `arrays/suite2p.py:682` writes `nplanes`, `num_planes`.
 - `arrays/isoview/array.py:2054` writes `nplanes`, `num_planes`, `nframes`, `num_frames`.
 - `arrays/bin.py:224` writes `nframes` (suite2p reads it; move it to `write_ops`).
 - `arrays/_average_view.py:142,159` write `num_frames`.

@@ -653,6 +653,8 @@ class Suite2pArray(ReductionMixin, Shape5DMixin):
         self._lx = reader.Lx
         self._dtype = reader.dtype
         self._metadata = dict(reader.metadata)
+        # ops.npy's counts can disagree with what the binary holds; the shape wins
+        self._metadata.update(num_timepoints=self._nframes, num_zplanes=1, Ly=self._ly, Lx=self._lx)
         self.num_rois = self._metadata.get("num_rois", 1)
         self.filenames = [reader.active_file]
 
@@ -679,8 +681,7 @@ class Suite2pArray(ReductionMixin, Shape5DMixin):
         self._dtype = self._planes[0].dtype
 
         self._metadata = dict(self._planes[0].metadata)
-        self._metadata["nplanes"] = self._nz
-        self._metadata["num_planes"] = self._nz
+        self._metadata.update(num_timepoints=self._nframes, num_zplanes=self._nz, Ly=self._ly, Lx=self._lx)
         self._metadata["plane_dirs"] = [str(p.ops_path.parent) for p in self._planes]
         self.num_rois = get_param(self._metadata, "num_rois", default=1)
         self.filenames = [p.active_file for p in self._planes]
