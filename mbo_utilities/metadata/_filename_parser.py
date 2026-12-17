@@ -21,72 +21,72 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-# pattern definitions for each metadata field
-# each pattern is a tuple of (regex, canonical_value or None for direct match)
+# each pattern is a tuple of (regex, canonical_value or None for direct match), matched
+# case-sensitively as a whole token: "_" separates tokens, which \b would not
 PATTERNS: dict[str, list[tuple[str, str | None]]] = {
     "calcium_indicator": [
         # GCaMP variants
-        (r"\b(GCaMP\d[a-z]?)\b", None),
-        (r"\b(jGCaMP\d[a-z]?)\b", None),
-        (r"\b(gcamp\d[a-z]?)\b", None),
+        (r"(GCaMP\d[a-z]?)", None),
+        (r"(jGCaMP\d[a-z]?)", None),
+        (r"(gcamp\d[a-z]?)", None),
         # Cal-520 variants
-        (r"\bCal[-_]?520\b", "Cal-520"),
-        (r"\bcal[-_]?520\b", "Cal-520"),
+        (r"Cal[-_]?520", "Cal-520"),
+        (r"cal[-_]?520", "Cal-520"),
         # OGB-1
-        (r"\bOGB[-_]?1\b", "OGB-1"),
-        (r"\bogb[-_]?1\b", "OGB-1"),
+        (r"OGB[-_]?1", "OGB-1"),
+        (r"ogb[-_]?1", "OGB-1"),
         # others
-        (r"\b(Fluo-4)\b", None),
-        (r"\b(RCaMP\d?[a-z]?)\b", None),
+        (r"(Fluo-4)", None),
+        (r"(RCaMP\d?[a-z]?)", None),
     ],
     "animal_model": [
-        (r"\bmouse\b", "Mouse"),
-        (r"\bMouse\b", "Mouse"),
-        (r"\brat\b", "Rat"),
-        (r"\bRat\b", "Rat"),
-        (r"\bzebrafish\b", "Zebrafish"),
-        (r"\bZebrafish\b", "Zebrafish"),
-        (r"\bzf\b", "Zebrafish"),
-        (r"\bZF\b", "Zebrafish"),
+        (r"mouse", "Mouse"),
+        (r"Mouse", "Mouse"),
+        (r"rat", "Rat"),
+        (r"Rat", "Rat"),
+        (r"zebrafish", "Zebrafish"),
+        (r"Zebrafish", "Zebrafish"),
+        (r"zf", "Zebrafish"),
+        (r"ZF", "Zebrafish"),
     ],
     "brain_region": [
         # cortical areas
-        (r"\bV1\b", "V1"),
-        (r"\bS1\b", "S1"),
-        (r"\bM1\b", "M1"),
-        (r"\bA1\b", "A1"),
+        (r"V1", "V1"),
+        (r"S1", "S1"),
+        (r"M1", "M1"),
+        (r"A1", "A1"),
         # other regions
-        (r"\bOB\b", "OB"),
-        (r"\bPBN\b", "PBN"),
-        (r"\bNTS\b", "NTS"),
-        (r"\bACC\b", "ACC"),
-        (r"\bPFC\b", "PFC"),
-        (r"\bHPC\b", "HPC"),
-        (r"\bhippocampus\b", "HPC"),
-        (r"\bHippocampus\b", "HPC"),
+        (r"OB", "OB"),
+        (r"PBN", "PBN"),
+        (r"NTS", "NTS"),
+        (r"ACC", "ACC"),
+        (r"PFC", "PFC"),
+        (r"HPC", "HPC"),
+        (r"hippocampus", "HPC"),
+        (r"Hippocampus", "HPC"),
     ],
     "transgenic_line": [
-        (r"\bCux2\b", "Cux2"),
-        (r"\bcux2\b", "Cux2"),
-        (r"\b[Ee]mx1\b", "Emx1"),
-        (r"\btetO[sS]?\b", "tetO"),
-        (r"\bNeuroD\b", "NeuroD"),
-        (r"\bCaMKII[αa]?\b", "CaMKII"),
-        (r"\bcamkii\b", "CaMKII"),
-        (r"\bThy1\b", "Thy1"),
-        (r"\bthy1\b", "Thy1"),
-        (r"\bPV\b", "PV"),
-        (r"\bSST\b", "SST"),
-        (r"\bVIP\b", "VIP"),
+        (r"Cux2", "Cux2"),
+        (r"cux2", "Cux2"),
+        (r"[Ee]mx1", "Emx1"),
+        (r"tetO[sS]?", "tetO"),
+        (r"NeuroD", "NeuroD"),
+        (r"CaMKII[αa]?", "CaMKII"),
+        (r"camkii", "CaMKII"),
+        (r"Thy1", "Thy1"),
+        (r"thy1", "Thy1"),
+        (r"PV", "PV"),
+        (r"SST", "SST"),
+        (r"VIP", "VIP"),
     ],
     "induction_method": [
-        (r"\bAAV\b", "AAV"),
-        (r"\baav\b", "AAV"),
-        (r"\btransgenic\b", "Transgenic"),
-        (r"\bTransgenic\b", "Transgenic"),
-        (r"\bTg\b", "Transgenic"),
-        (r"\bacute\b", "Acute injection"),
-        (r"\bAcute\b", "Acute injection"),
+        (r"AAV", "AAV"),
+        (r"aav", "AAV"),
+        (r"transgenic", "Transgenic"),
+        (r"Transgenic", "Transgenic"),
+        (r"Tg", "Transgenic"),
+        (r"acute", "Acute injection"),
+        (r"Acute", "Acute injection"),
     ],
 }
 
@@ -177,7 +177,7 @@ def parse_filename_metadata(filename: str | Path) -> FilenameMetadata:
 
     for field_name, patterns in PATTERNS.items():
         for pattern, canonical in patterns:
-            match = re.search(pattern, name, re.IGNORECASE if canonical else 0)
+            match = re.search(rf"(?<![A-Za-z0-9]){pattern}(?![A-Za-z0-9])", name)
             if match:
                 # use canonical value if provided, else use the match
                 value = (

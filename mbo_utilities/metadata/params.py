@@ -61,17 +61,21 @@ def scale_frame_rate(metadata: dict, factor: float) -> dict:
     """A copy of ``metadata`` retimed for ``factor`` source frames per frame.
 
     Every registered rate spelling is divided and every interval spelling
-    multiplied, so no alias is left claiming the pre-binning rate. Nested OME
-    ``multiscales`` describe the file on disk and stay.
+    multiplied, so no alias is left claiming the pre-binning rate; ``fs`` is
+    set from the effective rate, and the OME blocks, whose time scale
+    describes the file on disk, are dropped.
     """
     factor = float(factor)
     if factor == 1.0:
         return dict(metadata)
-    out = dict(metadata)
+    fs_hz, _finterval, _source = resolve_effective_rate(metadata)
+    out = {k: v for k, v in metadata.items() if k not in ("ome", "multiscales", "_ome_time_scale")}
+    if fs_hz is not None:
+        out["fs"] = fs_hz / factor
     for key, value in metadata.items():
         entry = _RATE_PRECEDENCE.get(str(key).lower())
-        kind = entry[1] if entry else ("interval" if key == "_ome_time_scale" else None)
-        if kind is None:
+        kind = entry[1] if entry else None
+        if kind is None or key == "fs":
             continue
         numeric = _rate_value(value)
         if numeric is None:
@@ -305,57 +309,12 @@ def get_voxel_size(
     dy: float | None = None,
     dz: float | None = None,
 ) -> VoxelSize:
-    """The voxel size in µm: the given overrides, else the canonical keys, the ``pixel_resolution`` tuple, the OME ``PhysicalSize*`` keys; ``dx`` and ``dy`` default to 1.0, an unknown ``dz`` is None."""
-    if metadata is None:
-        metadata = {}
-
-    pixel_res = metadata.get("pixel_resolution")
-    px_x, px_y = None, None
-    if pixel_res is not None:
-        if isinstance(pixel_res, (list, tuple)) and len(pixel_res) >= 2:
-            try:
-                px_x = float(pixel_res[0])
-                px_y = float(pixel_res[1])
-            except (TypeError, ValueError):
-                pass
-        elif isinstance(pixel_res, (int, float)):
-            px_x = px_y = float(pixel_res)
-
-    resolved_dx = dx
-    if resolved_dx is None:
-        resolved_dx = _first_float(metadata, ["dx", "PhysicalSizeX"])
-    if resolved_dx is None and px_x is not None:
-        resolved_dx = px_x
-    if resolved_dx is None:
-        resolved_dx = 1.0
-
-    resolved_dy = dy
-    if resolved_dy is None:
-        resolved_dy = _first_float(metadata, ["dy", "PhysicalSizeY"])
-    if resolved_dy is None and px_y is not None:
-        resolved_dy = px_y
-    if resolved_dy is None:
-        resolved_dy = 1.0
-
-    resolved_dz = dz
-    if resolved_dz is None:
-        resolved_dz = _first_float(
-            metadata, ["dz", "z_step", "PhysicalSizeZ", "spacing"]
-        )
-
-    return VoxelSize(dx=resolved_dx, dy=resolved_dy, dz=resolved_dz)
-
-
-def _first_float(metadata: dict, keys: list[str]) -> float | None:
-    """The first of ``keys`` present in ``metadata`` that converts to a float."""
-    for key in keys:
-        val = metadata.get(key)
-        if val is not None:
-            try:
-                return float(val)
-            except (TypeError, ValueError):
-                continue
-    return None
+    """The voxel size in µm: the given overrides, else ``get_param``; ``dx`` and ``dy`` default to 1.0, an unknown ``dz`` is None."""
+    return VoxelSize(
+        dx=dx if dx is not None else get_param(metadata, "dx"),
+        dy=dy if dy is not None else get_param(metadata, "dy"),
+        dz=dz if dz is not None else get_param(metadata, "dz"),
+    )
 
 
 def normalize_resolution(

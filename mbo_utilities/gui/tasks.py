@@ -273,6 +273,11 @@ def task_suite2p(args: dict, logger: logging.Logger) -> None:
             f"z-stride from {len(selected_planes_0based) if selected_planes_0based else 0} planes)"
         )
 
+    # the binary is written frame-averaged, so ops carries the binned rate
+    frame_average = int(args.get("frame_average") or 1)
+    if frame_average > 1 and ops.get("fs"):
+        ops["fs"] = float(ops["fs"]) / frame_average
+
     output_dir.mkdir(parents=True, exist_ok=True)
 
     if isinstance(input_path, list):
@@ -350,7 +355,7 @@ def task_suite2p(args: dict, logger: logging.Logger) -> None:
     writer_kwargs = {
         "fix_phase": args.get("fix_phase", True),
         "use_fft": args.get("use_fft", True),
-        "frame_average": int(args.get("frame_average") or 1),
+        "frame_average": frame_average,
     }
 
     # a detection-only re-run reuses the source ops.npy, where an older export left the summary images as json lists
@@ -482,10 +487,6 @@ def task_masknmf(args: dict, logger: logging.Logger) -> None:
         logger.exception(f"masknmf: cannot open input {input_path!r}: {e}")
         raise
 
-    # plane_view reads fs from here and scales it by the frame stride itself
-    metadata = dict(src_arr.metadata or {})
-    metadata.update(custom_metadata)
-
     read_features = {
         "fix_phase": args.get("fix_phase", True),
         "use_fft": args.get("use_fft", True),
@@ -517,7 +518,7 @@ def task_masknmf(args: dict, logger: logging.Logger) -> None:
             frame_indices=tp_indices,
             channel=channel,
             read_features=read_features,
-            metadata=metadata,
+            metadata=custom_metadata,
             logger=logger,
             progress_callback=functools.partial(_masknmf_progress, monitor),
         )
@@ -1063,8 +1064,8 @@ def task_vnoiser(args: dict, logger: logging.Logger) -> None:
     frames = args.get("frames")
     try:
         src_arr = imread(args["input_path"], **(args.get("reader_kwargs") or {}))
+        # the runner reads each unit's own metadata, so the editor's values would be recorded but never used
         metadata = dict(src_arr.metadata or {})
-        metadata.update(args.get("custom_metadata") or {})
     except Exception as e:
         monitor.fail(str(e), details={"traceback": traceback.format_exc()})
         logger.exception(f"vnoiser: cannot open input {args.get('input_path')!r}: {e}")

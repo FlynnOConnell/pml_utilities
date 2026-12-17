@@ -127,7 +127,7 @@ class OutputMetadata:
 
         unique_steps = set(steps)
         if len(unique_steps) == 1:
-            self._frame_step = steps[0]
+            self._frame_step = abs(steps[0])
             self._is_contiguous = True
         else:
             self._is_contiguous = False
@@ -150,7 +150,7 @@ class OutputMetadata:
             return
 
         # planes 1, 7, 14 have no one spacing, so dz is left unset like fs for a gapped T
-        self._z_step_factor = steps[0]
+        self._z_step_factor = abs(steps[0])
         self._z_uniform = len(set(steps)) == 1
 
     def _compute_output_shape(self):
@@ -179,7 +179,7 @@ class OutputMetadata:
         steps = [sel[i + 1] - sel[i] for i in range(len(sel) - 1)]
         unique_steps = set(steps)
         if len(unique_steps) == 1:
-            return steps[0]
+            return abs(steps[0])
         return 1
 
     @property
@@ -282,14 +282,19 @@ class OutputMetadata:
     def _field_base_and_prior_stride(self, field_name: str) -> tuple[Any, int]:
         """(base, cumulative_stride_applied_before_this_call) for a field.
 
-        Falls back to treating the current value of the field as the base
-        (with prior stride = 1) when no provenance is stamped — this keeps
-        legacy ops.npy files that pre-date provenance tracking working.
+        The provenance record counts only while it still describes the current
+        value (base * stride for dz, base / stride for fs); a value changed
+        since (frame binning, a metadata edit) becomes the new base with prior
+        stride 1, as does a source with no record.
         """
+        current = get_param(self.source, field_name)
         prov = self._provenance().get(field_name) or {}
-        if "base" in prov:
-            return prov["base"], int(prov.get("stride", 1))
-        return get_param(self.source, field_name), 1
+        if "base" in prov and current is not None:
+            base, stride = float(prov["base"]), int(prov.get("stride", 1))
+            implied = base * stride if field_name == "dz" else base / stride
+            if abs(implied - float(current)) <= 1e-6 * abs(float(current)):
+                return base, stride
+        return current, 1
 
     @property
     def dz(self) -> float | None:
@@ -343,11 +348,13 @@ class OutputMetadata:
                 "base": float(dz_base),
                 "stride": int(dz_prior * self._z_step_factor),
             }
-        if fs_base is not None:
+        if fs_base is not None and self._is_contiguous:
             prov["fs"] = {
                 "base": float(fs_base),
                 "stride": int(fs_prior * self._frame_step),
             }
+        else:
+            prov.pop("fs", None)
         return prov
 
     @property
@@ -548,24 +555,16 @@ class OutputMetadata:
             for key in ("ome", "multiscales", "_ome_time_scale"):
                 result.pop(key, None)
 
-        result["num_timepoints"] = self.num_timepoints
-        result["nframes"] = self.num_timepoints
-        result["num_frames"] = self.num_timepoints
-        result["n_frames"] = self.num_timepoints
-        result["timepoints"] = self.num_timepoints
-        result["T"] = self.num_timepoints
-        result["nt"] = self.num_timepoints
-
-        result["num_zplanes"] = self.num_zplanes
-        result["nplanes"] = self.num_zplanes
-        result["num_planes"] = self.num_zplanes
-        result["n_planes"] = self.num_zplanes
-        result["zplanes"] = self.num_zplanes
-        result["Z"] = self.num_zplanes
-        result["nz"] = self.num_zplanes
-        result["slices"] = self.num_zplanes
-        result["num_channels"] = self.num_zplanes
-        # lbm: z-planes as channels
+        # suite2p and older readers look these spellings up by name; any other alias the source carried is refreshed too
+        stamped = {
+            "num_timepoints": ("nframes", "num_frames", "n_frames", "timepoints", "T", "nt"),
+            "num_zplanes": ("nplanes", "num_planes", "n_planes", "zplanes", "Z", "nz", "slices"),
+        }
+        for canonical, value in (("num_timepoints", self.num_timepoints), ("num_zplanes", self.num_zplanes)):
+            result[canonical] = value
+            for alias in METADATA_PARAMS[canonical].aliases:
+                if alias in stamped[canonical] or alias in result:
+                    result[alias] = value
         result["num_color_channels"] = self.num_color_channels
 
         result = select_axis_values(

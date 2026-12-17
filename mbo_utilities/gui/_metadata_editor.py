@@ -51,7 +51,8 @@ def _apply_set(parent: Any, current_data: Any, canonical: str, dtype) -> None:
         return
     parent._custom_metadata[canonical] = parsed
     if current_data is not None:
-        current_data.metadata[canonical] = parsed
+        # through the setter: most getters hand out a copy, and every setter merges
+        current_data.metadata = {canonical: parsed}
     parent._meta_inputs[canonical] = ""
 
 

@@ -82,6 +82,7 @@ METADATA_PARAMS: dict[str, MetadataParameter] = {
             "pixel_size_x",
             "pixel_resolution_um",
             "pixel_size_um",  # the MINI2P converter's one scalar for x and y
+            "umPerPixX",  # suite2p's legacy ops
         ),
         dtype=float,
         unit="µm",
@@ -97,7 +98,9 @@ METADATA_PARAMS: dict[str, MetadataParameter] = {
             "PhysicalSizeY",
             "pixelResolutionY",
             "pixel_size_y",
+            "pixel_resolution_um",
             "pixel_size_um",  # ALIAS_MAP keeps dy; get_param walks dx's own tuple so dx resolves it too
+            "umPerPixY",
         ),
         dtype=float,
         unit="µm",
@@ -118,6 +121,7 @@ METADATA_PARAMS: dict[str, MetadataParameter] = {
             "ZResolution",
             "axial_step",
             "axial_step_um",
+            "umPerPixZ",
         ),
         dtype=float,
         unit="µm",
@@ -281,9 +285,6 @@ METADATA_PARAMS: dict[str, MetadataParameter] = {
         aliases=(
             "num_channels",
             "n_channels",
-            "channels",
-            "C",
-            "nc",
             "numChannels",
         ),
         dtype=int,
@@ -334,7 +335,7 @@ METADATA_PARAMS: dict[str, MetadataParameter] = {
     ),
     "num_color_channels": MetadataParameter(
         canonical="num_color_channels",
-        aliases=("color_channels", "ncolors", "num_colors", "n_channel", "SizeC"),
+        aliases=("color_channels", "ncolors", "num_colors", "n_channel", "SizeC", "channels", "C", "nc"),
         dtype=int,
         default=1,
         description="Number of color channels (1 or 2)",

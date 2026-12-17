@@ -442,7 +442,8 @@ class BrukerRawArray(ReductionMixin, LazyArray):
             md["dx"], md["dy"] = found["dx"], found["dy"]
         if found.get("frame_period"):
             md["frame_period"] = found["frame_period"]
-            md["fs"] = 1.0 / found["frame_period"]
+            # framePeriod is one plane's; a timepoint of a ZSeries is nz planes
+            md["fs"] = 1.0 / (found["frame_period"] * nz)
         return md
 
     @classmethod

@@ -2007,14 +2007,6 @@ def write_ops(metadata, raw_filename, **kwargs):
     from mbo_utilities.metadata import get_param, get_voxel_size
 
     fs = get_param(metadata, "fs")
-    if fs is None:
-        finterval = get_param(metadata, "finterval")
-        if finterval is not None and finterval > 0:
-            fs = 1.0 / finterval
-        else:
-            logger.warning("No frame rate found; defaulting fs=10")
-            fs = 10
-    metadata["fs"] = fs
     voxel_size = get_voxel_size(metadata)
     dx, dy, dz = voxel_size.dx, voxel_size.dy, voxel_size.dz
 
@@ -2025,11 +2017,25 @@ def write_ops(metadata, raw_filename, **kwargs):
 
         ops = default_ops()
 
+    # channel 2 is written after channel 1 into the same ops: it adds its file and leaves the rest as channel 1 wrote it
+    if chan == 2 and "raw_file" in ops:
+        ops["nframes_chan2"] = nt
+        ops["chan2_file"] = str(filename)
+        ops["nchannels"] = 2
+        np.save(ops_path, normalize_ops_arrays(_convert_paths_to_strings(ops)))
+        return
+
+    if fs is None:
+        # NOTE: default_ops carries fs=10, which BinArray would read back as the recording's rate
+        logger.warning(f"No frame rate known for {filename}; ops.npy has no fs")
+        ops.pop("fs", None)
+    else:
+        ops["fs"] = fs
+
     ops.update(
         {
             "Ly": Ly,
             "Lx": Lx,
-            "fs": metadata["fs"],
             "dx": dx,
             "dy": dy,
             "dz": dz,
@@ -2042,9 +2048,13 @@ def write_ops(metadata, raw_filename, **kwargs):
         }
     )
 
+    # suite2p's nchannels counts colors; the source's nchannels counts raw pages per frame
+    ops["nchannels"] = chan
     if chan == 1:
         ops["nframes_chan1"] = nt
         ops["raw_file"] = str(filename)
+        ops.pop("nframes_chan2", None)
+        ops.pop("chan2_file", None)
     else:
         ops["nframes_chan2"] = nt
         ops["chan2_file"] = str(filename)
@@ -2064,6 +2074,7 @@ def write_ops(metadata, raw_filename, **kwargs):
         "nframes",
         "nframes_chan1",
         "nframes_chan2",
+        "nchannels",
         "num_frames",
         "num_timepoints",
         "n_frames",

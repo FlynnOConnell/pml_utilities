@@ -908,7 +908,6 @@ class ScanImageArray(
         self._metadata.pop("fs", None)
         self._metadata.update(md)
         self._offset_cache.clear()
-        self.invalidate_dimension_specs()
 
     @property
     def reader_kwargs(self) -> dict:
@@ -933,6 +932,8 @@ class ScanImageArray(
 
     @property
     def metadata(self) -> dict:
+        # the header gives page_height / page_width; Ly, Lx follow the ROI selection and leave out fly-to lines
+        _, _, _, self._metadata["Ly"], self._metadata["Lx"] = self._shape5d()
         return self._metadata
 
     @metadata.setter

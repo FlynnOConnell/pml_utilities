@@ -875,8 +875,8 @@ def clean_scanimage_metadata(meta: dict) -> dict:
     if result.get("si"):
         stack_type = detect_stack_type(result)
         result["stack_type"] = stack_type
-        result["lbm_stack"] = stack_type == "lbm"
-        result["piezo_stack"] = stack_type == "piezo"
+        result["lbm_stack"] = stack_type in ("lbm", "pollen")
+        result["piezo_stack"] = stack_type in ("piezo", "pollen")
         result["num_color_channels"] = get_num_color_channels(result)
         result.setdefault("num_zplanes", get_num_zplanes(result))
 

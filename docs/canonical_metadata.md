@@ -199,9 +199,8 @@ dx = arr.dx
 ## Reactive core: `DimensionSpecs`
 
 `LazyArray.dimension_specs` builds, from `dims` + `shape` + `metadata`, a
-per-dimension `{role, size, scale, unit}` model and caches it. The cache is
-dropped by `invalidate_dimension_specs()` whenever `dims` is reassigned, so
-the canonical accessors reflect the current state.
+per-dimension `{role, size, scale, unit}` model on each access, so the
+canonical accessors reflect the current dims, `roi` and metadata.
 
 Selection/stride reactivity (writing a subset of planes/timepoints) lives
 in `OutputMetadata`, which carries a provenance stamp so `dz`/`fs` scale
