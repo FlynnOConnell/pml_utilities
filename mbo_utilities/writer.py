@@ -8,7 +8,6 @@ chunked streaming, and format conversion.
 
 from __future__ import annotations
 
-import contextlib
 import copy
 import logging
 import time
@@ -352,10 +351,6 @@ def imwrite(
         file_metadata["num_frames"] = int(num_frames)
         file_metadata["nframes"] = int(num_frames)
 
-    if hasattr(lazy_array, "metadata"):
-        with contextlib.suppress(AttributeError):
-            lazy_array.metadata = file_metadata
-
     # axial registration knobs (all optional). defaults match compute_axial_shifts.
     axial_max_frames = int(kwargs.pop("max_frames", 200))
     axial_chunk_frames = int(kwargs.pop("chunk_frames", 10))
@@ -403,10 +398,6 @@ def imwrite(
         if not validate_axial_shifts(file_metadata, out_planes):
             logger.error("axial registration did not produce valid plane_shifts.")
 
-    if hasattr(lazy_array, "metadata"):
-        with contextlib.suppress(AttributeError):
-            lazy_array.metadata = file_metadata
-
     # Collect input files for processing history
     input_files = getattr(lazy_array, "filenames", None)
     if input_files:
@@ -436,6 +427,8 @@ def imwrite(
             write_kwargs["num_frames"] = num_frames
         if dataset_name is not None:
             write_kwargs["dataset_name"] = dataset_name
+        # the caller's array keeps its own metadata; the write reads this copy
+        write_kwargs["metadata_overrides"] = file_metadata
 
         result = lazy_array._imwrite(
             outpath,
@@ -532,11 +525,6 @@ def imwrite(
         duration_seconds=write_duration,
         extra=processing_extra,
     )
-
-    # Update lazy_array metadata with processing history if possible
-    if hasattr(lazy_array, "metadata"):
-        with contextlib.suppress(AttributeError):
-            lazy_array.metadata = file_metadata
 
     logger.debug(f"Processing step recorded: imwrite to {ext} in {write_duration:.2f}s")
 

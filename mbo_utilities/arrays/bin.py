@@ -201,7 +201,7 @@ class BinArray(ReductionMixin, Shape5DMixin):
             and planes is None
             and channels is None
         ):
-            md = dict(self.metadata)
+            md = {**self.metadata, **(kwargs.get("metadata_overrides") or {})}
             md["Ly"] = self.Ly
             md["Lx"] = self.Lx
             md["num_timepoints"] = self.nframes

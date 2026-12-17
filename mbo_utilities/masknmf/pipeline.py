@@ -74,7 +74,7 @@ def plane_view(
     read_features : dict, optional
         Read features to apply (``fix_phase``, ``use_fft``, ``frame_average``, ``invert_deflection``).
     metadata : dict, optional
-        Overrides of the recording's metadata; ``fs`` is read from here first.
+        Overrides of the source recording's metadata; an ``fs`` here is divided by ``frame_average``.
 
     Returns
     -------
@@ -98,7 +98,9 @@ def plane_view(
     ## NOTE: 2 * mean - x holds a still mean against a moving frame, so masknmf registers the source and inverts after
     view = PlaneMovie(arr.source if inverted else arr, z=z, c=c).select(frame_indices)
     window = index_window(frame_indices)
-    fs = get_param(dict(metadata or {}), "fs") or get_param(dict(getattr(arr, "metadata", None) or {}), "fs")
+    ## NOTE: an override describes the source, so it is binned here; arr's own fs already is
+    fs = get_param(dict(metadata or {}), "fs")
+    fs = float(fs) / int(read_features.get("frame_average") or 1) if fs else arr.fs
     fs = float(fs) / (window[2] if window else 1) if fs else None
     record = {
         "path": None if source is None else str(source),
