@@ -267,7 +267,11 @@ def get_volume_rate(metadata: dict) -> float | None:
     if rate:
         return float(rate)
     fs = get_frame_rate(metadata)
-    frames = get_num_slices(metadata) * get_frames_per_slice(metadata) + get_flyback_frames(metadata)
+    stack = _si(metadata, "hStackManager")
+    with_flyback = _number(stack.get("numFramesPerVolumeWithFlyback"))
+    without = _number(stack.get("numFramesPerVolume"))
+    flyback = max(int(with_flyback) - int(without), 0) if is_fast_z(metadata) and with_flyback and without else 0  # discarded flyback frames still take scan time
+    frames = get_num_slices(metadata) * get_frames_per_slice(metadata) + flyback
     return fs / frames if fs else None
 
 
@@ -336,7 +340,9 @@ def scan_layout(metadata: dict, num_pages: int) -> ScanLayout:
     colors = get_num_color_channels(metadata)
     beamlets = get_num_zplanes_from_channels(metadata)
     slices = get_num_slices(metadata)
-    reps = max(get_frames_per_slice(metadata) // get_log_average_factor(metadata), 1)
+    reps = 1  # framesPerSlice is filled without a stack too, where it counts the grab's frames
+    if stack_type in ("piezo", "pollen"):
+        reps = max(get_frames_per_slice(metadata) // get_log_average_factor(metadata), 1)
     flyback = get_flyback_frames(metadata)
     frames = num_pages // (colors * beamlets)
     return ScanLayout(
@@ -360,13 +366,14 @@ def layout_metadata(metadata: dict, layout: ScanLayout, average: bool) -> dict:
     t, c, z = layout.shape(average)
     md = {"num_timepoints": t, "num_color_channels": c, "num_zplanes": z}
     if layout.stack_type in ("single_plane", "lbm"):
-        md["fs"] = get_frame_rate(metadata)
+        fs = get_frame_rate(metadata)
+        md["fs"] = fs / get_log_average_factor(metadata) if fs else None
     elif layout.stack_type == "piezo":
         md["dz"] = get_z_step_size(metadata)
         if average or layout.reps == 1:
             md["fs"] = get_volume_rate(metadata)
-        elif layout.volumes == 1:
-            md["fs"] = get_frame_rate(metadata)
+        elif layout.volumes == 1 and get_frame_rate(metadata):
+            md["fs"] = get_frame_rate(metadata) / get_log_average_factor(metadata)
     return {k: v for k, v in md.items() if v is not None}
 
 
