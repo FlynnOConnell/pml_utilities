@@ -35,11 +35,13 @@ import numpy as np
 from mbo_utilities.arrays._registration import _TCZYX, _validated_tczyx_shape
 from mbo_utilities.arrays.features._frame_average import FRAME_AVERAGE_KEY
 from mbo_utilities.lazy_array import LazyArray
+from mbo_utilities.metadata.base import METADATA_PARAMS
 
 __all__ = ["FrameAveragedView", "average_frames"]
 
 # bins kept from the last reads, so scrubbing one frame at a time does not re-read `factor` source frames
 _CACHE_BINS = 8
+_TIMEPOINT_KEYS = ("num_timepoints", *METADATA_PARAMS["num_timepoints"].aliases)
 
 
 class FrameAveragedView(LazyArray):
@@ -137,8 +139,9 @@ class FrameAveragedView(LazyArray):
         meta = scale_frame_rate(
             dict(getattr(self._source, "metadata", None) or {}), self._factor
         )
-        if isinstance(meta.get("num_frames"), (int, float)):
-            meta["num_frames"] = self._T
+        for key in _TIMEPOINT_KEYS:
+            if isinstance(meta.get(key), (int, float)):
+                meta[key] = self._T
         meta[FRAME_AVERAGE_KEY] = self._factor
         meta["processing_history"] = [
             *(meta.get("processing_history") or []),
@@ -153,8 +156,9 @@ class FrameAveragedView(LazyArray):
         from mbo_utilities.metadata import scale_frame_rate
 
         meta = scale_frame_rate(dict(value or {}), 1.0 / self._factor)
-        if isinstance(meta.get("num_frames"), (int, float)):
-            meta["num_frames"] = _validated_tczyx_shape(self._source)[0]
+        for key in _TIMEPOINT_KEYS:
+            if isinstance(meta.get(key), (int, float)):
+                meta[key] = _validated_tczyx_shape(self._source)[0]
         meta.pop(FRAME_AVERAGE_KEY, None)
         history = meta.get("processing_history")
         if history:

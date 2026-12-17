@@ -8,6 +8,7 @@ after their own ``imread`` call.
 from __future__ import annotations
 
 from mbo_utilities.lazy_array import LazyArray
+from mbo_utilities.metadata.output import select_axis_values
 
 
 class _ChannelView(LazyArray):
@@ -24,7 +25,7 @@ class _ChannelView(LazyArray):
     def __init__(self, arr, channel_0idx: int):
         self._arr = arr
         self._ch = channel_0idx
-        self._metadata_override = None
+        self._metadata_overlay = {}
 
     @property
     def shape(self):
@@ -45,15 +46,15 @@ class _ChannelView(LazyArray):
 
     @property
     def metadata(self):
-        if self._metadata_override is not None:
-            return self._metadata_override
         md = dict(getattr(self._arr, "metadata", {}))
+        md = select_axis_values(md, {"C": self._arr.shape[1]}, {"C": [self._ch]})
+        md.update(self._metadata_overlay)
         md["num_color_channels"] = 1
         return md
 
     @metadata.setter
     def metadata(self, value):
-        self._metadata_override = value
+        self._metadata_overlay.update(value)
 
     @property
     def filenames(self):

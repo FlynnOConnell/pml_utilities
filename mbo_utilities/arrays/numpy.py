@@ -262,7 +262,6 @@ class NumpyArray(ReductionMixin, Shape5DMixin):
         self.data = data
         self._declared_dims = tuple(declared) if declared else None
         self._raw_shape = data.shape
-        self.invalidate_dimension_specs()
 
         # tell the user what was set, right when it happens
         suffix = "  (pass dims= to override)" if inferred and source.ndim >= 3 else ""
@@ -328,6 +327,13 @@ class NumpyArray(ReductionMixin, Shape5DMixin):
         """Declared axis order of the wrapped array (None if unknown)."""
         return self._declared_dims
 
+    @property
+    def reader_kwargs(self) -> dict:
+        """The declared ``dims``, so a worker re-opening the file reads its axes the same way."""
+        if self._dims_inferred or not self._declared_dims:
+            return {}
+        return {"dims": "".join(self._declared_dims)}
+
     # _compute_frame_vminmax / vmin / vmax inherited from ReductionMixin
 
     @property
@@ -360,7 +366,7 @@ class NumpyArray(ReductionMixin, Shape5DMixin):
         # `dims` / `dimension_names` are owned by the dim-order machinery, not
         # stored loose in the dict, so the labels and layout never diverge.
         declared = value.pop("dims", None) or value.pop("dimension_names", None)
-        self._metadata = value
+        self._metadata = {**(self._metadata or {}), **value}
         if declared is not None:
             self.dims = declared
 

@@ -228,6 +228,7 @@ class ZarrArray(ReductionMixin, Shape5DMixin):
         self.compressor = compressor
         self._target_dtype = None
         self._labels = self._resolve_labels(dims)
+        self._dims_declared = dims is not None
         for md in self._metadata:
             for key, value in _ngff_voxel_size(md).items():
                 md.setdefault(key, value)
@@ -324,9 +325,9 @@ class ZarrArray(ReductionMixin, Shape5DMixin):
             raise TypeError(f"metadata must be a dict, got {type(value)}")
 
         if not self._metadata:
-            self._metadata = [value]
+            self._metadata = [dict(value)]
         else:
-            self._metadata[0] = value
+            self._metadata[0] = {**self._metadata[0], **value}
 
     def _summary_stats_store_path(self) -> str | None:
         """Cache summary stats in the first backing zarr store."""
@@ -355,6 +356,11 @@ class ZarrArray(ReductionMixin, Shape5DMixin):
     def input_dims(self) -> tuple[str, ...]:
         """The store's own axis labels, as read."""
         return self._labels
+
+    @property
+    def reader_kwargs(self) -> dict:
+        """The declared ``dims``, so a worker re-opening the store reads its axes the same way."""
+        return {"dims": "".join(self._labels)} if self._dims_declared else {}
 
     @property
     def dtype(self):

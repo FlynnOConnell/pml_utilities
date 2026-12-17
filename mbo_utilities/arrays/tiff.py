@@ -908,7 +908,6 @@ class ScanImageArray(
         self._metadata.pop("fs", None)
         self._metadata.update(md)
         self._offset_cache.clear()
-        self.invalidate_dimension_specs()
 
     @property
     def reader_kwargs(self) -> dict:

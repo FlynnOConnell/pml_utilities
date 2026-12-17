@@ -76,7 +76,6 @@ class LazyArray:
 
     _metadata: dict | None = None
     _declared_dims: tuple[str, ...] | None = None
-    _dimension_specs = None
 
     @property
     def dims(self) -> tuple[str, ...]:
@@ -92,7 +91,6 @@ class LazyArray:
 
         # a rank mismatch warns and falls back to the rank guess, never raises
         self._declared_dims = parse_dims(value, self.ndim, strict=False)
-        self.invalidate_dimension_specs()
         log.get().info("dims %s  shape %s", "".join(self._declared_dims), self.shape)
 
     @property
@@ -106,20 +104,15 @@ class LazyArray:
     def metadata(self, value: dict) -> None:
         if not isinstance(value, dict):
             raise TypeError(f"metadata must be a dict, got {type(value)}")
-        # a `dims` key stays plain metadata, whatever its length; NumpyArray, which re-permutes on it, overrides this
-        self._metadata = dict(value)
+        # merges like every reader's setter, so `arr.metadata = {"fs": 30}` edits one key; a `dims` key stays plain metadata, whatever its length; NumpyArray, which re-permutes on it, overrides this
+        self._metadata = {**(self._metadata or {}), **value}
 
     @property
     def dimension_specs(self):
-        """Reactive DimensionSpecs built from dims/shape/metadata."""
-        if self._dimension_specs is None:
-            from mbo_utilities.arrays.features._dim_spec import DimensionSpecs
+        """DimensionSpecs built from dims, shape and metadata on each access, so a metadata edit or ``roi`` change shows at once."""
+        from mbo_utilities.arrays.features._dim_spec import DimensionSpecs
 
-            self._dimension_specs = DimensionSpecs.from_array(self)
-        return self._dimension_specs
-
-    def invalidate_dimension_specs(self) -> None:
-        self._dimension_specs = None
+        return DimensionSpecs.from_array(self)
 
     @property
     def spatial_dims(self) -> tuple[str, ...]:
