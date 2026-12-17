@@ -17,7 +17,8 @@ and draws about two points per pixel column at any zoom.
 
 ``mbo dashboard [file.mesc] [--unit MUnit_28]``, the launcher's Dashboard
 entry and the MESc tab's Dashboard button open it
-(``python -m mbo_utilities.gui.dashboard_app``).
+(``python -m mbo_utilities.gui.dashboard_app``). ``--summary`` runs it hidden
+and writes each unit's summary sheet instead.
 """
 
 from __future__ import annotations
@@ -120,6 +121,8 @@ ROW_HANDLE = 6
 PREVIEW_DPI = 100
 ZOOM_S = 1.0  ## the summary sheet's zoom, around the first global event
 ZOOM_MAX_S = 2.0  ## a Traces view this short is the zoom itself
+SUMMARY_KIND = "denoised (vnoiser)"  ## a --summary sheet's kind, when every row has it
+SUMMARY_COMPLETE = 0.98  ## a unit that ran less of its planned length stopped early: --summary skips it
 UNDER_RGB = (0.45, 0.45, 0.45)
 WINDOW_RGB = (0.95, 0.85, 0.35)
 ERROR = imgui.ImVec4(1.0, 0.45, 0.45, 1.0)
@@ -221,6 +224,7 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         unit: str | None = None,
         channel: int = 0,
         registered: bool = False,
+        summary: bool = False,
     ):
         _setup.setup_imgui()
         self.path: Path | None = None
@@ -228,6 +232,10 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         self.unit = unit
         self.channel = int(channel)
         self.registered = bool(registered)
+        self.summary = bool(summary)
+        self.summary_done: list[tuple[str, str]] = []  ## (unit, what --summary wrote or why it did not)
+        self._summary_todo: list[str] | None = None
+        self._summary_unit: str | None = None
         self.rows: list = []
         self.picked: set[tuple] = set()
         self.roles: dict[str, str] = {}
@@ -410,6 +418,8 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
             self.picked, self.windows, self.active = self._kept
             self._kept = None
         self.folder = str(roi_folder(self.path, tag=unit_tag(self.unit)) / "figures")
+        if self.summary:
+            self._summary_rows()
         drawn = sum(r.source == "drawn" for r in rows)
         domains = sum(r.source == DOMAIN_SOURCE for r in rows)
         self.status = (
@@ -558,12 +568,72 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
             self._schedule()
             self._schedule_readouts()
             self._keys()
+        if self.summary:
+            self._step_summary()
         self.show_image = self._draw_floating(
             PANEL_IMAGE, self.show_image, IMAGE_SIZE, self._draw_image
         )
         self.show_preview = self._draw_floating(
             PANEL_PREVIEW, self.show_preview, PREVIEW_SIZE, self._draw_preview
         )
+
+    def _step_summary(self) -> None:
+        """Advance ``--summary`` by one frame: open each unit in turn (all that
+        ran their planned length, or ``--unit``), wait for its read-outs and
+        picture to settle, write its sheet, and close the window after the last unit.
+        """
+        if self._listing is not None or self._loading is not None or self._exporting is not None:
+            return
+        if self._summary_todo is None:
+            self._summary_todo = []
+            if self.error:
+                self.summary_done.append((str(self.path), self.error))
+            for u in [] if self.error else self.units:
+                if self.unit not in (None, u["key"]):
+                    continue
+                if self.unit is None and u["planned_s"] and u["duration_s"] < SUMMARY_COMPLETE * u["planned_s"]:
+                    self.summary_done.append((u["key"], f"skipped: stopped at {u['duration_s']:.1f} of {u['planned_s']:g} s"))
+                    continue
+                self._summary_todo.append(u["key"])
+        if self._summary_unit is None:
+            if not self._summary_todo:
+                hello_imgui.get_runner_params().app_shall_exit = True
+                return
+            self._summary_unit = self._summary_todo.pop(0)
+            self.error = self.readout_error = self.status = ""
+            if self.unit != self._summary_unit or not self.rows:
+                self.choose(self._summary_unit)
+            return
+        message = self.error or self.readout_error or self.process_error or ("" if self.rows else "no rows")
+        if not message and self.status.startswith("wrote"):
+            message = self.status
+        if not message:
+            settled = (
+                self.readouts is not None
+                and self._reading is None
+                and not self._pending
+                and self._morph_picture is None
+                and self._morph_stacks is None
+                and self._morph_project is None
+                and self._soma_job is None
+                and (self._morph_on is not None or not self.morph_images)
+            )
+            if settled:
+                self._exporting = self._worker.submit(write_summary, *self.summary_job())
+            return
+        self.summary_done.append((self._summary_unit, message))
+        logger.info(f"{self._summary_unit}: {message}")
+        self._summary_unit = None
+
+    def _summary_rows(self) -> None:
+        """Plot the unit's domain rows (else the rows the window opens with),
+        as ``SUMMARY_KIND`` when every one has it, with events and the picture on.
+        """
+        domains = {r.key for r in self.rows if r.source == DOMAIN_SOURCE}
+        self.picked = domains or self.picked
+        picked = self._picked_rows()
+        self.view.kind = SUMMARY_KIND if all(SUMMARY_KIND in r.kinds for r in picked) else TraceView().kind
+        self.show_events = self.show_image = True
 
     def _draw_floating(self, label: str, shown: bool, size, draw) -> bool:
         """A window that opens floating and docks where it is dragged;
@@ -1535,6 +1605,7 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
             outline_rows=[keys.index(r.key) if r.key in keys else -1 for r in owners],
             um_per_px=um,
             view=view,
+            modality=unit.get("modality_name") or "linescan",
         )
         info = {
             "source": str(self.path),
@@ -1634,7 +1705,7 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         addons.with_implot = True
         params = self.runner_params()
         # a scripted run stays off the desktop
-        params.app_window_params.hidden = screenshot is not None
+        params.app_window_params.hidden = screenshot is not None or self.summary
         try:
             immapp.run(runner_params=params, add_ons_params=addons)
             if screenshot is not None:
@@ -1657,11 +1728,13 @@ def open_dashboard(
     frames: int | None = None,
     screenshot=None,
     registered: bool = False,
+    summary: bool = False,
 ) -> DashboardApp:
     """Run the dashboard on ``path`` (a ``.mesc``; None opens empty), on
-    ``unit`` when given, until its window is closed.
+    ``unit`` when given, until its window is closed; ``summary`` runs it
+    hidden until each unit's summary sheet is written (``app.summary_done``).
     """
-    app = DashboardApp(path, unit=unit, channel=channel, registered=registered)
+    app = DashboardApp(path, unit=unit, channel=channel, registered=registered, summary=summary)
     app.run(frames=frames, screenshot=screenshot)
     return app
 
@@ -1698,6 +1771,11 @@ def main(argv: list[str] | None = None) -> None:
         help="read the unit through its registration files",
     )
     ap.add_argument(
+        "--summary",
+        action="store_true",
+        help="write each unit's summary sheet without a window, then exit",
+    )
+    ap.add_argument(
         "--frames", type=int, default=None, help="exit after this many frames"
     )
     ap.add_argument(
@@ -1714,6 +1792,7 @@ def main(argv: list[str] | None = None) -> None:
         args.frames,
         args.screenshot,
         registered=args.registered,
+        summary=args.summary,
     )
 
 

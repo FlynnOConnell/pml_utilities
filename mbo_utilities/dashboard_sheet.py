@@ -24,6 +24,7 @@ from matplotlib.patches import Rectangle
 
 from mbo_utilities import log
 from mbo_utilities.dashboard import (
+    ALL_EVENTS,
     BIN_S,
     EVENT_KINDS,
     KIND_COLORS,
@@ -50,8 +51,9 @@ DPI = 300
 ROLE_COLORS = {"spine": "#d1495b", "shaft": "#2e86ab", "": "#8a8a8a"}
 SECTION = "#1f3b57"
 GREY = "#7a7a7a"
-FILL = {"local": "#fde6cc", "global": "#e7dcf5"}
-TITLE = "Spine / shaft voltage imaging (AOD) — recording summary"
+FILL = {"local": "#fde6cc", "global": "#e7dcf5", ALL_EVENTS: "#eeeeee"}
+TITLE = "Spine / shaft imaging (AOD) — recording summary"
+HEADER_CHARS = 22  ## a header value longer than this is cut in the middle
 QC_FLAGS = (
     "motion < __ µm",
     "bleaching < __ %",
@@ -102,6 +104,7 @@ class SummarySheet:
     outline_rows: list[int] = field(default_factory=list)
     um_per_px: float = 1.0
     view: tuple | None = None
+    modality: str = "linescan"  ## the unit's MESc modality name
 
 
 def _label(fig: Figure, rect: tuple, letter: str, title: str) -> None:
@@ -148,10 +151,10 @@ def _outlined(ax, sheet: SummarySheet, view: tuple, rows: dict) -> None:
     ax.set_axis_off()
 
 
-def _stacked(ax, sheet: SummarySheet, start: float, stop: float, height: float, bands: bool) -> None:
+def _stacked(ax, sheet: SummarySheet, start: float, stop: float, height: float, bands: bool, kinds: tuple) -> None:
     """The rows one under another from ``start`` to ``stop`` s, each ``height`` y units to a lane,
-    named on the left; events as ticks above each row, or with ``bands`` as shaded spans: a global
-    event across every row, a local one on its row.
+    named on the left; events of ``kinds`` as ticks above each row, or with ``bands`` as shaded
+    spans: a global event across every row, any other on its row.
     """
     e = sheet.events
     lane = 1.0 + LANE_GAP
@@ -165,15 +168,15 @@ def _stacked(ax, sheet: SummarySheet, start: float, stop: float, height: float, 
         color = ROLE_COLORS[e.roles[k]]
         ax.plot(t, y + base, color=color, lw=0.35, solid_joinstyle="round")
         ax.annotate(tr.label, xy=(0.0, base + 0.35), xycoords=ax.get_yaxis_transform(), xytext=(-3, 0), textcoords="offset points", ha="right", va="center", color=color, size=5.5)
-        for kind in EVENT_KINDS:
-            times = e.times[k][e.kinds[k] == kind]
+        for kind in kinds:
+            times = e.times[k] if kind == ALL_EVENTS else e.times[k][e.kinds[k] == kind]
             times = times[(times >= start) & (times <= stop)]
             if not bands:
                 ax.vlines(times, base + 0.95, base + 1.15, color=KIND_COLORS[kind], lw=0.5, zorder=3)
-            elif kind == "local":
+            elif kind != "global":
                 for t0 in times:
                     ax.fill_between([t0 + e.lags_ms[0] / 1000, t0 + e.lags_ms[-1] / 1000], base - 0.1, base + 1.0, color=KIND_COLORS[kind], alpha=0.3, lw=0)
-    if bands:
+    if bands and "global" in kinds:
         width = (e.lags_ms[-1] - e.lags_ms[0]) / 1000
         times = np.sort(np.concatenate([t[k == "global"] for t, k in zip(e.times, e.kinds)] + [np.zeros(0)]))
         times = times[(times >= start - width) & (times <= stop)]
@@ -195,6 +198,14 @@ def _bars(ax, x0: float, y0: float, length_x: float, label_x: str, length_y: flo
         ax.text(x0 + length_x, y0 + length_y / 2, " " + label_y, ha="left", va="center", size=5)
 
 
+def _shortened(text: str) -> str:
+    """``text`` cut to ``HEADER_CHARS`` with an ellipsis in the middle."""
+    if len(text) <= HEADER_CHARS:
+        return text
+    keep = (HEADER_CHARS - 1) // 2
+    return text[:keep] + "…" + text[-keep:]
+
+
 def _cell(value: float, spread: float | None = None) -> str:
     """``value`` to 3 significant digits, with ``spread`` to 1 on a second line; "-" for NaN."""
     if not np.isfinite(value):
@@ -211,6 +222,10 @@ def summary_sheet(sheet: SummarySheet) -> Figure:
     n = len(e.labels)
     duration = e.span[1] - e.span[0]
     spines = [k for k in range(n) if e.roles[k] == "spine"]
+    paired = bool(spines) and "shaft" in e.roles
+    kinds = EVENT_KINDS if any(e.roles) else (ALL_EVENTS,)
+    found = sum(int(e.count[kind].sum()) for kind in kinds)
+    no_events = f"no events past {sheet.settings.threshold_sd:g} SD"
     with matplotlib.rc_context({**RC, "font.family": _font()}):
         fig = Figure(figsize=PAGE_IN, facecolor="white")
         FigureCanvasAgg(fig)
@@ -219,7 +234,7 @@ def summary_sheet(sheet: SummarySheet) -> Figure:
         for i, (name, value) in enumerate(sheet.header.items()):
             x = 0.02 + i * 0.137
             fig.text(x, 0.935, f"{name}:", size=5.5, color=GREY, va="center")
-            fig.text(x + 0.045, 0.935, value or "________", size=5.5, va="center")
+            fig.text(x + 0.045, 0.935, _shortened(value) or "________", size=5.5, va="center")
 
         _section(fig, 0.02, 0.985, 0.905, "1  METADATA   ·   2  ROI OVERVIEW & QC")
         rect = (0.034, 0.70, 0.135, 0.165)
@@ -247,7 +262,7 @@ def summary_sheet(sheet: SummarySheet) -> Figure:
 
         rect = (0.34, 0.70, 0.26, 0.165)
         _label(fig, rect, "C", "Time averages")
-        _note(fig.add_axes(rect), "line scan: no time-average image")
+        _note(fig.add_axes(rect), "line scan: no time-average image" if sheet.modality == "linescan" else f"{sheet.modality}: time averages are not read")
 
         rect = (0.625, 0.70, 0.13, 0.165)
         _label(fig, rect, "D", "Detected profiles")
@@ -303,68 +318,77 @@ def summary_sheet(sheet: SummarySheet) -> Figure:
         height = float(np.nanmax(heights)) if heights.size else 1.0
         rect = (0.06, 0.45, 0.53, 0.18)
         _label(fig, rect, "F", f"Full recording, {sheet.y_unit} with detected events")
-        fig.text(0.6, rect[1] + rect[3] + 0.012, "ticks: global (purple), local (orange); grey: windows", size=5, color=GREY, ha="right", va="bottom")
+        ticks = "ticks: global (purple), local (orange)" if any(e.roles) else "ticks: events"
+        fig.text(0.6, rect[1] + rect[3] + 0.012, f"{ticks}; grey: windows", size=5, color=GREY, ha="right", va="bottom")
         ax = fig.add_axes(rect)
         for start, stop in sheet.epochs:
             ax.axvspan(start, stop, color="#d9d9d9", lw=0)
         ax.axvspan(*sheet.zoom, color="#ffd966", alpha=0.6, lw=0)
         ax.text(np.mean(sheet.zoom), 1.25, "zoom (G)", ha="center", va="bottom", size=5, color="#b8860b")
-        _stacked(ax, sheet, e.span[0], e.span[1], height, bands=False)
+        _stacked(ax, sheet, e.span[0], e.span[1], height, bands=False, kinds=kinds)
         lane = 1.0 + LANE_GAP
         for k in range(n):
-            ax.annotate(f"SNR {e.snr[k]:.1f}\nσ {e.sigma[k]:.3g}", xy=(1.0, -k * lane + 0.75), xycoords=ax.get_yaxis_transform(), xytext=(3, 0), textcoords="offset points", va="center", size=4.5, color=GREY)
+            ax.annotate(f"SNR {_cell(e.snr[k])}\nσ {e.sigma[k]:.3g}", xy=(1.0, -k * lane + 0.75), xycoords=ax.get_yaxis_transform(), xytext=(3, 0), textcoords="offset points", va="center", size=4.5, color=GREY)
         bar_y = nice_bar(height, fraction=0.6)
         bar_t = nice_bar(duration, fraction=0.1)
         _bars(ax, e.span[1] - bar_t, -(n - 1) * lane - 0.35, bar_t, bar_label(bar_t, "s"), bar_y / height, bar_label(bar_y, sheet.y_unit))
 
         rect = (0.69, 0.45, 0.285, 0.18)
         _label(fig, rect, "G", f"Zoom {sheet.zoom[1] - sheet.zoom[0]:.2g} s window")
-        fig.text(0.975, rect[1] + rect[3] + 0.012, "purple band: global (all profiles); orange: local (single spine)", size=5, color=GREY, ha="right", va="bottom")
+        bands = "purple band: global (all profiles); orange: local (single spine)" if any(e.roles) else "grey band: an event"
+        fig.text(0.975, rect[1] + rect[3] + 0.012, bands, size=5, color=GREY, ha="right", va="bottom")
         ax = fig.add_axes(rect)
-        _stacked(ax, sheet, sheet.zoom[0], sheet.zoom[1], height, bands=True)
+        _stacked(ax, sheet, sheet.zoom[0], sheet.zoom[1], height, bands=True, kinds=kinds)
         bar_t = nice_bar(sheet.zoom[1] - sheet.zoom[0], fraction=0.15)
         _bars(ax, sheet.zoom[1] - bar_t, -(n - 1) * lane - 0.35, bar_t, bar_label(bar_t * 1000, "ms"), 0.0, "")
 
-        _section(fig, 0.02, 0.655, 0.415, f"4  EVENT STATS ({sheet.y_unit}): LOCAL VS GLOBAL, SEPARATELY")
         s = sheet.settings
-        fig.text(
-            0.655,
-            0.428,
-            f"local: one spine only, absent from shaft · global: a shaft among ≥ {s.global_rows} profiles "
-            f"within {s.coincidence_ms:g} ms · threshold {s.threshold_sd:g} SD",
-            size=5,
-            color=GREY,
-            ha="right",
-        )
+        if any(e.roles):
+            _section(fig, 0.02, 0.655, 0.415, f"4  EVENT STATS ({sheet.y_unit}): LOCAL VS GLOBAL, SEPARATELY")
+            rule = (
+                f"local: one spine only, absent from shaft · global: a shaft among ≥ {s.global_rows} profiles "
+                f"within {s.coincidence_ms:g} ms · threshold {s.threshold_sd:g} SD"
+            )
+        else:
+            _section(fig, 0.02, 0.655, 0.415, f"4  EVENT STATS ({sheet.y_unit}): ALL EVENTS")
+            rule = f"every peak past {s.threshold_sd:g} SD, {s.gap_ms:g} ms apart · no row has a role, so none is called local or global"
+        fig.text(0.655, 0.428, rule, size=5, color=GREY, ha="right")
         _section(fig, 0.67, 0.985, 0.415, "5  SPINE / SHAFT")
-        averages = [fig.add_axes((0.04 + i * 0.07, 0.115, 0.055, 0.255)) for i in range(2)]
+        width = 0.125 / len(kinds)
+        averages = [fig.add_axes((0.04 + i * 0.07, 0.115, width - 0.015 * (len(kinds) - 1), 0.255)) for i in range(len(kinds))]
         _label(fig, (0.04, 0.115, 0.055, 0.255), "H", "Event-trig. avg ± 95% CI")
-        for ax, kind in zip(averages, EVENT_KINDS):
-            for k in range(n):
-                if e.count[kind][k] == 0:
-                    continue
-                color = ROLE_COLORS[e.roles[k]]
-                ax.fill_between(e.lags_ms, e.mean[kind][k] - e.ci[kind][k], e.mean[kind][k] + e.ci[kind][k], color=color, alpha=0.2, lw=0)
-                ax.plot(e.lags_ms, e.mean[kind][k], color=color, lw=0.6)
-            ax.text(0.5, 0.97, f"{kind} events", color=KIND_COLORS[kind], weight="bold", ha="center", va="top", size=5.5, transform=ax.transAxes)
-            ax.set_xlabel("t from event (ms)")
-        averages[0].set_ylabel(sheet.y_unit)
-        averages[1].sharey(averages[0])
-        averages[1].tick_params(labelleft=False)
+        if not found:
+            for ax in averages:
+                _note(ax, no_events)
+        else:
+            for ax, kind in zip(averages, kinds):
+                for k in range(n):
+                    if e.count[kind][k] == 0:
+                        continue
+                    color = ROLE_COLORS[e.roles[k]]
+                    ax.fill_between(e.lags_ms, e.mean[kind][k] - e.ci[kind][k], e.mean[kind][k] + e.ci[kind][k], color=color, alpha=0.2, lw=0)
+                    ax.plot(e.lags_ms, e.mean[kind][k], color=color, lw=0.6)
+                ax.text(0.5, 0.97, f"{kind} events", color=KIND_COLORS[kind], weight="bold", ha="center", va="top", size=5.5, transform=ax.transAxes)
+                ax.set_xlabel("t from event (ms)")
+            averages[0].set_ylabel(sheet.y_unit)
+            for ax in averages[1:]:
+                ax.sharey(averages[0])
+                ax.tick_params(labelleft=False)
 
         rect = (0.185, 0.115, 0.27, 0.255)
-        _label(fig, rect, "I", "Per-profile summary (L = local, G = global)")
+        _label(fig, rect, "I", "Per-profile summary (L = local, G = global)" if any(e.roles) else "Per-profile summary, all events")
         ax = fig.add_axes(rect)
         ax.set_axis_off()
-        cells = np.full((n, 6, 2), np.nan)  ## (rows, n freq amp rise tau half-width, local global)
-        for j, kind in enumerate(EVENT_KINDS):
+        m = len(kinds)
+        cells = np.full((n, 6, m), np.nan)  ## (rows, n freq amp rise tau half-width, kinds)
+        for j, kind in enumerate(kinds):
             cells[:, 0, j] = e.count[kind]
             cells[:, 1, j] = e.count[kind] / duration
             cells[:, 2:, j] = e.kinetics[kind]
         names = ("n", "freq", "amp", "rise", "τ", "hw")
-        columns = ["ROI", *(f"{name}\n{kind[0].upper()}" for name in names for kind in EVENT_KINDS), "SNR", "FP\n(Hz)"]
+        columns = ["ROI", *(f"{name}\n{kind[0].upper()}" if m > 1 else name for name in names for kind in kinds), "SNR", "FP\n(Hz)"]
         text = [
-            [e.labels[k], *(_cell(cells[k, c, j]) for c in range(6) for j in range(2)), f"{e.snr[k]:.1f}", f"{e.fp_hz[k]:.2f}"]
+            [e.labels[k], *(_cell(cells[k, c, j]) for c in range(6) for j in range(m)), _cell(e.snr[k]), f"{e.fp_hz[k]:.2f}"]
             for k in range(n)
         ]
         for role in ("spine", "shaft"):
@@ -372,9 +396,9 @@ def summary_sheet(sheet: SummarySheet) -> Figure:
             if rows:
                 mean, sd = np.nanmean(cells[rows], axis=0), np.nanstd(cells[rows], axis=0)
                 text.append(
-                    [f"{role} μ±sd", *(_cell(mean[c, j], sd[c, j]) for c in range(6) for j in range(2)), _cell(np.nanmean(e.snr[rows]), np.nanstd(e.snr[rows])), _cell(np.nanmean(e.fp_hz[rows]), np.nanstd(e.fp_hz[rows]))]
+                    [f"{role} μ±sd", *(_cell(mean[c, j], sd[c, j]) for c in range(6) for j in range(m)), _cell(np.nanmean(e.snr[rows]), np.nanstd(e.snr[rows])), _cell(np.nanmean(e.fp_hz[rows]), np.nanstd(e.fp_hz[rows]))]
                 )
-        widths = [0.1, *([0.06] * 12), 0.08, 0.08]
+        widths = [0.1, *([0.12 / m] * 6 * m), 0.08, 0.08]
         table = ax.table(cellText=text, colLabels=columns, colWidths=widths, loc="upper left", cellLoc="center")
         table.auto_set_font_size(False)
         table.set_fontsize(4.2)
@@ -383,8 +407,8 @@ def summary_sheet(sheet: SummarySheet) -> Figure:
             cell.set_height(lines[r] / sum(lines))
             cell.set_linewidth(0.3)
             cell.set_edgecolor("#bfbfbf")
-            if 1 <= c <= 12:
-                cell.set_facecolor(FILL[EVENT_KINDS[(c - 1) % 2]])
+            if 1 <= c <= 6 * m:
+                cell.set_facecolor(FILL[kinds[(c - 1) % m]])
             if c == 0 and 1 <= r <= n:
                 cell.get_text().set_color(ROLE_COLORS[e.roles[r - 1]])
         ax.text(0.0, -0.02, "freq Hz · amp in " + sheet.y_unit + " · rise 10–90% ms · τ decay ms · hw half-width ms · FP: events of the trace turned over", size=4.5, color=GREY, va="top", transform=ax.transAxes)
@@ -392,97 +416,108 @@ def summary_sheet(sheet: SummarySheet) -> Figure:
         rect = (0.49, 0.28, 0.075, 0.09)
         _label(fig, rect, "J", "Freq & amp vs time")
         edges = np.append(e.bins_s, e.bins_s[-1] + BIN_S)
-        ax = fig.add_axes(rect)
-        for kind in EVENT_KINDS:
-            ax.stairs(e.rate[kind], edges, color=KIND_COLORS[kind], lw=0.5, label=kind if kind == "global" else "local (mean/spine)")
-        ax.set_ylabel("freq (Hz)")
-        ax.set_xticklabels([])
-        ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.06), ncol=1, handlelength=1.0)
-        ax = fig.add_axes((0.49, 0.115, 0.075, 0.1))
-        for kind in EVENT_KINDS:
-            ax.plot(e.bins_s + BIN_S / 2, e.bin_amplitude[kind], color=KIND_COLORS[kind], lw=0.5)
-        ax.set_ylabel(f"amp ({sheet.y_unit})")
-        ax.set_xlabel(f"time (s), {BIN_S:g} s bins")
+        rate_ax, amp_ax = fig.add_axes(rect), fig.add_axes((0.49, 0.115, 0.075, 0.1))
+        if not found:
+            _note(rate_ax, no_events)
+            amp_ax.set_axis_off()
+        else:
+            labels = {"local": "local (mean/spine)", "global": "global", ALL_EVENTS: "all (mean/row)"}
+            for kind in kinds:
+                rate_ax.stairs(e.rate[kind], edges, color=KIND_COLORS[kind], lw=0.5, label=labels[kind])
+                amp_ax.plot(e.bins_s + BIN_S / 2, e.bin_amplitude[kind], color=KIND_COLORS[kind], lw=0.5)
+            rate_ax.set_ylabel("freq (Hz)")
+            rate_ax.set_xticklabels([])
+            rate_ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.06), ncol=1, handlelength=1.0)
+            amp_ax.set_ylabel(f"amp ({sheet.y_unit})")
+            amp_ax.set_xlabel(f"time (s), {BIN_S:g} s bins")
 
         rect = (0.59, 0.115, 0.06, 0.255)
         _label(fig, rect, "K", "IEI")
         ax = fig.add_axes(rect)
-        for k in spines:
-            iei = np.sort(np.diff(e.times[k][e.kinds[k] == "local"]) * 1000)
-            if iei.size:
-                ax.plot(iei, np.arange(1, iei.size + 1) / iei.size, color=KIND_COLORS["local"], lw=0.5)
-        iei = np.sort(e.iei_ms["global"])
-        if iei.size:
-            ax.plot(iei, np.arange(1, iei.size + 1) / iei.size, color=KIND_COLORS["global"], lw=0.7)
-        ax.set_xscale("log")
-        ax.set_xlabel("IEI (ms)")
-        ax.set_ylabel("cum. frac.")
-
-        pairs = {e.pairs[p][r]: (f"P{p + 1}" if r == 0 else "") for p in range(len(e.pairs)) for r in (1, 0)}
-        rect = (0.68, 0.285, 0.09, 0.09)
-        _label(fig, rect, "L", "Ratio ROIs")
-        ax = fig.add_axes(rect)
-        if sheet.image is None or not e.pairs:
-            _note(ax, "no pairs" if sheet.image is not None else "no reference image")
+        if any(e.roles):
+            curves = [(np.diff(e.times[k][e.kinds[k] == "local"]), KIND_COLORS["local"], 0.5) for k in spines]
+            curves.append((e.iei_ms["global"] / 1000, KIND_COLORS["global"], 0.7))
         else:
-            _outlined(ax, sheet, sheet.view, pairs)
-        fig.text(0.725, 0.278, "spine vs its nearest shaft", size=4.5, color=GREY, ha="center", va="top")
-        ax = fig.add_axes((0.8, 0.285, 0.06, 0.09))
-        fig.text(0.83, 0.385, "ratio per pair: local vs global", size=5, ha="center")
-        twin = ax.twinx()
-        twin.spines["right"].set_visible(True)
-        for axes, kind, shift in ((ax, "local", -0.12), (twin, "global", 0.12)):
-            axes.plot(np.arange(len(e.pairs)) + shift, e.ratios[kind], "o", ms=2, color=KIND_COLORS[kind])
-            axes.margins(y=0.15)
-            axes.tick_params(axis="y", colors=KIND_COLORS[kind])
-        ax.set_xticks(range(len(e.pairs)), [f"P{p + 1}" for p in range(len(e.pairs))])
-        ax.set_xlim(-0.5, len(e.pairs) - 0.5)
-        ax.set_ylabel("spine / shaft amp")
-        ax = fig.add_axes((0.91, 0.285, 0.055, 0.09))
-        fig.text(0.9375, 0.385, f"ratio over time ({BIN_S:g} s bins)", size=5, ha="center")
-        twin = ax.twinx()
-        twin.spines["right"].set_visible(True)
-        for axes, kind in ((ax, "local"), (twin, "global")):
-            axes.stairs(e.ratio_bins[kind], edges, color=KIND_COLORS[kind], lw=0.5)
-            axes.tick_params(axis="y", colors=KIND_COLORS[kind])
-        ax.set_xlabel("time (s)")
-
-        rect = (0.68, 0.135, 0.055, 0.09)
-        _label(fig, rect, "M", "Local / global")
-        ax = fig.add_axes(rect)
-        bottom = np.zeros(len(spines))
-        for kind in EVENT_KINDS:
-            share = np.array([np.mean(e.kinds[k] == kind) if len(e.kinds[k]) else 0.0 for k in spines])
-            ax.bar(range(len(spines)), share, 0.7, bottom=bottom, color=KIND_COLORS[kind], label=kind)
-            bottom += share
-        ax.set_xticks(range(len(spines)), [e.labels[k] for k in spines], rotation=45, ha="right")
-        ax.set_ylim(0, 1)
-        ax.set_ylabel("frac. events")
-        ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.48), ncol=2, handlelength=0.8)
-
-        rect = (0.765, 0.135, 0.055, 0.09)
-        _label(fig, rect, "N", "Sp-sh xcorr")
-        ax = fig.add_axes(rect)
-        for kind in EVENT_KINDS:
-            ax.plot(e.xcorr_lags_ms, e.xcorr[kind], color=KIND_COLORS[kind], lw=0.6)
-        ax.axvline(0, color=GREY, lw=0.4, ls=":")
-        ax.set_xlabel("lag (ms)")
-        ax.set_ylabel("r")
-
-        rect = (0.86, 0.135, 0.05, 0.09)
-        _label(fig, rect, "O", "Local sync")
-        ax = fig.add_axes(rect)
-        distance = np.array([d for _, _, d, _ in e.sync], np.float64)
-        if not np.isfinite(distance).any():
-            _note(ax, "no traced dendrite")
+            curves = [(np.diff(e.times[k]), ROLE_COLORS[""], 0.5) for k in range(n)]
+        curves = [(np.sort(iei * 1000), color, lw) for iei, color, lw in curves if iei.size]
+        if not curves:
+            _note(ax, no_events)
         else:
-            ax.plot(distance, [s for *_, s in e.sync], "o", ms=2, color=KIND_COLORS["local"])
-            ax.set_xlabel("dist. along dend. (µm)")
-            ax.set_ylabel("local sync.")
+            for iei, color, lw in curves:
+                ax.plot(iei, np.arange(1, iei.size + 1) / iei.size, color=color, lw=lw)
+            ax.set_xscale("log")
+            ax.set_xlabel("IEI (ms)")
+            ax.set_ylabel("cum. frac.")
 
-        rect = (0.935, 0.135, 0.045, 0.09)
-        _label(fig, rect, "P", "Attenuation")
-        _note(fig.add_axes(rect), "neck length\nnot measured")
+        if not paired:
+            rect = (0.68, 0.135, 0.3, 0.24)
+            _note(fig.add_axes(rect), "L to P need a spine and a shaft:\nset each row's role in the dashboard's ROI table")
+        else:
+            pairs = {e.pairs[p][r]: (f"P{p + 1}" if r == 0 else "") for p in range(len(e.pairs)) for r in (1, 0)}
+            rect = (0.68, 0.285, 0.09, 0.09)
+            _label(fig, rect, "L", "Ratio ROIs")
+            ax = fig.add_axes(rect)
+            if sheet.image is None or not e.pairs:
+                _note(ax, "no pairs" if sheet.image is not None else "no reference image")
+            else:
+                _outlined(ax, sheet, sheet.view, pairs)
+            fig.text(0.725, 0.278, "spine vs its nearest shaft", size=4.5, color=GREY, ha="center", va="top")
+            ax = fig.add_axes((0.8, 0.285, 0.06, 0.09))
+            fig.text(0.83, 0.385, "ratio per pair: local vs global", size=5, ha="center")
+            twin = ax.twinx()
+            twin.spines["right"].set_visible(True)
+            for axes, kind, shift in ((ax, "local", -0.12), (twin, "global", 0.12)):
+                axes.plot(np.arange(len(e.pairs)) + shift, e.ratios[kind], "o", ms=2, color=KIND_COLORS[kind])
+                axes.margins(y=0.15)
+                axes.tick_params(axis="y", colors=KIND_COLORS[kind])
+            ax.set_xticks(range(len(e.pairs)), [f"P{p + 1}" for p in range(len(e.pairs))])
+            ax.set_xlim(-0.5, len(e.pairs) - 0.5)
+            ax.set_ylabel("spine / shaft amp")
+            ax = fig.add_axes((0.91, 0.285, 0.055, 0.09))
+            fig.text(0.9375, 0.385, f"ratio over time ({BIN_S:g} s bins)", size=5, ha="center")
+            twin = ax.twinx()
+            twin.spines["right"].set_visible(True)
+            for axes, kind in ((ax, "local"), (twin, "global")):
+                axes.stairs(e.ratio_bins[kind], edges, color=KIND_COLORS[kind], lw=0.5)
+                axes.tick_params(axis="y", colors=KIND_COLORS[kind])
+            ax.set_xlabel("time (s)")
+
+            rect = (0.68, 0.135, 0.055, 0.09)
+            _label(fig, rect, "M", "Local / global")
+            ax = fig.add_axes(rect)
+            bottom = np.zeros(len(spines))
+            for kind in EVENT_KINDS:
+                share = np.array([np.mean(e.kinds[k] == kind) if len(e.kinds[k]) else 0.0 for k in spines])
+                ax.bar(range(len(spines)), share, 0.7, bottom=bottom, color=KIND_COLORS[kind], label=kind)
+                bottom += share
+            ax.set_xticks(range(len(spines)), [e.labels[k] for k in spines], rotation=45, ha="right")
+            ax.set_ylim(0, 1)
+            ax.set_ylabel("frac. events")
+            ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.48), ncol=2, handlelength=0.8)
+
+            rect = (0.765, 0.135, 0.055, 0.09)
+            _label(fig, rect, "N", "Sp-sh xcorr")
+            ax = fig.add_axes(rect)
+            for kind in EVENT_KINDS:
+                ax.plot(e.xcorr_lags_ms, e.xcorr[kind], color=KIND_COLORS[kind], lw=0.6)
+            ax.axvline(0, color=GREY, lw=0.4, ls=":")
+            ax.set_xlabel("lag (ms)")
+            ax.set_ylabel("r")
+
+            rect = (0.86, 0.135, 0.05, 0.09)
+            _label(fig, rect, "O", "Local sync")
+            ax = fig.add_axes(rect)
+            distance = np.array([d for _, _, d, _ in e.sync], np.float64)
+            if not np.isfinite(distance).any():
+                _note(ax, "no traced dendrite")
+            else:
+                ax.plot(distance, [s for *_, s in e.sync], "o", ms=2, color=KIND_COLORS["local"])
+                ax.set_xlabel("dist. along dend. (µm)")
+                ax.set_ylabel("local sync.")
+
+            rect = (0.935, 0.135, 0.045, 0.09)
+            _label(fig, rect, "P", "Attenuation")
+            _note(fig.add_axes(rect), "neck length\nnot measured")
 
         fig.text(0.034, 0.055, "Notes / QC flags:", size=6.5, weight="bold", va="center")
         for i, flag in enumerate(QC_FLAGS):

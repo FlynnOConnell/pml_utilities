@@ -1692,7 +1692,12 @@ def curate(path, serve, host, port, channel):
     is_flag=True,
     help="Read the unit through the registration files in its ROI folder.",
 )
-def dashboard(path, unit, channel, registered):
+@click.option(
+    "--summary",
+    is_flag=True,
+    help="Write the summary sheet of each unit that ran its planned length (or --unit's) to its ROI folder without a window, then exit.",
+)
+def dashboard(path, unit, channel, registered, summary):
     """Trace figures of a .mesc unit's ROIs, for slides: each line's or
     patch's mean and every ROI drawn on it, as raw, dF/F or z-score through
     a filter, over windows you mark, exported as PNG, SVG, PDF and CSV.
@@ -1700,10 +1705,13 @@ def dashboard(path, unit, channel, registered):
     \b
       mbo dashboard D:/data/stan110/stan110_expt1.mesc
       mbo dashboard D:/data/stan110/stan110_expt1.mesc --unit MUnit_28
+      mbo dashboard D:/data/stan110/stan110_expt1.mesc --summary
     """
     from mbo_utilities.gui.dashboard_app import open_dashboard
 
-    open_dashboard(path, unit=unit, channel=channel, registered=registered)
+    app = open_dashboard(path, unit=unit, channel=channel, registered=registered, summary=summary)
+    for done_unit, message in app.summary_done:
+        click.echo(f"{done_unit}: {message}")
 
 
 @main.command("intan")
