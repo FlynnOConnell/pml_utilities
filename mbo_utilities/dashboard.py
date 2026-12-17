@@ -65,6 +65,7 @@ __all__ = [
     "ReadoutSettings",
     "DOMAIN_SOURCE",
     "EVENT_KINDS",
+    "ALL_EVENTS",
     "KIND_COLORS",
     "EventStats",
     "ROLES",
@@ -144,7 +145,8 @@ DOMAIN_SOURCE = "domains"  # a domain row's source; its lines are extra["lines"]
 PYRAMID_FACTOR = 4
 ROLES = ("spine", "shaft")
 EVENT_KINDS = ("local", "global")
-KIND_COLORS = {"local": "#ff9933", "global": "#9e66d9"}
+ALL_EVENTS = "all"  ## every event of a row before it is called local or global
+KIND_COLORS = {"local": "#ff9933", "global": "#9e66d9", ALL_EVENTS: "#4d4d4d"}
 BIN_S = 1.0
 CI_Z = 1.96
 
@@ -280,7 +282,7 @@ class EventStats:
     ``global_rows`` rows or more, ``other`` neither. Heights are in the direction
     of ``polarity``, so an event is a peak.
 
-    Per row and kind: the average around its events with the half-width of its
+    Per row and kind (and ``ALL_EVENTS``, every event of the row): the average around its events with the half-width of its
     95% CI, the number averaged, and the average's amplitude, 10 to 90% rise,
     decay time and half-width (``kinetics``, ms). ``pairs`` are each spine and
     the shaft nearest it; ``ratios`` the spine's mean height over the shaft's at
@@ -307,7 +309,7 @@ class EventStats:
     count: dict  ## kind: (n_rows,)
     kinetics: dict  ## kind: (n_rows, 4) amplitude, rise, decay, half-width
     bins_s: np.ndarray  ## (n_bins,) bin starts
-    rate: dict  ## kind: (n_bins,) Hz; global counts each event once, local is the mean over spines
+    rate: dict  ## kind: (n_bins,) Hz; global counts each event once, local and all are the mean over rows of the kind
     bin_amplitude: dict  ## kind: (n_bins,)
     iei_ms: dict  ## kind: intervals between a row's events, pooled; global between events
     pairs: list  ## (spine row, shaft row)
@@ -1024,11 +1026,13 @@ def compute_events(
     fp_hz = np.array([len(detect_events(y, fs, s.threshold_sd, s.gap_ms, -1)) for y in signed]) / duration
     n_lags = before + after + 1
     mean, ci, count, kinetics = {}, {}, {}, {}
-    for kind in EVENT_KINDS:
+    of_kind = {kind: [called == kind for called in kinds] for kind in EVENT_KINDS}
+    of_kind[ALL_EVENTS] = [np.ones(len(called), bool) for called in kinds]
+    for kind in of_kind:
         mean[kind], ci[kind] = np.zeros((n_rows, n_lags)), np.zeros((n_rows, n_lags))
         count[kind], kinetics[kind] = np.zeros(n_rows, np.int64), np.full((n_rows, 4), np.nan)
         for k in range(n_rows):
-            m, sem, n = triggered_average(signed[k : k + 1], events[k][kinds[k] == kind], before, after)
+            m, sem, n = triggered_average(signed[k : k + 1], events[k][of_kind[kind][k]], before, after)
             mean[kind][k], ci[kind][k], count[kind][k] = m[0], CI_Z * sem[0], n
             if n:
                 kinetics[kind][k] = waveform_kinetics(m[0], before, fs)
@@ -1042,11 +1046,12 @@ def compute_events(
         "local": np.mean([np.histogram(at[k][kinds[k] == "local"], edges)[0] for k in spines], axis=0) / BIN_S
         if spines.size
         else np.zeros(len(bins)),
+        ALL_EVENTS: np.mean([np.histogram(at[k], edges)[0] for k in range(n_rows)], axis=0) / BIN_S,
     }
     bin_amplitude = {}
-    for kind in EVENT_KINDS:
-        when = np.concatenate([at[k][kinds[k] == kind] for k in range(n_rows)] + [np.zeros(0)])
-        height = np.concatenate([amplitudes[k][kinds[k] == kind] for k in range(n_rows)] + [np.zeros(0)])
+    for kind in of_kind:
+        when = np.concatenate([at[k][of_kind[kind][k]] for k in range(n_rows)] + [np.zeros(0)])
+        height = np.concatenate([amplitudes[k][of_kind[kind][k]] for k in range(n_rows)] + [np.zeros(0)])
         kept = np.isfinite(height)
         n = np.histogram(when[kept], edges)[0]
         total = np.histogram(when[kept], edges, weights=height[kept])[0]
@@ -1054,6 +1059,7 @@ def compute_events(
     iei_ms = {
         "global": np.diff(global_starts) * 1000,
         "local": np.concatenate([np.diff(at[k][kinds[k] == "local"]) * 1000 for k in spines] + [np.zeros(0)]),
+        ALL_EVENTS: np.concatenate([np.diff(at[k]) * 1000 for k in range(n_rows)] + [np.zeros(0)]),
     }
     pairs = []
     if shafts.size and np.isfinite(positions[spines]).all() and np.isfinite(positions[shafts]).all():
