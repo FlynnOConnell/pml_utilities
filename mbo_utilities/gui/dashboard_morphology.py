@@ -102,6 +102,17 @@ def trace_stack(image: ReferenceImage, channel: int):
     return neurite_tracing.trace_volume(volume=np.asarray(stack[0, channel], np.float32), voxel_um=voxel_um, channel=channel)
 
 
+def route_stack(image: ReferenceImage, channel: int, soma: tuple) -> dict:
+    """Route from the soma to each ROI through one channel of a placed Z-stack's ridge filter, on a thread."""
+    from mbo_utilities.analysis import neurite_tracing
+
+    stack = image.stack
+    voxel_um = zstack_voxel_um(stack.filenames[0], stack.unit_key, stack.shape[-3:])
+    channel = min(channel, stack.shape[1] - 1)
+    ridge = neurite_tracing.ridge_volume(volume=np.asarray(stack[0, channel], np.float32))
+    return soma_distance.ridge_routes(ridge=ridge, voxel_um=voxel_um, soma=soma, records=image.records)
+
+
 def load_stacks(
     arr: MescArray, channel: int, stack_files
 ) -> tuple[list[ReferenceImage], list[StackPlacement]]:
@@ -179,6 +190,7 @@ class MorphologyMixin:
         self.morph_refused, self.morph_domains = [], {}
         self.soma_um, self._soma_seen, self.soma_note, self.soma_tree = {}, None, "", None
         self.soma_stack, self._soma_job, self._soma_traced = None, None, (None, None)
+        self.route_um, self._route_job, self._route_key = {}, None, None
         self.morph_note, self._morph_arr, self.motion = "", None, None
         self._morph_textures.clear()
         self._morph_pixels, self._morph_on = {}, None
@@ -240,6 +252,12 @@ class MorphologyMixin:
                 logger.error(self.soma_note)
             else:
                 self._soma_traced = (traced, future.result())
+        if self._route_job is not None and self._route_job[1].done():
+            (routed, future), self._route_job = self._route_job, None
+            if future.exception() is not None:
+                logger.error(f"no ridge routes: {future.exception()}")
+            elif routed == self._route_key:
+                self.route_um = {roi: length for roi, (length, _route) in future.result().items()}
         images = sorted((im for im in self.morph_images.values() if im.stack is not None), key=_trust, reverse=True)
         traces = []
         for image in images:
@@ -282,6 +300,10 @@ class MorphologyMixin:
                 return
             trace = dataclasses.replace(trace, soma=soma)
             self.soma_note = "soma distances are of an automatic trace, not checked"
+        route_key = (image.key, self.channel, tuple(trace.soma))
+        if route_key != self._route_key:
+            self._route_key, self.route_um = route_key, {}
+            self._route_job = (route_key, self._morpher.submit(route_stack, image, self.channel, trace.soma))
         tree = soma_distance.soma_tree(trace=trace)
         found = soma_distance.rois_on_cell(tree=tree, voxel_um=trace.voxel_um, records=image.records)
         ## (distance from the soma, gap to the tree, point of the tree)

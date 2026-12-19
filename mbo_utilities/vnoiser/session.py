@@ -142,12 +142,17 @@ class CurationSession:
         if {"dff", "raw"} & set(found.traces):
             self.raw = events_positive_dff(arr, unit, roi)
         if "zscore" in found.traces:
-            denoiser = VnoiserSettings.from_provenance(arr.results.provenance).denoiser
+            denoiser = (
+                VnoiserSettings.from_provenance(arr.results.provenance)
+                .at_fs(found.fs)
+                .denoiser
+            )
             noise = process_domain(
                 -np.asarray(arr.trace(roi, "zscore", unit), dtype=float),
                 found.fs,
                 denoiser=denoiser.factory(found.fs),
                 detect=False,
+                full_baseline=denoiser.full_baseline,
             ).trace
             self.noise = (
                 lowpass_trace(noise, found.fs, cutoff_hz=self.dash.slow_cutoff_hz)

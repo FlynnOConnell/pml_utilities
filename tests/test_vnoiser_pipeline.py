@@ -109,8 +109,9 @@ def test_settings_roundtrip_and_defaults_are_the_archives():
         ).dfof.sigma_dfof
         == 10
     )
-    model = VnoiserSettings().denoiser.factory(1000.0)
-    upstream = model.upstream(1000.0)
+    fs = VnoiserSettings().runtime.reference_fs
+    model = VnoiserSettings().denoiser.factory(fs)
+    upstream = model.upstream(fs)
     assert model.describe() == upstream.describe()
     assert VnoiserSettings().events.config().distance_samples == 3
 
@@ -1486,3 +1487,12 @@ def test_every_setting_has_a_hint_and_a_place_in_the_parameters_popup():
         assert fields - HIDDEN == {p for p in placed if p[0] == group} - {POLARITY}
     assert POLARITY in placed and POLARITY_DEFAULT == POLARITIES[0] == settings.polarity
     assert set(HINTS["runtime"]["output_format"].choices) == set(OUTPUT_FORMATS)
+
+
+def test_at_fs_scales_the_envelope_smoothing_and_reference_rate_keeps_samples():
+    settings = VnoiserSettings()
+    scaled = settings.at_fs(2777.78)
+    assert scaled.denoiser.smooth_windows == (107, 55, 29)
+    assert scaled.denoiser.factory(2777.78).cfg_reducer.smooth_windows_fs == 2777.78
+    settings.runtime.reference_fs = 2777.78
+    assert settings.at_fs(2777.78).denoiser.smooth_windows == (41, 21, 11)

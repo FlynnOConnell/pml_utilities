@@ -2,6 +2,7 @@
 
 ``mbo stack-annotate`` marks the soma and edits the paths; the dashboard reads the saved trace and
 shows each ROI's distance. Both call the two functions here, so the two never disagree.
+``ridge_routes`` is the second method: the cheapest route through the ridge-filtered stack, with no trace.
 """
 
 from __future__ import annotations
@@ -12,10 +13,13 @@ import numpy as np
 import scipy.sparse
 import scipy.sparse.csgraph
 import scipy.spatial
+import skimage.graph
 
 from mbo_utilities.annotation.neurite_trace import Trace, _path_voxels
 
 MAX_GAP_UM = 5.0  ## an ROI farther than this from the soma's tree is off the cell and gets no distance
+RIDGE_QUANTILE = 0.999  ## the ridge is scaled to this quantile before it becomes a cost
+RIDGE_EPS = 0.01  ## floor of the scaled ridge: a voxel off every neurite costs 1 / RIDGE_EPS per um
 
 
 @dataclass
@@ -142,3 +146,41 @@ def soma_of_scan(records: list, domains: dict) -> tuple | None:
         if domains.get(record["roi"], "").lower() == "soma"
     ]
     return tuple(float(v) for v in np.mean(middles, axis=0)) if middles else None
+
+
+def ridge_routes(ridge: np.ndarray, voxel_um: tuple, soma: tuple, records: list) -> dict:
+    """
+    Route from the soma to each ROI along the cheapest path through the ridge-filtered stack, the way SNT's tracer joins two clicks.
+
+    A voxel costs 1 / (ridge + ``RIDGE_EPS``) per um, the ridge scaled to its ``RIDGE_QUANTILE``. No trace or skeleton
+    is needed, so an ROI the skeleton leaves off the cell still gets a distance. The length sums the unsmoothed voxel
+    steps, as SNT sums its paths.
+
+    Parameters
+    ----------
+    ridge : np.ndarray
+        ``neurite_tracing.ridge_volume`` of the stack. Shape (Z, Y, X).
+    voxel_um : tuple
+        The stack's voxel size (dz, dy, dx).
+    soma : tuple
+        (z, y, x) in voxels: the trace's soma or ``soma_of_scan``.
+    records : list
+        ``mesc_geometry.image_overlays`` of the scan on the stack. Each ROI's route ends at the middle of its outline.
+
+    Returns
+    -------
+    dict
+        ROI index -> (length in um, route (n_points, 3) z, y, x in voxels).
+    """
+    voxel_um = np.asarray(voxel_um, np.float64)
+    costs = 1.0 / (np.clip(ridge / np.quantile(ridge, RIDGE_QUANTILE), 0.0, 1.0) + RIDGE_EPS)
+    last = np.array(costs.shape) - 1
+    mcp = skimage.graph.MCP_Geometric(costs, sampling=tuple(voxel_um))
+    mcp.find_costs([tuple(int(v) for v in np.clip(np.round(soma), 0, last))])
+    found = {}
+    for record in records:
+        ## NOTE: image_overlays counts a pixel from its corner and gives (column, row)
+        middle = (record["slice"], *(np.asarray(record["pixels"], np.float64).mean(axis=0)[::-1] - 0.5))
+        route = np.asarray(mcp.traceback(tuple(int(v) for v in np.clip(np.round(middle), 0, last))), np.float64)
+        found[record["roi"]] = (float(np.linalg.norm(np.diff(route * voxel_um, axis=0), axis=1).sum()), route)
+    return found

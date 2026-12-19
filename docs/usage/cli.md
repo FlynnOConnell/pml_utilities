@@ -514,8 +514,11 @@ table's **soma (um)** column is each line's distance from the soma along the tra
 of a Z-stack the scan sits in, a group's the mean of its lines. A trace saved in
 `mbo stack-annotate` with a soma marked is used as it is, and again each time it is
 saved. Without one the dashboard traces the stack itself (about 10 s, nothing
-written) and puts the soma on the ROIs of the group named `soma`. **edit trace**
-opens the stack in `mbo stack-annotate` with the scan on it.
+written) and puts the soma on the ROIs of the group named `soma`. The **route (um)**
+column measures from the same soma along the cheapest route through the stack's
+ridge filter, the way SNT traces between two clicks; it needs no trace, so ROIs the
+trace leaves off the cell get one too. **edit trace** opens the stack in
+`mbo stack-annotate` with the scan on it.
 
 ## Real time
 

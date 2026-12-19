@@ -100,13 +100,18 @@ def skeleton_steps(
         ``ridge`` float, ``levels`` ``(low, high)``, ``mask_hysteresis`` and ``mask`` (small pieces dropped)
         and ``skeleton`` bool, each volume shape (Z, Y, X).
     """
-    ## NOTE: per plane, because the plane spacing (3 um on the stacks this was made on) is wider than any neurite
-    ridge = np.stack([skimage.filters.sato(plane, sigmas=sigmas_px, black_ridges=False) for plane in volume])
+    ridge = ridge_volume(volume=volume, sigmas_px=sigmas_px)
     low, high = np.quantile(ridge, quantiles_hysteresis)
     mask_hysteresis = skimage.filters.apply_hysteresis_threshold(ridge, low, high)
     mask = skimage.morphology.remove_small_objects(mask_hysteresis, max_size=n_voxels_min, connectivity=3)
     skeleton = skimage.morphology.skeletonize(mask).astype(bool)
     return {"ridge": ridge, "levels": (low, high), "mask_hysteresis": mask_hysteresis, "mask": mask, "skeleton": skeleton}
+
+
+def ridge_volume(volume: np.ndarray, sigmas_px: tuple = SIGMAS_PX) -> np.ndarray:
+    """Sato ridge filter of one channel of a stack, plane by plane. Shape (Z, Y, X)."""
+    ## NOTE: per plane, because the plane spacing (3 um on the stacks this was made on) is wider than any neurite
+    return np.stack([skimage.filters.sato(plane, sigmas=sigmas_px, black_ridges=False) for plane in volume])
 
 
 def trace_of_skeleton(skeleton: np.ndarray, voxel_um: tuple, channel: int, link_distance_um: float = LINK_DISTANCE_UM) -> Trace:
