@@ -826,7 +826,7 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         if self.roi_sort is None:
             return rows
         column, ascending = self.roi_sort
-        keys = (natural_key, row_length, self._soma_sort_key, self._role, row_source)
+        keys = (natural_key, row_length, self._soma_sort_key, self._route_sort_key, self._role, row_source)
         return sorted(rows, key=keys[column], reverse=not ascending)
 
     def _soma_distance(self, row) -> float | None:
@@ -840,6 +840,15 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
 
     def _soma_sort_key(self, row) -> float:
         distance = self._soma_distance(row)
+        return np.inf if distance is None else distance
+
+    def _route_distance(self, row) -> float | None:
+        """Length of the ridge route from the soma: a line's own, a group's mean over its lines, None without one."""
+        routes = [self.route_um[k] for k in self._row_lines(row) if k in self.route_um]
+        return float(np.mean(routes)) if routes else None
+
+    def _route_sort_key(self, row) -> float:
+        distance = self._route_distance(row)
         return np.inf if distance is None else distance
 
     def _role(self, row) -> str:
@@ -880,12 +889,13 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
             | imgui.TableFlags_.sortable
             | imgui.TableFlags_.sort_tristate
         )
-        if not imgui.begin_table("##rois", 5, flags):
+        if not imgui.begin_table("##rois", 6, flags):
             return
         imgui.table_setup_scroll_freeze(0, 1)
         imgui.table_setup_column("ROI", imgui.TableColumnFlags_.width_stretch)
         imgui.table_setup_column("um", imgui.TableColumnFlags_.width_fixed)
         imgui.table_setup_column("soma (um)", imgui.TableColumnFlags_.width_fixed)
+        imgui.table_setup_column("route (um)", imgui.TableColumnFlags_.width_fixed)
         imgui.table_setup_column("role", imgui.TableColumnFlags_.width_fixed)
         imgui.table_setup_column("source", imgui.TableColumnFlags_.width_fixed)
         imgui.table_headers_row()
@@ -974,6 +984,11 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
             imgui.text_disabled("off cell")
             gaps = ", ".join(f"{self.soma_um[k][1]:.0f}" for k in lines if k in self.soma_um)
             imgui.set_item_tooltip(f"{gaps} um from the traced cell: edit the trace in mbo stack-annotate")
+        imgui.table_next_column()
+        route = self._route_distance(row)
+        if route is not None:
+            imgui.text(f"{route:.0f}")
+            imgui.set_item_tooltip("cheapest route from the soma through the Z-stack's ridge filter, as SNT traces")
         imgui.table_next_column()
         options = ("", *ROLES)
         role = self.roles.get(role_key(row), "")
