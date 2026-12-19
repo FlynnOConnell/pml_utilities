@@ -2167,6 +2167,10 @@ class VnoiserPipelineWidget(PipelineWidget):
         elif isinstance(value, int):
             imgui.set_next_item_width(width)
             changed, new = imgui.input_int(path, value, 0, 0)
+        elif isinstance(value, (tuple, list)) and all(isinstance(v, int) for v in value):
+            imgui.set_next_item_width(width * len(value) * 0.55)
+            changed, windows = imgui.input_int3(path, [int(v) for v in value])
+            new = tuple(int(v) for v in windows)
         elif isinstance(value, (tuple, list)):
             imgui.set_next_item_width(width * len(value) * 0.55)
             changed, levels = imgui.input_float4(

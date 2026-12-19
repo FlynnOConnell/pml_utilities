@@ -115,6 +115,10 @@ class VnoiserDenoiserSettings:
     n_subclusters: int = 10
     slow_upthres: float = 2.0
     fast_upthres: float = 2.5
+    # band-envelope smoothing in samples at runtime.reference_fs, slow / mid / fast bands
+    smooth_windows: tuple = (41, 21, 11)
+    # add the whole 1 Hz baseline to the final trace (stan110_expt1's PF) instead of its first sample (stan112_expt12's)
+    full_baseline: bool = False
 
     def factory(self, fs: float) -> Denoiser:
         """The denoiser for one domain at ``fs``; ``run_pipeline``'s ``denoiser_factory``."""
@@ -136,6 +140,8 @@ class VnoiserDenoiserSettings:
                 slow_upthres=float(self.slow_upthres),
                 fast_upthres=float(self.fast_upthres),
                 complex_bands=bool(self.complex_bands),
+                smooth_windows=tuple(int(w) for w in self.smooth_windows),
+                smooth_windows_fs=float(fs),
             ),
             cfg_thres=thresConfig(
                 thres_type=self.thres_type,
@@ -237,7 +243,8 @@ class VnoiserSettings:
 
     def at_fs(self, fs: float) -> VnoiserSettings:
         """A copy for scans at ``fs`` Hz: the parameters counted in samples
-        (the dF/F sigmas, start-up samples, wavelet scales and peak spacing)
+        (the dF/F sigmas, start-up samples, wavelet scales, envelope smoothing
+        and peak spacing)
         are scaled by ``fs / runtime.reference_fs`` so they keep the
         archive's durations, and the peak band-pass is capped below Nyquist.
         The copy's ``reference_fs`` is ``fs``, so applying it again changes
@@ -255,6 +262,9 @@ class VnoiserSettings:
             out.denoiser.scale_max = max(
                 out.denoiser.scale_min, float(self.denoiser.scale_max) * k
             )
+            out.denoiser.smooth_windows = tuple(
+                max(3, int(round(w * k)) | 1) for w in self.denoiser.smooth_windows
+            )
             out.events.distance_samples = max(
                 1, int(round(self.events.distance_samples * k))
             )
@@ -267,6 +277,7 @@ class VnoiserSettings:
     def to_dict(self) -> dict:
         d = asdict(self)
         d["denoiser"]["soft_levels"] = list(d["denoiser"]["soft_levels"])
+        d["denoiser"]["smooth_windows"] = list(d["denoiser"]["smooth_windows"])
         return d
 
     @classmethod

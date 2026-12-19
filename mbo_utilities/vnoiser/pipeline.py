@@ -863,6 +863,7 @@ def run_vnoiser_pipeline(
                     spike_cfg=spike_cfg,
                     detect=detect,
                     keep_cwt=save_cwt,
+                    full_baseline=settings.denoiser.full_baseline,
                 )
                 writer.add_domain(sid, name, result)
                 rows.append(result.trace)

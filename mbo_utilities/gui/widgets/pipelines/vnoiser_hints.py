@@ -200,7 +200,7 @@ HINTS: dict[str, dict[str, Hint]] = {
         "scale_max": Hint("Scale max", "Largest wavelet scale in samples.", fmt="%.0f"),
         "lp_cutoff_hz": Hint(
             "Cutoff (Hz)",
-            "FIR low-pass of the z-score saved as lp_FIR1Hz; not added to the curated trace.",
+            "FIR low-pass of the z-score saved as lp_FIR1Hz; added to the curated trace with Add 1 Hz baseline.",
             fmt="%.1f",
         ),
         "fir_window_ms": Hint(
@@ -219,6 +219,16 @@ HINTS: dict[str, dict[str, Hint]] = {
             "An event window opens at this many SD for bands at or above 30 Hz.",
             "advanced",
             fmt="%.2f",
+        ),
+        "smooth_windows": Hint(
+            "Envelope smoothing (samples)",
+            "Smoothing of the slow, mid and fast band envelopes at the reference rate.",
+            "advanced",
+        ),
+        "full_baseline": Hint(
+            "Add 1 Hz baseline",
+            "Add the whole 1 Hz baseline to the curated trace. Off matches stan112_expt12, on stan110_expt1.",
+            "stable",
         ),
         "n_subclusters": Hint(
             "Bands", "Frequency bands reconstructed.", "advanced", lo=1
@@ -354,13 +364,21 @@ COLUMNS = (
             ("Event mask", "denoiser", ("thres_type", "soft_levels", "hard_floor")),
             ("Wavelet", "denoiser", ("n_scales", "scale_min", "scale_max")),
             ("Baseline filter", "denoiser", ("lp_cutoff_hz", "fir_window_ms")),
-            ("Event windows", "denoiser", ("slow_upthres", "fast_upthres")),
+            (
+                "Event windows",
+                "denoiser",
+                ("slow_upthres", "fast_upthres", "smooth_windows"),
+            ),
             (
                 "Clustering",
                 "denoiser",
                 ("n_subclusters", "n_components", "n_comp_clu", "n_clusters"),
             ),
-            ("Archive", "denoiser", ("complex_bands", "fir_odd_taps")),
+            (
+                "Archive",
+                "denoiser",
+                ("complex_bands", "fir_odd_taps", "full_baseline"),
+            ),
         ),
     ),
     (
