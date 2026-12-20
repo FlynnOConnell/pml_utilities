@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import logging
+import pickle
 import traceback
 
 import numpy as np
@@ -254,15 +255,20 @@ class TestSession:
     def test_export_writes_the_run_tables_beside_the_labels(self, run_path):
         import csv
 
-        from mbo_utilities.annotation.slow_fast import TABLE_FILES, export_run_tables
+        from mbo_utilities.annotation.slow_fast import (
+            ARCHIVE_FILE,
+            TABLE_FILES,
+            export_run_tables,
+        )
         from mbo_utilities.results import ResultsArray
 
         session = _session(run_path)
         session.select(0)
         session.set_label("yes")
         paths = export_run_tables(ResultsArray(run_path, source=False))
-        assert paths == [run_path / ".curation" / name for name in TABLE_FILES.values()]
-        recordings, slow, fast = (list(csv.DictReader(p.open())) for p in paths)
+        folder = run_path / ".curation"
+        assert paths == [folder / name for name in (*TABLE_FILES.values(), ARCHIVE_FILE)]
+        recordings, slow, fast = (list(csv.DictReader(p.open())) for p in paths[:3])
         assert [r["recording_id"] for r in recordings] == [RID]
         assert recordings[0]["block"] == "1"
         assert recordings[0]["scan_labels"] == "New env;Reward switch"
@@ -278,6 +284,7 @@ class TestSession:
     def test_slow_events_are_labeled_apart_from_the_fast_peaks(self, run_path):
         import csv
 
+        from mbo_utilities.analysis.slow_fast import SLOW_COLUMNS
         from mbo_utilities.annotation.slow_fast import export_tables
 
         session = _session(run_path)
@@ -297,11 +304,20 @@ class TestSession:
         assert reloaded.counts()[1] == 1
         recordings, slow, fast = (
             list(csv.DictReader(p.open()))
-            for p in export_tables([reloaded], run_path / "out")
+            for p in export_tables([reloaded], run_path / "out")[:3]
         )
         assert recordings[0]["yes"] == "1" and recordings[0]["slow_no"] == "1"
         assert [r["label"] for r in slow].count("no") == 1
         assert [r["label"] for r in fast].count("yes") == 1
+        with (run_path / "out" / "detected_slow_fast_raw_slow3sd.pkl").open("rb") as fh:
+            archive = pickle.load(fh)
+        kept = archive["10"]["soma"]
+        rejected = int(np.flatnonzero(np.array([r["label"] for r in slow]) == "no")[0])
+        assert len(kept["slow"]) == session.events.n_slow - 1 and not kept["excluded"]
+        assert list(kept["slow"].columns) == list(SLOW_COLUMNS)
+        n_fast_rejected = int(session.events.slow["n_fast"][rejected])
+        assert len(kept["fast"]) == session.events.n_fast - n_fast_rejected
+        assert kept["fast"]["slow_id"].max() < len(kept["slow"])
 
     def test_an_excluded_trace_exports_without_events(self, run_path, tmp_path):
         import csv
@@ -312,7 +328,7 @@ class TestSession:
         session.set_excluded(True)
         recordings, slow, fast = (
             list(csv.DictReader(p.open()))
-            for p in export_tables([session], tmp_path / "out")
+            for p in export_tables([session], tmp_path / "out")[:3]
         )
         assert recordings[0]["excluded"] == "True" and recordings[0]["n_fast"] == "0"
         assert slow == [] and fast == []

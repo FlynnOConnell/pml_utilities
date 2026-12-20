@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import csv
 import json
+import pickle
 from dataclasses import asdict, replace
 from pathlib import Path
 
@@ -43,6 +44,7 @@ from mbo_utilities.results import (
 )
 
 __all__ = [
+    "ARCHIVE_FILE",
     "CURATION_FILE",
     "LABEL_RGBA",
     "MODE",
@@ -68,6 +70,8 @@ TABLE_FILES = {
     "slow": "slow_fast_slow.csv",
     "fast": "slow_fast_fast.csv",
 }
+# the pickle the CA1 notebooks read from a session's event_detection/ folder
+ARCHIVE_FILE = "detected_slow_fast_raw_slow3sd.pkl"
 LABELS = ("yes", "no", "unlabeled")
 # what the candidates are: the fast peaks or the slow events
 TARGETS = ("fast", "slow")
@@ -506,7 +510,8 @@ class SlowFastSession:
 
 
 def export_tables(sessions, folder) -> list[Path]:
-    """Write loaded sessions' tables as three CSVs in ``folder`` (:data:`TABLE_FILES`).
+    """Write loaded sessions' tables as three CSVs in ``folder`` (:data:`TABLE_FILES`)
+    and the original script's pickle (:func:`write_archive_pickle`).
 
     ``recordings`` has one row per trace (block, its scan's labels, excluded,
     counts, noise, d', the bumps below baseline and the confidence, settings), ``slow`` and ``fast`` one row per event, keyed
@@ -595,7 +600,41 @@ def export_tables(sessions, folder) -> list[Path]:
             writer.writeheader()
             writer.writerows(rows)
         paths.append(path)
+    paths.append(write_archive_pickle(sessions, folder / ARCHIVE_FILE))
     return paths
+
+
+def write_archive_pickle(sessions, path) -> Path:
+    """Write the detection as the original script's pickle, without the events labeled no.
+
+    ``{scan: {domain: {"slow": DataFrame, "fast": DataFrame, "excluded": bool}}}``
+    with the script's columns; a fast peak inside a slow event labeled no goes
+    with it, and ``slow_id`` counts the slow events kept.
+    """
+    import pandas as pd
+
+    archive: dict = {}
+    for session in sessions:
+        slow, fast = session.tables()
+        slow_kept = slow["label"] != "no"
+        fast_kept = (fast["label"] != "no") & np.isin(
+            fast["slow_id"], slow["slow_id"][slow_kept]
+        )
+        slow_ids_new = np.cumsum(slow_kept) - 1
+        fast_out = {k: fast[k][fast_kept] for k in FAST_COLUMNS}
+        fast_out["slow_id"] = slow_ids_new[fast_out["slow_id"]]
+        scan, _, domain = session.recording_id.partition("/")
+        archive.setdefault(scan.removeprefix("scan="), {})[
+            domain.removeprefix("domain=")
+        ] = {
+            "slow": pd.DataFrame({k: slow[k][slow_kept] for k in SLOW_COLUMNS}),
+            "fast": pd.DataFrame(fast_out),
+            "excluded": session.excluded,
+        }
+    path = Path(path)
+    with path.open("wb") as fh:
+        pickle.dump(archive, fh)
+    return path
 
 
 def export_run_tables(

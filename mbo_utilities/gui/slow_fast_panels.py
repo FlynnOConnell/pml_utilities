@@ -286,7 +286,7 @@ class SlowFastPanelsMixin:
             ).start()
         imgui.end_disabled()
         set_tooltip(
-            "three CSVs beside the curation file: the whole run, else the traces opened here",
+            "three CSVs and detected_slow_fast_raw_slow3sd.pkl beside the curation file: the whole run, else the traces opened here",
             show_mark=False,
         )
 
