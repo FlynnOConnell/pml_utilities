@@ -80,6 +80,7 @@ KEYBINDS = (
     ),
     ("scroll", "zoom (shift: x only, alt: y only); drag pans; double-click fits"),
     ("m", "switch method: vnoiser / slow + fast, on the same trace"),
+    ("s", "slow + fast: label the slow events / the fast peaks"),
     ("c", "compare: the other method's events as faint lines over the trace"),
     ("h", "the vnoiser guide"),
     ("k", "this list"),

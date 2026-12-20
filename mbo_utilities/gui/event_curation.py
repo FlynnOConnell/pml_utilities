@@ -324,6 +324,8 @@ class EventCurationWidget(SlowFastPanelsMixin):
         self._vnoiser_mode = "fast"
         self.slow_cutoff_hz = 40.0
         self.slow_fast_settings = SlowFastSettings()
+        # slow + fast: what every trace's candidates are, the fast peaks or the slow events
+        self.slow_fast_target = "fast"
         self._exporting = False  # slow / fast tables being written
         self.compare = False
         self.catalog: list[Recording] = []
@@ -419,7 +421,11 @@ class EventCurationWidget(SlowFastPanelsMixin):
         if (self.mode, self.current) in self._busy:
             return None
         session = self.session
-        return session if session is not None and session.loaded else None
+        if session is None or not session.loaded:
+            return None
+        if session.mode == SLOW_FAST:
+            session.set_target(self.slow_fast_target)
+        return session
 
     def in_scope(self, rec: Recording) -> bool:
         """True when the host shows this recording (see ``scope``) and it is in a block of ``label_filter``."""
@@ -916,7 +922,12 @@ class EventCurationWidget(SlowFastPanelsMixin):
         if imgui.is_key_pressed(imgui.Key.c, False):
             self.compare = not self.compare
         session = self._ready()
-        if session is None or not session.n:
+        if session is None:
+            return
+        if session.mode == SLOW_FAST and imgui.is_key_pressed(imgui.Key.s, False):
+            self.slow_fast_target = "fast" if session.target == "slow" else "slow"
+            session.set_target(self.slow_fast_target)
+        if not session.n:
             return
         if imgui.is_key_pressed(imgui.Key.y, False):
             session.set_label("yes")

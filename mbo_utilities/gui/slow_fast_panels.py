@@ -2,7 +2,8 @@
 
 :class:`SlowFastPanelsMixin` is drawn by
 :class:`~mbo_utilities.gui.event_curation.EventCurationWidget` while its
-method is ``slow_fast``: the trace with its slow events and fast peaks (A),
+method is ``slow_fast``: the trace with its slow events and fast peaks (A), either of which
+is labeled,
 the detection card (A1 to A3), and the Decision tab's event, detection and
 files sections, where **export tables** writes the detection's CSVs beside the
 labels. The rules are
@@ -22,6 +23,7 @@ from mbo_utilities.analysis.slow_fast import SlowFastSettings
 from mbo_utilities.annotation.slow_fast import (
     MODE,
     SLOW_SD_RANGE,
+    TARGETS,
     export_run_tables,
     export_tables,
 )
@@ -185,15 +187,25 @@ class SlowFastPanelsMixin:
         session.set_settings(**{name: float(value)})
 
     def _draw_slow_fast_event(self, session) -> None:
+        for target, name in zip(TARGETS, ("fast peaks", "slow events"), strict=True):
+            if target != TARGETS[0]:
+                imgui.same_line(0, em(0.8))
+            if imgui.radio_button(f"{name}##sf_target", session.target == target):
+                self.slow_fast_target = target
+                session.set_target(target)
+        set_tooltip("what y / n label (s)", show_mark=False)
         if not session.n:
             imgui.text_disabled(
                 "Trace excluded."
                 if session.excluded
+                else "No slow events."
+                if session.target == "slow"
                 else "No fast peaks inside slow events."
             )
             return
         info = session.event_info(session.current)
-        imgui.text(f"peak {info['index'] + 1}/{session.n}")
+        kind = "slow event" if session.target == "slow" else "peak"
+        imgui.text(f"{kind} {info['index'] + 1}/{session.n}")
         imgui.text("label: ")
         imgui.same_line(0, 0)
         imgui.text_colored(
@@ -202,6 +214,14 @@ class SlowFastPanelsMixin:
         imgui.push_style_color(
             imgui.Col_.text, imgui.get_style_color_vec4(imgui.Col_.text_disabled)
         )
+        if session.target == "slow":
+            imgui.text_wrapped(
+                f"{info['slow_start_s']:.3f}-{info['slow_end_s']:.3f} s · "
+                f"{info['slow_duration_ms']:.0f} ms · peak {info['slow_amplitude_sd']:.1f} SD · "
+                f"{info['slow_n_fast']} fast"
+            )
+            imgui.pop_style_color()
+            return
         imgui.text_wrapped(
             f"time {info['time_s']:.3f} s · amplitude {info['amplitude']:.4f} · "
             f"prominence {info['prominence_noise']:.1f} noise · width {info['width_ms']:.2f} ms"
@@ -245,7 +265,8 @@ class SlowFastPanelsMixin:
 
     def _draw_slow_fast_files(self, session) -> None:
         yes, no, unlabeled = session.counts()
-        imgui.text_disabled(f"yes {yes} · no {no} · unlabeled {unlabeled}")
+        kind = "slow events" if session.target == "slow" else "fast peaks"
+        imgui.text_disabled(f"{kind}: yes {yes} · no {no} · unlabeled {unlabeled}")
         imgui.text_disabled(
             f"{session.events.n_slow} slow events · {session.n} fast peaks"
         )
@@ -265,7 +286,7 @@ class SlowFastPanelsMixin:
             ).start()
         imgui.end_disabled()
         set_tooltip(
-            "three CSVs beside the curation file: the whole run, else the traces opened here",
+            "three CSVs and detected_slow_fast_raw_slow3sd.pkl beside the curation file: the whole run, else the traces opened here",
             show_mark=False,
         )
 
