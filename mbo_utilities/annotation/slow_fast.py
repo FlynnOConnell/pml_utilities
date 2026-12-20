@@ -1,12 +1,13 @@
-"""Curation of one trace's fast peaks, found by the slow / fast detector.
+"""Curation of one trace's slow events and fast peaks, found by the slow / fast detector.
 
 The second curation method beside vnoiser's (``vnoiser.session``): the
-candidates are the fast peaks :func:`~mbo_utilities.analysis.slow_fast.detect_slow_fast`
-finds inside slow events, each labeled yes or no by hand; there are no auto
-calls. Labels are keyed by a peak's sample index, so they survive a change of
-settings wherever the same peak is found again. One JSON file per curation
+candidates are the slow events or the fast peaks inside them that
+:func:`~mbo_utilities.analysis.slow_fast.detect_slow_fast` finds (``target``),
+each labeled yes or no by hand; there are no auto calls. Labels are keyed by
+the sample of a fast peak or a slow event's peak, so they survive a change of
+settings wherever the same event is found again. One JSON file per curation
 folder, ``.curation/slow_fast_curation.json``, holds every recording's
-settings, labels and whether the trace is excluded; :func:`export_tables`
+settings, both sets of labels and whether the trace is excluded; :func:`export_tables`
 writes the detection's tables beside it as CSV. Needs neither vnoiser nor a
 GUI.
 """
@@ -46,6 +47,7 @@ __all__ = [
     "LABEL_RGBA",
     "MODE",
     "TABLE_FILES",
+    "TARGETS",
     "SlowFastSession",
     "curated_trace",
     "events_positive_dff",
@@ -67,6 +69,8 @@ TABLE_FILES = {
     "fast": "slow_fast_fast.csv",
 }
 LABELS = ("yes", "no", "unlabeled")
+# what the candidates are: the fast peaks or the slow events
+TARGETS = ("fast", "slow")
 VIEW_FILTERS = ("all", "yes", "no", "unlabeled")
 ## NOTE: vnoiser.curation.LABEL_COLORS, copied so this module runs without vnoiser
 LABEL_RGBA = {
@@ -97,6 +101,11 @@ def events_positive_dff(arr: ResultsArray, unit: str, roi: str) -> np.ndarray:
     else:
         raise KeyError(f"{arr.path} has no dff or raw trace for {unit} / {roi}")
     return dff if polarity in ("invert_f", "none") else -dff
+
+
+def slow_peak_samples(events: SlowFastEvents) -> np.ndarray:
+    """The sample of each slow event's peak, which keys its label."""
+    return np.round(events.slow["peak_s"] * events.fs).astype(np.int64)
 
 
 def kept_times(session) -> np.ndarray:
@@ -140,7 +149,7 @@ def kept_dprime(session) -> tuple[float, int]:
 
 
 class SlowFastSession:
-    """Curation of the fast peaks of one trace.
+    """Curation of the slow events and fast peaks of one trace.
 
     Parameters
     ----------
@@ -163,6 +172,8 @@ class SlowFastSession:
         self.scan_labels: list[str] = []
         self.label_path: Path | None = None
         self.labels: dict[int, str] = {}
+        self.slow_labels: dict[int, str] = {}
+        self.target = "fast"
         self.excluded = False
         self.current = 0
         self.view_filter = "all"
@@ -222,6 +233,9 @@ class SlowFastSession:
             self.settings = SlowFastSettings.from_dict(entry["settings"])
         self.excluded = bool(entry.get("excluded", False))
         self.labels = {int(k): v for k, v in entry.get("labels", {}).items()}
+        self.slow_labels = {
+            int(k): v for k, v in entry.get("slow_labels", {}).items()
+        }
         self._detect()
         self.current = 0
         return self.status
@@ -249,10 +263,17 @@ class SlowFastSession:
 
     @property
     def sample_index(self) -> np.ndarray:
-        """Sample of each candidate; none while the trace is excluded."""
+        """Sample of each candidate (a slow event's peak); none while the trace is excluded."""
         if self.events is None or self.excluded:
             return np.zeros(0, dtype=np.int64)
+        if self.target == "slow":
+            return slow_peak_samples(self.events)
         return self.events.fast["sample_index"]
+
+    @property
+    def target_labels(self) -> dict[int, str]:
+        """The labels of the candidates shown now, by sample."""
+        return self.slow_labels if self.target == "slow" else self.labels
 
     @property
     def n(self) -> int:
@@ -264,8 +285,23 @@ class SlowFastSession:
 
     @property
     def peak_values(self) -> np.ndarray:
-        """The fast trace at each candidate, the height panel A draws it at."""
-        return self.events.fast_trace[self.sample_index]
+        """The fast (or slow) trace at each candidate, the height panel A draws it at."""
+        trace = self.events.slow_trace if self.target == "slow" else self.events.fast_trace
+        return trace[self.sample_index]
+
+    def set_target(self, target: str) -> None:
+        """Curate the slow events or the fast peaks; the focus moves to the
+        candidate nearest the one focused before.
+        """
+        if target not in TARGETS or target == self.target:
+            return
+        before = self.times_s[self.current] if self.n else None
+        self.target = target
+        self.current = (
+            int(np.argmin(np.abs(self.times_s - before)))
+            if before is not None and self.n
+            else 0
+        )
 
     def set_settings(self, **changes) -> None:
         """Detect again with ``changes`` applied and save; the focus stays on
@@ -347,7 +383,7 @@ class SlowFastSession:
         )
 
     def label(self, index: int) -> str:
-        return self.labels.get(int(self.sample_index[int(index)]), "unlabeled")
+        return self.target_labels.get(int(self.sample_index[int(index)]), "unlabeled")
 
     def set_label(self, label: str) -> None:
         """Label the focused candidate and save."""
@@ -360,11 +396,12 @@ class SlowFastSession:
         samples = [
             int(self.sample_index[int(i)]) for i in indices if 0 <= int(i) < self.n
         ]
+        labels = self.target_labels
         for sample in samples:
             if label == "unlabeled":
-                self.labels.pop(sample, None)
+                labels.pop(sample, None)
             else:
-                self.labels[sample] = label
+                labels[sample] = label
         if samples:
             self._save()
         return len(samples)
@@ -393,9 +430,21 @@ class SlowFastSession:
         return np.column_stack([self.events.slow["start_s"], self.events.slow["end_s"]])
 
     def event_info(self, index: int) -> dict:
-        """The focused candidate and the slow event it sits in."""
+        """The focused candidate and the slow event it is or sits in."""
         i = int(index)
         fast, slow = self.events.fast, self.events.slow
+        if self.target == "slow":
+            return {
+                "index": i,
+                "label": self.label(i),
+                "slow_id": i,
+                "slow_start_s": float(slow["start_s"][i]),
+                "slow_end_s": float(slow["end_s"][i]),
+                "slow_peak_s": float(slow["peak_s"][i]),
+                "slow_duration_ms": float(slow["duration_ms"][i]),
+                "slow_amplitude_sd": float(slow["amplitude_sd"][i]),
+                "slow_n_fast": int(slow["n_fast"][i]),
+            }
         k = int(fast["slow_id"][i])
         return {
             "index": i,
@@ -412,10 +461,17 @@ class SlowFastSession:
         }
 
     def tables(self) -> tuple[dict, dict]:
-        """The slow table with its ``slow_id`` and the fast one with a ``label``
-        column; both empty for an excluded trace, as the original script keeps it.
+        """The slow table with its ``slow_id`` and both with a ``label`` column;
+        both empty for an excluded trace, as the original script keeps it.
         """
         slow = {"slow_id": np.arange(self.events.n_slow), **self.events.slow}
+        slow["label"] = np.array(
+            [
+                self.slow_labels.get(int(s), "unlabeled")
+                for s in slow_peak_samples(self.events)
+            ],
+            dtype=object,
+        )
         fast = dict(self.events.fast)
         fast["label"] = np.array(
             [self.labels.get(int(s), "unlabeled") for s in fast["sample_index"]],
@@ -441,6 +497,7 @@ class SlowFastSession:
             "settings": self.settings.to_dict(),
             "excluded": self.excluded,
             "labels": {str(k): v for k, v in sorted(self.labels.items())},
+            "slow_labels": {str(k): v for k, v in sorted(self.slow_labels.items())},
         }
         self.label_path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.label_path.with_suffix(".json.tmp")
@@ -453,8 +510,8 @@ def export_tables(sessions, folder) -> list[Path]:
 
     ``recordings`` has one row per trace (block, its scan's labels, excluded,
     counts, noise, d', the bumps below baseline and the confidence, settings), ``slow`` and ``fast`` one row per event, keyed
-    by ``recording_id``; the fast table's ``label`` is the curation's yes / no /
-    unlabeled.
+    by ``recording_id``; each table's ``label`` is the curation's yes / no /
+    unlabeled, and d' counts the fast peaks not called no.
     """
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
@@ -462,8 +519,8 @@ def export_tables(sessions, folder) -> list[Path]:
     recordings, slow_rows, fast_rows = [], [], []
     for session in sessions:
         slow, fast = session.tables()
-        yes, no, unlabeled = session.counts()
-        dprime, dprime_n = kept_dprime(session)
+        fast_kept = fast["label"] != "no"
+        dprime, dprime_n = dprime_at(session, fast["time_s"][fast_kept])
         _, noise_bumps, confidence = session.confidence() or (0, None, None)
         key = {
             "recording_id": session.recording_id,
@@ -478,9 +535,11 @@ def export_tables(sessions, folder) -> list[Path]:
                 "excluded": session.excluded,
                 "n_slow": len(slow["slow_id"]),
                 "n_fast": len(fast["sample_index"]),
-                "yes": yes,
-                "no": no,
-                "unlabeled": unlabeled,
+                "yes": int(np.count_nonzero(fast["label"] == "yes")),
+                "no": int(np.count_nonzero(fast["label"] == "no")),
+                "unlabeled": int(np.count_nonzero(fast["label"] == "unlabeled")),
+                "slow_yes": int(np.count_nonzero(slow["label"] == "yes")),
+                "slow_no": int(np.count_nonzero(slow["label"] == "no")),
                 "sd": session.events.sd,
                 "noise": session.events.noise,
                 "dprime": dprime,
@@ -511,6 +570,8 @@ def export_tables(sessions, folder) -> list[Path]:
             "yes",
             "no",
             "unlabeled",
+            "slow_yes",
+            "slow_no",
             "sd",
             "noise",
             "dprime",
@@ -519,7 +580,7 @@ def export_tables(sessions, folder) -> list[Path]:
             "confidence",
             *settings_names,
         ],
-        "slow": [*key_columns, "slow_id", *SLOW_COLUMNS],
+        "slow": [*key_columns, "slow_id", *SLOW_COLUMNS, "label"],
         "fast": [*key_columns, *FAST_COLUMNS, "label"],
     }
     paths = []

@@ -275,6 +275,34 @@ class TestSession:
         }
         assert np.allclose([float(r["time_s"]) for r in fast], session.times_s)
 
+    def test_slow_events_are_labeled_apart_from_the_fast_peaks(self, run_path):
+        import csv
+
+        from mbo_utilities.annotation.slow_fast import export_tables
+
+        session = _session(run_path)
+        session.select(0)
+        session.set_label("yes")
+        session.set_target("slow")
+        assert session.n == session.events.n_slow
+        assert np.allclose(session.times_s, session.events.slow["peak_s"], atol=1 / session.fs)
+        assert session.counts() == (0, 0, session.n)
+        session.select(1)
+        session.set_label("no")
+        session.set_settings(slow_sd=session.settings.slow_sd + 0.01)
+        assert session.label(session.current) == "no"
+        reloaded = _session(run_path)
+        assert reloaded.counts()[0] == 1
+        reloaded.set_target("slow")
+        assert reloaded.counts()[1] == 1
+        recordings, slow, fast = (
+            list(csv.DictReader(p.open()))
+            for p in export_tables([reloaded], run_path / "out")
+        )
+        assert recordings[0]["yes"] == "1" and recordings[0]["slow_no"] == "1"
+        assert [r["label"] for r in slow].count("no") == 1
+        assert [r["label"] for r in fast].count("yes") == 1
+
     def test_an_excluded_trace_exports_without_events(self, run_path, tmp_path):
         import csv
 
@@ -384,6 +412,16 @@ class TestWidget:
         session.set_view_filter("no")
         _frames(curation)
         assert session.settings.slow_sd == 4.0
+
+    def test_slow_event_labels_draw_and_follow_the_next_trace(self, curation, run_path):
+        _open_slow_fast(curation, run_path)
+        curation.slow_fast_target = "slow"
+        _frames(curation)
+        session = curation.session
+        assert session.target == "slow" and session.n == session.events.n_slow
+        session.set_label("yes")
+        _frames(curation)
+        assert session.counts()[0] == 1
 
     def test_export_tables_writes_off_the_draw_thread(self, curation, run_path):
         _open_slow_fast(curation, run_path)
