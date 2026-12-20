@@ -310,9 +310,13 @@ HINTS: dict[str, dict[str, Hint]] = {
             "Overwrite PF",
             "Replace an existing PF folder's pipeline files; its .curation stays.",
         ),
+        "scale_to_fs": Hint(
+            "Scale sample counts",
+            "Off: counts are used as written at every rate, as the archive was run. On: scaled from the reference rate.",
+        ),
         "reference_fs": Hint(
             "Reference rate (Hz)",
-            "The frame rate the sample-count settings are written for; they scale to each scan's rate.",
+            "The rate the sample counts keep their durations at when Scale sample counts is on.",
             fmt="%.4f",
             lo=1.0,
         ),
@@ -391,7 +395,7 @@ COLUMNS = (
         ),
     ),
 )
-RUNTIME = ("output_format", "save_cwt", "overwrite", "reference_fs")
+RUNTIME = ("output_format", "save_cwt", "overwrite", "scale_to_fs", "reference_fs")
 
 
 def applies(settings, group: str, name: str) -> bool:
@@ -421,4 +425,6 @@ def applies(settings, group: str, name: str) -> bool:
         return settings.denoiser.thres_type == "soft"
     if group == "runtime" and name in ("save_cwt", "overwrite"):
         return name == "save_cwt" or settings.runtime.output_format == "pkl"
+    if group == "runtime" and name == "reference_fs":
+        return settings.runtime.scale_to_fs
     return True

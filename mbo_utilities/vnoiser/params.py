@@ -3,8 +3,10 @@
 GUI-free and JSON round-trippable, like ``masknmf.params``. The defaults are
 the archive's (``Denoiser.upstream``), so an untouched run reproduces a PF
 folder; ``from_provenance`` reads them back out of a folder's ``pipeline.json``.
-The parameters counted in samples are written for the archive's frame rate
-(``runtime.reference_fs``); ``VnoiserSettings.at_fs`` scales them to a scan's.
+The parameters counted in samples are used as written at every frame rate, as
+the archive's pipeline does (its PF folders at 952 and 2777 Hz match only so);
+with ``runtime.scale_to_fs`` on, ``VnoiserSettings.at_fs`` scales them from
+``runtime.reference_fs`` to a scan's rate so they keep their durations.
 ``traces`` (:class:`~mbo_utilities.analysis.roi_traces.TraceSettings`) says
 what a domain's pixel mean goes through before dF/F; ``dfof`` how dF/F and
 the z-score are taken; ``polarity`` which of the two sign flips, if any,
@@ -178,6 +180,9 @@ class VnoiserRuntimeSettings:
     denoise: bool = True
     save_cwt: bool = False
     overwrite: bool = True
+    # off: sample counts are used as written at every rate, as the archive's pipeline does.
+    # on: they are scaled from reference_fs to each scan's rate
+    scale_to_fs: bool = False
     reference_fs: float = 1075.2688
     # "zarr": one <stem>.<stamp>.vnoiser.zarr results file (mbo_utilities.results),
     # its own files in a vnoiser/ folder inside it; "pkl": the archive's PF folder of pickles
@@ -242,17 +247,16 @@ class VnoiserSettings:
         return out
 
     def at_fs(self, fs: float) -> VnoiserSettings:
-        """A copy for scans at ``fs`` Hz: the parameters counted in samples
-        (the dF/F sigmas, start-up samples, wavelet scales, envelope smoothing
-        and peak spacing)
-        are scaled by ``fs / runtime.reference_fs`` so they keep the
-        archive's durations, and the peak band-pass is capped below Nyquist.
-        The copy's ``reference_fs`` is ``fs``, so applying it again changes
-        nothing; at the reference rate the parameters are untouched.
+        """A copy for scans at ``fs`` Hz with the peak band-pass capped below
+        Nyquist. With ``runtime.scale_to_fs`` on, the parameters counted in
+        samples (the dF/F sigmas, start-up samples, wavelet scales, envelope
+        smoothing and peak spacing) are also scaled by
+        ``fs / runtime.reference_fs`` so they keep their durations; the copy's
+        ``reference_fs`` is ``fs``, so applying it again changes nothing.
         """
         out = copy.deepcopy(self)
         ref = float(self.runtime.reference_fs or 0)
-        k = float(fs) / ref if ref > 0 else 1.0
+        k = float(fs) / ref if ref > 0 and self.runtime.scale_to_fs else 1.0
         # the archive's rate is 1000 / 0.93 Hz and reference_fs its rounding; within 1 ppm it is the same rate
         if not math.isclose(k, 1.0, rel_tol=1e-6):
             out.dfof.sigma_dfof = float(self.dfof.sigma_dfof) * k

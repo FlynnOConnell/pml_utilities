@@ -148,6 +148,8 @@ def test_settings_from_provenance_of_a_written_folder(tmp_path):
 def test_settings_scale_to_the_frame_rate():
     """The sample-count parameters keep the archive's durations at another frame rate."""
     settings = VnoiserSettings()
+    assert settings.at_fs(1000 / 4.8).dfof.sigma_baseline == settings.dfof.sigma_baseline
+    settings.runtime.scale_to_fs = True
     assert settings.at_fs(1075.2688) == settings
     fast = settings.at_fs(1000 / 4.8)
     k = (1000 / 4.8) / 1075.2688
@@ -262,12 +264,15 @@ def test_chessboard_patches_run_as_scans(tmp_path):
             out=tmp_path / "PF_mixed",
             settings=pkl_settings(),
         )
+    # the archive's sample counts are for 757 to 2777 Hz; at 200 Hz they keep their durations
+    scaled = pkl_settings()
+    scaled.runtime.scale_to_fs = True
     paths = run_vnoiser_pipeline(
         mesc,
         domains=doc["domains"],
         units=["MUnit_1"],
         out=tmp_path / "PF",
-        settings=pkl_settings(),
+        settings=scaled,
     )
     assert "denoised_trace_scans.pkl" in paths and "detected_events_peaks.pkl" in paths
     files = read_pf(tmp_path / "PF")
@@ -474,6 +479,8 @@ def test_zarr_is_the_default_output_and_holds_the_whole_run(tmp_path):
     doc = json.loads(write_domains_template(mesc, tmp_path / DOMAINS_FILE).read_text())
     settings = VnoiserSettings()
     assert settings.runtime.output_format == "zarr"
+    # the archive's sample counts are for 757 to 2777 Hz; at 200 Hz they keep their durations
+    settings.runtime.scale_to_fs = True
     paths = run_vnoiser_pipeline(
         mesc,
         domains=doc["domains"],
@@ -1491,6 +1498,8 @@ def test_every_setting_has_a_hint_and_a_place_in_the_parameters_popup():
 
 def test_at_fs_scales_the_envelope_smoothing_and_reference_rate_keeps_samples():
     settings = VnoiserSettings()
+    assert settings.at_fs(2777.78).denoiser.smooth_windows == (41, 21, 11)
+    settings.runtime.scale_to_fs = True
     scaled = settings.at_fs(2777.78)
     assert scaled.denoiser.smooth_windows == (107, 55, 29)
     assert scaled.denoiser.factory(2777.78).cfg_reducer.smooth_windows_fs == 2777.78
