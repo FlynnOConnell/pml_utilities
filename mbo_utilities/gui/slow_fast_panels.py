@@ -19,7 +19,12 @@ from functools import partial
 from imgui_bundle import imgui
 
 from mbo_utilities.analysis.slow_fast import SlowFastSettings
-from mbo_utilities.annotation.slow_fast import MODE, export_run_tables, export_tables
+from mbo_utilities.annotation.slow_fast import (
+    MODE,
+    SLOW_SD_RANGE,
+    export_run_tables,
+    export_tables,
+)
 from mbo_utilities.gui import _theme as theme
 from mbo_utilities.gui._imgui_helpers import set_tooltip
 from mbo_utilities.gui._theme import card, em, section
@@ -61,8 +66,7 @@ CARD = (
         "sf_peak",
         "slow_sd",
         "peak SD",
-        1.0,
-        10.0,
+        *SLOW_SD_RANGE,
         PEAK_SD_COLOR,
         "a slow event is kept when the slow trace reaches this many robust SD (the red line)",
     ),
@@ -155,6 +159,8 @@ class SlowFastPanelsMixin:
         """A1 to A3: slow sigma, edge SD and peak SD as slider columns."""
         with card("##curation_sliders", "A1 - A3", height, width):
             set_tooltip("sliders detect again on release; the rest is under Detection")
+            self._confidence_column(session, session.confidence_reach())
+            imgui.same_line(0, em(0.4))
             counts = (
                 f"{session.events.n_slow} slow",
                 f"{session.events.n_slow} slow",

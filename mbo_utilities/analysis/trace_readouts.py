@@ -22,6 +22,9 @@ __all__ = [
     "MotionCoupling",
     "correlation_matrix",
     "coincident_groups",
+    "confidence_curve",
+    "confidence_held",
+    "confidence_reach",
     "detect_events",
     "dprime",
     "event_amplitudes",
@@ -30,10 +33,13 @@ __all__ = [
     "motion_coupling",
     "noise_floor_hz",
     "power_spectrum",
+    "threshold_for_confidence",
     "triggered_average",
     "waveform_kinetics",
 ]
 
+# a confidence counted on fewer events than this is not offered: 1 - 1 / found caps it under 0.9
+CONFIDENCE_MIN_FOUND = 10
 # the median absolute deviation of a Gaussian times this is its SD
 MAD_TO_SD = 1.4826
 # the top of the spectrum, as a share of its bins, that is taken as noise
@@ -217,6 +223,59 @@ def dprime(top: np.ndarray, bottom: np.ndarray) -> float:
         return float("nan")
     pooled = np.sqrt(0.5 * (top.var() + bottom.var()))
     return float((top.mean() - bottom.mean()) / pooled) if pooled > 0 else float("nan")
+
+
+def confidence_curve(
+    found: np.ndarray, noise: np.ndarray, thresholds: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """``(n_found, confidence)`` at each threshold: ``1 - (noise + 1) / found``,
+    both counted at or above it, never under 0 (0 where nothing is found).
+
+    ``found`` holds the heights of the events of a trace, ``noise`` those the
+    same rule finds where no event can be (the trace flipped).
+    """
+    thresholds = np.asarray(thresholds, dtype=float)
+    n_found = found.size - np.searchsorted(np.sort(found), thresholds, side="left")
+    n_noise = noise.size - np.searchsorted(np.sort(noise), thresholds, side="left")
+    confidence = np.where(
+        n_found > 0, 1.0 - (n_noise + 1) / np.maximum(n_found, 1), 0.0
+    )
+    return n_found, np.maximum(confidence, 0.0)
+
+
+def confidence_held(
+    found: np.ndarray, noise: np.ndarray, lo: float, hi: float
+) -> tuple[np.ndarray, np.ndarray]:
+    """``(thresholds, held)``: the found heights in ``[lo, hi]`` and ``hi``
+    (the highest threshold for each set of events found), those leaving at
+    least :data:`CONFIDENCE_MIN_FOUND` events, each with the lowest confidence
+    of it and every higher one. Confidence is not monotone (a denoised
+    trace's smallest wiggles score high), so a threshold is only as good as
+    the worst one above it.
+    """
+    found, noise = np.asarray(found, dtype=float), np.asarray(noise, dtype=float)
+    thresholds = np.unique(np.r_[found[(found >= lo) & (found <= hi)], hi])
+    n_found, confidence = confidence_curve(found, noise, thresholds)
+    kept = n_found >= CONFIDENCE_MIN_FOUND
+    held = np.minimum.accumulate(confidence[kept][::-1])[::-1]
+    return thresholds[kept], held
+
+
+def threshold_for_confidence(
+    found: np.ndarray, noise: np.ndarray, target: float, lo: float, hi: float
+) -> float | None:
+    """The lowest threshold in ``[lo, hi]`` from which the confidence stays at
+    or above ``target`` (:func:`confidence_held`); None when none does.
+    """
+    thresholds, held = confidence_held(found, noise, lo, hi)
+    reached = held >= target - 1e-9
+    return float(thresholds[reached][0]) if reached.any() else None
+
+
+def confidence_reach(found: np.ndarray, noise: np.ndarray, lo: float, hi: float) -> float:
+    """The highest confidence :func:`threshold_for_confidence` can be asked for."""
+    _, held = confidence_held(found, noise, lo, hi)
+    return float(held.max()) if held.size else 0.0
 
 
 def event_dprime(trace: np.ndarray, events: np.ndarray, fs: float) -> tuple[float, int]:

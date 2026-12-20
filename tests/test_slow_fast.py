@@ -144,6 +144,22 @@ class TestSession:
             assert _near(session.times_s, spike), spike
         assert session.events.slow_trace.max() > 0
 
+    def test_confidence_counts_the_slow_events_and_the_bumps_below(self, run_path):
+        from mbo_utilities.analysis.slow_fast import bump_heights
+
+        session = _session(run_path)
+        above = bump_heights(session.events, session.settings, 1)
+        assert np.count_nonzero(above >= session.settings.slow_sd) == session.events.n_slow
+        below = bump_heights(session.events, session.settings, -1)
+        found, noise, confidence = session.confidence()
+        assert found == session.events.n_slow
+        assert noise == np.count_nonzero(below >= session.settings.slow_sd)
+        assert confidence == max(0.0, 1 - (noise + 1) / found)
+        # two slow events are too few to be asked a confidence for; the peak SD stays
+        assert session.confidence_reach() == 0.0
+        session.set_confidence(0.5)
+        assert session.settings.slow_sd == 3.0
+
     def test_an_inverted_run_is_read_as_stored(self, tmp_path):
         from mbo_utilities.annotation.slow_fast import events_positive_dff
         from mbo_utilities.results import ResultsArray

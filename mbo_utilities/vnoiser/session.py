@@ -28,6 +28,10 @@ from vnoiser.curation import (
 from vnoiser.dataset import RecordingSample
 from vnoiser.pipeline import process_domain
 
+from mbo_utilities.analysis.trace_readouts import (
+    confidence_reach,
+    threshold_for_confidence,
+)
 from mbo_utilities.annotation.slow_fast import events_positive_dff
 from mbo_utilities.results import (
     CURATION_DIR,
@@ -108,6 +112,8 @@ class CurationSession:
         # what the candidate threshold finds in it is found in noise. None when a run kept no z-score
         self.noise: np.ndarray | None = None
         self._noise_found: tuple[float, int] | None = None
+        # (slider floor, min distance, found heights, noise heights) for the confidence slider
+        self._heights: tuple | None = None
 
     @property
     def mode(self) -> str:
@@ -233,7 +239,7 @@ class CurationSession:
         )
         self.recording_id = str(recording_id)
         self.raw = None if pre_denoised else recording.trace
-        self.noise = self._noise_found = None
+        self.noise = self._noise_found = self._heights = None
         return self.status
 
     def _trace_cache_path(self, recording) -> Path | None:
@@ -346,6 +352,63 @@ class CurationSession:
             self._noise_found = (self.threshold, len(peaks))
         noise = self._noise_found[1]
         return found, noise, max(0.0, 1.0 - (noise + 1) / found)
+
+    def _peak_heights(self) -> tuple[np.ndarray, np.ndarray]:
+        """Heights of the peaks of the trace and of :attr:`noise` at the
+        slider's floor. ``find_peaks`` drops a peak only for a higher one
+        nearby, so the peaks at a higher threshold are these peaks at or
+        above it, and their heights give every threshold's counts.
+        """
+        floor = self.threshold_range[0]
+        distance = self.dash._candidate_min_distance_ms()
+        if self._heights is None or self._heights[:2] != (floor, distance):
+            trace = np.asarray(self.analysis_trace, dtype=float)
+            found = threshold_event_calls(
+                trace, self.fs, threshold=floor, min_distance_ms=distance
+            )
+            noise = threshold_event_calls(
+                self.noise, self.fs, threshold=floor, min_distance_ms=distance
+            )
+            self._heights = (floor, distance, trace[found], self.noise[noise])
+        return self._heights[2], self._heights[3]
+
+    def confidence_reach(self) -> float | None:
+        """The highest confidence any threshold on the slider gives; None
+        without a noise trace.
+        """
+        if self.noise is None or not self.loaded:
+            return None
+        lo, hi, _ = self.threshold_range
+        return confidence_reach(*self._peak_heights(), lo, hi)
+
+    def set_confidence(self, target: float) -> None:
+        """Set the threshold to the lowest that reaches ``target`` confidence."""
+        if self.noise is None or not self.loaded:
+            return
+        lo, hi, _ = self.threshold_range
+        threshold = threshold_for_confidence(*self._peak_heights(), target, lo, hi)
+        if threshold is not None:
+            self.set_threshold(threshold)
+
+    def set_auto_rules_off(self) -> None:
+        """A2 and A3 off and A4 at its floor, so only the threshold and your
+        labels decide; saved like the sliders.
+        """
+        if not self.loaded or not self.seeded or not self.auto_rules_on:
+            return
+        self.dash.auto_pass_amplitude = None
+        self.dash.auto_pass_pc1 = None
+        self.dash.auto_template_threshold = self.auto_template_threshold_range[0]
+        self.dash._refresh_auto_calls()
+
+    @property
+    def auto_rules_on(self) -> bool:
+        """Whether A2, A3 or A4 passes or rejects anything."""
+        return (
+            self.auto_pass is not None
+            or self.auto_pass_pc1 is not None
+            or self.auto_template_threshold > self.auto_template_threshold_range[0]
+        )
 
     @property
     def seeded(self) -> bool:
