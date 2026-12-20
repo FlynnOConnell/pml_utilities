@@ -350,10 +350,12 @@ more ROIs averaged into one trace (the soma's lines, one cell's patch, the
 part of a patch the cell covers). Then, in order: the file's conversion
 offset, a background, a reference channel, the polarity, dF/F and the
 z-score, vnoiser's wavelet denoiser with the archive's settings and the peak
-detector. The settings are written for the archive's 1075 Hz line scans; the
-parameters counted in samples are scaled to each scan's frame rate and the
-peak band-pass is capped below Nyquist, so a 200 Hz chessboard scan keeps the
-same baseline durations. One run takes scans of one frame rate.
+detector. The parameters counted in samples are used as written at every
+frame rate, as the archive was run (its 952 and 2777 Hz PF folders match only
+so); the peak band-pass is capped below Nyquist. Parameters > Runtime > Scale
+sample counts scales them from the reference rate instead, so a 200 Hz
+chessboard scan keeps the same baseline durations. One run takes scans of one
+frame rate.
 
 | step | options | default |
 |------|---------|---------|
