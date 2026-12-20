@@ -452,7 +452,7 @@ def export_tables(sessions, folder) -> list[Path]:
     """Write loaded sessions' tables as three CSVs in ``folder`` (:data:`TABLE_FILES`).
 
     ``recordings`` has one row per trace (block, its scan's labels, excluded,
-    counts, noise, d', settings), ``slow`` and ``fast`` one row per event, keyed
+    counts, noise, d', the bumps below baseline and the confidence, settings), ``slow`` and ``fast`` one row per event, keyed
     by ``recording_id``; the fast table's ``label`` is the curation's yes / no /
     unlabeled.
     """
@@ -464,6 +464,7 @@ def export_tables(sessions, folder) -> list[Path]:
         slow, fast = session.tables()
         yes, no, unlabeled = session.counts()
         dprime, dprime_n = kept_dprime(session)
+        _, noise_bumps, confidence = session.confidence() or (0, None, None)
         key = {
             "recording_id": session.recording_id,
             "recording": session.recording_label,
@@ -484,6 +485,8 @@ def export_tables(sessions, folder) -> list[Path]:
                 "noise": session.events.noise,
                 "dprime": dprime,
                 "dprime_n": dprime_n,
+                "noise_bumps": noise_bumps,
+                "confidence": confidence,
                 **asdict(session.settings),
             }
         )
@@ -512,6 +515,8 @@ def export_tables(sessions, folder) -> list[Path]:
             "noise",
             "dprime",
             "dprime_n",
+            "noise_bumps",
+            "confidence",
             *settings_names,
         ],
         "slow": [*key_columns, "slow_id", *SLOW_COLUMNS],

@@ -268,6 +268,7 @@ class TestSession:
         assert recordings[0]["scan_labels"] == "New env;Reward switch"
         assert recordings[0]["excluded"] == "False" and int(recordings[0]["yes"]) == 1
         assert int(recordings[0]["dprime_n"]) == session.n
+        assert float(recordings[0]["confidence"]) == pytest.approx(session.confidence()[2])
         assert len(slow) == session.events.n_slow and len(fast) == session.n
         assert fast[0]["label"] == "yes" and {r["label"] for r in fast[1:]} == {
             "unlabeled"
