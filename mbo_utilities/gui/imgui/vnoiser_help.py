@@ -304,6 +304,10 @@ PANELS = (
 RULES = (
     ("rule", "decides"),
     (
+        "conf",
+        "the confidence asked: A1 (slow / fast: the peak SD) goes to the lowest threshold from which it holds",
+    ),
+    (
         "A1 thr",
         "what a candidate is: every local maximum of the trace above the red line",
     ),
@@ -319,6 +323,10 @@ RULES = (
         "A4 cos",
         "likeness to the seed template: at or above it a candidate passes, below it is rejected; at the "
         "bottom nothing is rejected",
+    ),
+    (
+        "A2-A4 box",
+        "unticked, A2 and A3 are off and A4 rejects nothing: only A1 and your labels decide",
     ),
     (
         "your label",

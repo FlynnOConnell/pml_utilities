@@ -261,6 +261,42 @@ def test_the_rois_cell_names_a_scans_lines(linked_mesc_path, monkeypatch):
     assert scan["key"].rsplit("_", 1)[-1] in layout.scans
 
 
+def press_group_button(label, *a, **k):
+    return label == "Group##roi_names_group"
+
+
+def keep_text(label, text, *a, **k):
+    return False, text
+
+
+def test_the_names_popup_groups_consecutive_lines(linked_mesc_path, monkeypatch):
+    """Group names the lines d1, d2, ... in groups of the size asked, three by default."""
+    from mbo_utilities.annotation.domains import DomainFile, domains_path
+    from mbo_utilities.arrays.mesc import MescArray
+    from mbo_utilities.gui.widgets.mesc_units import MescTabWidget
+    from mbo_utilities.gui.run_gui import _squeeze_for_viewer
+
+    monkeypatch.setattr(preferences, "get_roi_folder", lambda: "")
+    monkeypatch.setattr(imgui, "small_button", press_rois_button)
+    monkeypatch.setattr(imgui, "button", press_group_button)
+    monkeypatch.setattr(imgui, "input_text", keep_text)
+    arr = MescArray(linked_mesc_path, unit=0)
+    widget = MescTabWidget(FakeParent([_squeeze_for_viewer(arr)]))
+    scan = next(u for u in arr.units if u.get("n_outlines"))
+    path = domains_path(linked_mesc_path)
+    try:
+        draw_frames(widget)
+        (layout,) = DomainFile.read(path).layouts
+    finally:
+        arr.close()
+        path.unlink(missing_ok=True)
+    n = scan["n_outlines"]
+    want = {}
+    for k in range(n):
+        want.setdefault(f"d{k // 3 + 1}", []).append(k)
+    assert layout.domains == want
+
+
 def test_unit_row_names_the_companions(linked_mesc_path):
     from mbo_utilities.arrays.mesc import list_mesc_units
     from mbo_utilities.gui.widgets.mesc_units import (

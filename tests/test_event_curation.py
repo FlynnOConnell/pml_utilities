@@ -907,7 +907,7 @@ class TestWidget:
         tips = {call.args[0] for call in spy.call_args_list}
         tips |= {
             event_curation.COUPLING_TOOLTIP,
-            event_curation.CONFIDENCE_TOOLTIP,
+            *event_curation.CONFIDENCE_TOOLTIPS.values(),
             *event_curation.METHOD_TOOLTIPS.values(),
         }
         tips |= {row[-1] for row in slow_fast_panels.CARD + slow_fast_panels.ADVANCED}

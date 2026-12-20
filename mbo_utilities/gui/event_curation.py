@@ -137,10 +137,17 @@ COUPLING_TOOLTIP = (
     "share of 1-50 Hz trace power the motion explains, above time-shifted copies\n"
     "a cell that fires with movement also scores high"
 )
-CONFIDENCE_TOOLTIP = (
-    "1 - (noise + 1) / found, both counted above the threshold (A1)\n"
-    "noise: peaks of the same trace denoised with its events pointing down"
-)
+CONFIDENCE_TOOLTIPS = {
+    "vnoiser": (
+        "1 - (noise + 1) / found, both counted above the threshold (A1)\n"
+        "noise: peaks of the same trace denoised with its events pointing down"
+    ),
+    "slow_fast": (
+        "1 - (noise + 1) / found, both counted at or above the peak SD\n"
+        "noise: bumps of the slow trace below baseline, found by the same rule"
+    ),
+}
+CONFIDENCE_COLOR = (0.92, 0.92, 0.92, 1.0)
 DPRIME_SCALE = "1 = 69% called right, 2 = 84%, 3 = 93%; noise alone scores above 0"
 DPRIME_TOOLTIPS = {
     "trace": f"d' of every candidate on the raw trace, before any call\n{DPRIME_SCALE}",
@@ -362,6 +369,8 @@ class EventCurationWidget(SlowFastPanelsMixin):
         self.autofit = True
         self.show_keybinds = False
         self.show_help = False
+        # A2 to A4 shown and applied; off, only the threshold and your labels decide
+        self.show_auto_rules = True
         self.box_mode: str | None = None
         self._box_rect: dict | None = None
         self._box: tuple[str, np.ndarray] | None = None
@@ -1001,8 +1010,7 @@ class EventCurationWidget(SlowFastPanelsMixin):
             )
         if session.mode != "slow":
             self._draw_dprime(session)
-        if session.mode != SLOW_FAST:
-            self._draw_confidence(session)
+        self._draw_confidence(session)
         imgui.same_line(0, 12)
         if imgui.small_button("keybinds"):
             self.show_keybinds = not self.show_keybinds
@@ -1023,9 +1031,10 @@ class EventCurationWidget(SlowFastPanelsMixin):
             self._draw_coupling_share(session, plot.motion.source)
         avail = imgui.get_content_region_avail()
         if session.mode == SLOW_FAST:
-            n_cols = 3
+            n_cols = 4
         else:
-            n_cols = 4 if session.seeded else 1
+            n_cols = 1 + (session.confidence_reach() is not None)
+            n_cols += 3 if session.seeded and self.show_auto_rules else 0
         card_w = (
             em(SLIDER_COL_EM) * n_cols
             + em(SLIDER_GAP_EM) * (n_cols - 1)
@@ -1077,7 +1086,28 @@ class EventCurationWidget(SlowFastPanelsMixin):
             return
         found, noise, confidence = result
         _flow_text(f"confidence {confidence:.0%} ({found} found, {noise} noise)")
-        set_tooltip(CONFIDENCE_TOOLTIP, show_mark=False)
+        set_tooltip(
+            CONFIDENCE_TOOLTIPS["slow_fast" if session.mode == SLOW_FAST else "vnoiser"],
+            show_mark=False,
+        )
+
+    def _confidence_column(self, session, reach: float) -> None:
+        """The conf column: the confidence now, up to the most any threshold
+        reaches; a release sets the threshold to the lowest that reaches it.
+        """
+        result = session.confidence()
+        confidence = 0.0 if result is None else result[2]
+        self._slider_column(
+            "conf",
+            "conf",
+            min(confidence, reach),
+            0.0,
+            reach,
+            session.set_confidence,
+            CONFIDENCE_COLOR,
+            f"{confidence:.0%}",
+            "confidence asked: sets the threshold to the lowest that reaches it",
+        )
 
     def _draw_flip_row(self) -> None:
         """Previous / next recording, and which one this is."""
@@ -1382,9 +1412,24 @@ class EventCurationWidget(SlowFastPanelsMixin):
         auto-pass peak (teal, the teal line), the PC1 auto-pass (purple; the
         arrow picks the passing side) and the seed-template cosine at or above which a candidate passes (amber).
         """
-        title = "A1 - A4" if session.seeded else "A1"
+        title = "A1 - A4" if session.seeded and self.show_auto_rules else "A1"
+        reach = session.confidence_reach()
         with card("##curation_sliders", title, height, width):
             set_tooltip("sliders apply on release; manual labels always win")
+            if session.seeded:
+                imgui.same_line()
+                _, self.show_auto_rules = imgui.checkbox(
+                    "A2-A4##auto_rules", self.show_auto_rules
+                )
+                set_tooltip(
+                    "off: A2 and A3 off, A4 rejects nothing; the threshold and your labels decide",
+                    show_mark=False,
+                )
+                if not self.show_auto_rules:
+                    session.set_auto_rules_off()
+            if reach is not None:
+                self._confidence_column(session, reach)
+                imgui.same_line(0, em(SLIDER_GAP_EM))
             lo, hi, _step = session.threshold_range
             self._slider_column(
                 "a1",
@@ -1397,7 +1442,7 @@ class EventCurationWidget(SlowFastPanelsMixin):
                 f"{session.n} found",
                 "candidate threshold: local maxima of the trace above it",
             )
-            if not session.seeded:
+            if not session.seeded or not self.show_auto_rules:
                 return
             alo, ahi, _step = session.auto_pass_range
             imgui.same_line(0, em(SLIDER_GAP_EM))

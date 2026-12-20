@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import csv
 import re
 import subprocess
 import sys
@@ -854,6 +855,30 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
     def _role(self, row) -> str:
         return self.roles.get(role_key(row), "")
 
+    def save_distances(self) -> Path:
+        """Write the ROI table's soma distances, a row per group and per line,
+        to ``<stem>_<unit>_soma_distances.csv`` in the unit's ROI folder.
+        """
+        path = roi_folder(self.path, tag=unit_tag(self.unit)) / (
+            f"{Path(self.path).stem}_{unit_tag(self.unit)}_soma_distances.csv"
+        )
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "w", newline="") as f:
+            out = csv.writer(f)
+            out.writerow(["roi", "kind", "lines", "length_um", "soma_um", "route_um", "role"])
+            for row in [*self._groups(), *self._roi_rows().values()]:
+                values = ((row.extra or {}).get("length_um"), self._soma_distance(row), self._route_distance(row))
+                out.writerow(
+                    [
+                        row.name,
+                        "group" if row.source == DOMAIN_SOURCE else "line",
+                        " ".join(str(k) for k in self._row_lines(row)),
+                        *("" if v is None or not np.isfinite(v) else f"{v:.1f}" for v in values),
+                        self._role(row),
+                    ]
+                )
+        return path
+
     def _draw_rois(self) -> None:
         if not self.rows:
             imgui.text_disabled("no unit open")
@@ -869,6 +894,11 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         _, self.roi_filter = imgui.input_text_with_hint(
             "##filter", "filter", self.roi_filter
         )
+        if self.soma_um or self.route_um:
+            if imgui.small_button("save distances"):
+                self.status = f"wrote {self.save_distances()}"
+            imgui.set_item_tooltip("soma (um) and route (um) of every group and line, as CSV in the unit's ROI folder")
+            imgui.same_line()
         if self.soma_stack is not None:
             if imgui.small_button("edit trace"):
                 stack = self.soma_stack.stack

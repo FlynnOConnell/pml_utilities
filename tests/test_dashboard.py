@@ -5,6 +5,7 @@ pyramid, and exported as slide figures. No window is opened.
 
 from __future__ import annotations
 
+import csv
 import json
 import time
 
@@ -409,6 +410,23 @@ def test_load_rows_adds_the_layouts_whole_roi_domains(tmp_path, mbo_dir):
     app.choose("MSession_0/MUnit_35")
     wait(app)
     assert app.block == ""
+
+
+def test_save_distances_writes_a_row_per_group_and_line(tmp_path, mbo_dir):
+    """A group's distance is the mean of its lines'; an off-cell line has no soma distance."""
+    path = mesc_with_conversion(tmp_path)
+    DomainFile([Layout(["38"], {"pair": [0, 1]})]).write(domains_path(path))
+    app = DashboardApp(path, unit="MUnit_38")
+    wait(app)
+    app.soma_um = {0: (10.0, 0.0), 1: (30.0, 0.0), 2: (50.0, 99.0)}
+    app.route_um = {0: 12.0, 1: 28.0}
+    written = app.save_distances()
+    assert written == tmp_path / "rec_processed" / "MSession_0_MUnit_38" / "rec_MSession_0_MUnit_38_soma_distances.csv"
+    rows = {r["roi"]: r for r in csv.DictReader(written.open())}
+    assert (rows["pair"]["kind"], rows["pair"]["lines"]) == ("group", "0 1")
+    assert (rows["pair"]["soma_um"], rows["pair"]["route_um"]) == ("20.0", "20.0")
+    line2 = next(r for r in rows.values() if r["lines"] == "2")
+    assert line2["kind"] == "line" and line2["soma_um"] == "" and line2["route_um"] == ""
 
 
 def test_app_opens_a_unit_switches_kind_and_exports(tmp_path, mbo_dir):

@@ -26,7 +26,12 @@ from mbo_utilities.analysis.slow_fast import (
     SLOW_COLUMNS,
     SlowFastEvents,
     SlowFastSettings,
+    bump_heights,
     detect_slow_fast,
+)
+from mbo_utilities.analysis.trace_readouts import (
+    confidence_reach,
+    threshold_for_confidence,
 )
 from mbo_utilities.analysis.trace_readouts import event_dprime
 from mbo_utilities.results import (
@@ -53,6 +58,8 @@ __all__ = [
 ]
 
 MODE = "slow_fast"
+# the peak SD slider's range
+SLOW_SD_RANGE = (1.0, 10.0)
 CURATION_FILE = "slow_fast_curation.json"
 TABLE_FILES = {
     "recordings": "slow_fast_recordings.csv",
@@ -146,6 +153,8 @@ class SlowFastSession:
     def __init__(self, settings: SlowFastSettings | None = None):
         self.settings = settings or SlowFastSettings()
         self.events: SlowFastEvents | None = None
+        # heights in SD of the slow trace's bumps above and below baseline, for the confidence
+        self.heights: tuple[np.ndarray, np.ndarray] = (np.zeros(0), np.zeros(0))
         self.trace = np.zeros(0)
         self.fs = 0.0
         self.recording_id = ""
@@ -219,6 +228,10 @@ class SlowFastSession:
 
     def _detect(self) -> None:
         self.events = detect_slow_fast(self.trace, self.fs, self.settings)
+        self.heights = (
+            bump_heights(self.events, self.settings, 1),
+            bump_heights(self.events, self.settings, -1),
+        )
         self.status = (
             f"loaded {self.recording_label}; excluded"
             if self.excluded
@@ -269,6 +282,30 @@ class SlowFastSession:
         else:
             self.current = 0
         self._save()
+
+    def confidence(self) -> tuple[int, int, float] | None:
+        """``(found, noise, confidence)`` of the peak SD: the slow events, the
+        bumps below baseline as high, and ``1 - (noise + 1) / found``, never
+        under 0. None with no slow event.
+        """
+        above, below = self.heights
+        found = int(np.count_nonzero(above >= self.settings.slow_sd))
+        if not self.loaded or not found:
+            return None
+        noise = int(np.count_nonzero(below >= self.settings.slow_sd))
+        return found, noise, max(0.0, 1.0 - (noise + 1) / found)
+
+    def confidence_reach(self) -> float:
+        """The highest confidence any peak SD on the slider gives."""
+        return confidence_reach(*self.heights, *SLOW_SD_RANGE)
+
+    def set_confidence(self, target: float) -> None:
+        """Set the peak SD to the lowest that reaches ``target`` confidence."""
+        if not self.loaded:
+            return
+        threshold = threshold_for_confidence(*self.heights, target, *SLOW_SD_RANGE)
+        if threshold is not None:
+            self.set_settings(slow_sd=threshold)
 
     def set_excluded(self, excluded: bool) -> None:
         """Exclude the whole trace (no candidates) or bring it back, and save."""
@@ -415,7 +452,7 @@ def export_tables(sessions, folder) -> list[Path]:
     """Write loaded sessions' tables as three CSVs in ``folder`` (:data:`TABLE_FILES`).
 
     ``recordings`` has one row per trace (block, its scan's labels, excluded,
-    counts, noise, d', settings), ``slow`` and ``fast`` one row per event, keyed
+    counts, noise, d', the bumps below baseline and the confidence, settings), ``slow`` and ``fast`` one row per event, keyed
     by ``recording_id``; the fast table's ``label`` is the curation's yes / no /
     unlabeled.
     """
@@ -427,6 +464,7 @@ def export_tables(sessions, folder) -> list[Path]:
         slow, fast = session.tables()
         yes, no, unlabeled = session.counts()
         dprime, dprime_n = kept_dprime(session)
+        _, noise_bumps, confidence = session.confidence() or (0, None, None)
         key = {
             "recording_id": session.recording_id,
             "recording": session.recording_label,
@@ -447,6 +485,8 @@ def export_tables(sessions, folder) -> list[Path]:
                 "noise": session.events.noise,
                 "dprime": dprime,
                 "dprime_n": dprime_n,
+                "noise_bumps": noise_bumps,
+                "confidence": confidence,
                 **asdict(session.settings),
             }
         )
@@ -475,6 +515,8 @@ def export_tables(sessions, folder) -> list[Path]:
             "noise",
             "dprime",
             "dprime_n",
+            "noise_bumps",
+            "confidence",
             *settings_names,
         ],
         "slow": [*key_columns, "slow_id", *SLOW_COLUMNS],

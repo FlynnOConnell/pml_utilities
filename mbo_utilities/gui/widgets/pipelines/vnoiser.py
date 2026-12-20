@@ -763,7 +763,11 @@ class VnoiserPipelineWidget(PipelineWidget):
             return
         fs = float(ticked[0]["fs"])
         ref = float(self.settings.runtime.reference_fs or 0)
-        if ref > 0 and not math.isclose(fs, ref, rel_tol=1e-6):
+        if (
+            self.settings.runtime.scale_to_fs
+            and ref > 0
+            and not math.isclose(fs, ref, rel_tol=1e-6)
+        ):
             imgui.text_disabled(
                 f"Sample counts scale by {fs / ref:.3f} from {ref:.1f} Hz"
             )

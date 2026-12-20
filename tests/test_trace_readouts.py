@@ -7,9 +7,13 @@ import math
 import numpy as np
 import scipy.signal
 from mbo_utilities.analysis.trace_readouts import (
+    confidence_curve,
+    confidence_held,
+    confidence_reach,
     dprime,
     event_dprime,
     motion_coupling,
+    threshold_for_confidence,
 )
 
 FS_HZ = 1000.0
@@ -135,3 +139,25 @@ def test_an_axis_that_never_moved_is_left_out():
     n = int(30 * FS_HZ)
     motion = {**_axes(n, 0), "Z": np.zeros(n)}
     assert sorted(motion_coupling(_band_noise(n, 1), motion, FS_HZ).axes) == ["X", "Y"]
+
+
+def test_confidence_counts_both_sides_at_or_above_the_threshold():
+    found = np.arange(1.0, 21.0)
+    noise = np.array([1.0, 1.5, 2.0, 2.5])
+    n_found, confidence = confidence_curve(found, noise, np.array([1.0, 3.0, 25.0]))
+    np.testing.assert_array_equal(n_found, [20, 18, 0])
+    np.testing.assert_allclose(confidence, [1 - 5 / 20, 1 - 1 / 18, 0.0])
+
+
+def test_a_threshold_is_only_as_good_as_the_worst_above_it():
+    # the lowest heights score high, a band of noise above them drags 5 to 8 down
+    found = np.arange(1.0, 31.0)
+    noise = np.r_[np.full(3, 0.5), np.linspace(5.0, 8.0, 12)]
+    thresholds, held = confidence_held(found, noise, 1.0, 30.0)
+    assert np.all(np.diff(held) >= 0)
+    assert confidence_curve(found, noise, np.array([1.0]))[1][0] > held[0]
+    chosen = threshold_for_confidence(found, noise, 0.9, 1.0, 30.0)
+    assert chosen == 8.0  # 23 found, 1 noise: 0.91
+    assert thresholds[-1] == 21.0  # 10 events left at most
+    assert confidence_reach(found, noise, 1.0, 30.0) == held.max()
+    assert threshold_for_confidence(found, noise, 0.99, 1.0, 30.0) is None

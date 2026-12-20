@@ -30,6 +30,7 @@ __all__ = [
     "SLOW_COLUMNS",
     "SlowFastEvents",
     "SlowFastSettings",
+    "bump_heights",
     "detect_slow_fast",
     "moving_median",
     "robust_sd",
@@ -148,6 +149,23 @@ def slow_periods(
             merged.append([a, b])
     kept = [(a, b) for a, b in merged if slow[a:b].max() >= slow_sd * sd]
     return np.asarray(kept, dtype=np.int64).reshape(-1, 2)
+
+
+def bump_heights(
+    events: SlowFastEvents, settings: SlowFastSettings, direction: int
+) -> np.ndarray:
+    """Heights in SD of the slow trace's bumps on one side of baseline, by the
+    slow-event rule with no height floor: with ``direction`` 1 a bump at or
+    above ``slow_sd`` is a slow event; with -1 the bumps below baseline, which
+    no depolarization makes, count the noise.
+    """
+    signed = direction * events.slow_trace
+    fs, s = events.fs, settings
+    periods = slow_periods(signed, events.sd, fs, s.edge_sd, s.edge_sd, s.merge_ms)
+    skip = int(s.skip_s * fs)
+    periods = periods[(periods[:, 0] >= skip) & (periods[:, 1] <= len(signed) - skip)]
+    tops = np.array([signed[a:b].max() for a, b in periods], dtype=np.float64)
+    return tops / events.sd if events.sd else tops
 
 
 def detect_slow_fast(
