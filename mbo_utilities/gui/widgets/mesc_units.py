@@ -329,6 +329,8 @@ class MescTabWidget(Widget):
         # the Z-stacks the open file's scans may sit in, listed once per (file, stack files added)
         self._trims: tuple[Path, int, DomainFile] | None = None
         self._naming: dict | None = None
+        # the names popup groups this many consecutive lines into one domain
+        self._group_size = 3
         self._polled = 0.0
         self._registered: set[str] = set()
         # the units with a registration file, by key, re-read once a second
@@ -468,36 +470,68 @@ class MescTabWidget(Widget):
                 info["key"])
 
     def _draw_names(self, path, info: dict, book: DomainFile, units: list) -> None:
-        """The ROI names popup: one name per line or patch of ``info``'s scan, written to the domain file as each is entered."""
+        """The ROI names popup, written to the domain file as each is entered:
+        a button that names the lines in consecutive groups of N, one name per
+        domain that renames all its lines, and under Lines one name per line
+        or patch of ``info``'s scan.
+        """
         n, kind = info["n_outlines"], info["outline_kind"]
-        names = book.roi_names(scan_of(info["key"]))
+        names = {k: book.roi_names(scan_of(info["key"])).get(k, f"roi{k}") for k in range(n)}
         imgui.text_disabled(f"{info['munit']}: ROIs sharing a name form one domain")
+        imgui.align_text_to_frame_padding()
+        imgui.text("groups of")
+        imgui.same_line()
+        imgui.set_next_item_width(imgui.get_font_size() * 5)
+        _, self._group_size = imgui.input_int("##roi_group_size", self._group_size)
+        self._group_size = max(1, self._group_size)
+        imgui.same_line()
+        if imgui.button("Group##roi_names_group"):
+            self._write_names(
+                path, info, units, {k: f"d{k // self._group_size + 1}" for k in range(n)}
+            )
+        imgui.set_item_tooltip("name the lines d1, d2, ... in consecutive groups of this many")
+        domains: dict[str, list[int]] = {}
+        for k, name in names.items():
+            domains.setdefault(name, []).append(k)
+        for i, (name, rois) in enumerate(domains.items()):
+            imgui.set_next_item_width(imgui.get_font_size() * NAME_WIDTH_EM)
+            _, new = imgui.input_text(f"##domain_name_{i}", name)
+            if imgui.is_item_deactivated_after_edit() and new != name:
+                self._write_names(path, info, units, {k: new for k in rois})
+            imgui.same_line()
+            imgui.text_disabled(", ".join(f"ROI {k}" for k in rois))
+        if not imgui.collapsing_header("Lines##roi_names_lines"):
+            return
         for k in range(n):
             imgui.align_text_to_frame_padding()
             imgui.text(f"ROI {k}")
             imgui.same_line(imgui.get_font_size() * 4)
             imgui.set_next_item_width(imgui.get_font_size() * NAME_WIDTH_EM)
-            _, name = imgui.input_text(f"##roi_name_{k}", names.get(k, f"roi{k}"))
-            if not imgui.is_item_deactivated_after_edit():
-                continue
-            scans = [
-                u["key"]
-                for u in units
-                if (u["session"], u.get("n_outlines"), u.get("outline_kind"))
-                == (info["session"], n, kind)
-            ]
-            self._note = None
-            try:
-                write_roi_name(
-                    path, info["key"], k, name, n, scans)
-            except ValueError as e:
-                self._note = str(e)
-                continue
-            traces = getattr(self.parent, "linescan_traces", None)
-            if traces is not None:
-                traces.relabel()
-            if self._reference is not None:
-                self._reference.reload_domains()
+            _, name = imgui.input_text(f"##roi_name_{k}", names[k])
+            if imgui.is_item_deactivated_after_edit():
+                self._write_names(path, info, units, {k: name})
+
+    def _write_names(self, path, info: dict, units: list, names: dict[int, str]) -> None:
+        """Write ``{roi: name}`` to the domain file for every scan of ``info``'s layout, then relabel the traces."""
+        n, kind = info["n_outlines"], info["outline_kind"]
+        scans = [
+            u["key"]
+            for u in units
+            if (u["session"], u.get("n_outlines"), u.get("outline_kind"))
+            == (info["session"], n, kind)
+        ]
+        self._note = None
+        try:
+            for k, name in names.items():
+                write_roi_name(path, info["key"], k, name, n, scans)
+        except ValueError as e:
+            self._note = str(e)
+            return
+        traces = getattr(self.parent, "linescan_traces", None)
+        if traces is not None:
+            traces.relabel()
+        if self._reference is not None:
+            self._reference.reload_domains()
 
     def _cache(self) -> dict:
         """Open units, kept on the parent so a widget rebuild doesn't drop them."""
