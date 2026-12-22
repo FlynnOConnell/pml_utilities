@@ -191,8 +191,6 @@ notebooks = [
 dev = [
     "graphviz>=0.21",
     "pillow>=12.1.0",
-    "pyautogui>=0.9.54",
-    "pygetwindow>=0.0.9",
     "pytest>=8.4.2",
     "masknmf @ git+https://github.com/apasarkar/masknmf-toolbox@3e3507a244364ba3cfdded9214df1f9f785c1155",
     "vnoiser>=0.2.0",
