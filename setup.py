@@ -12,7 +12,6 @@ from setuptools.command.build_py import build_py
 NOTEBOOKS = (
     "mbo_user_guide.ipynb",
     "lsp_user_guide.ipynb",
-    "asap7_spine_pipeline.ipynb",
 )
 
 
@@ -21,11 +20,12 @@ class build_py_with_notebooks(build_py):
         root = Path(__file__).parent
         src = root / "demos"
         dst = root / "mbo_utilities" / "assets" / "notebooks"
-        dst.mkdir(parents=True, exist_ok=True)
+        # NOTE: emptied first, so a notebook dropped from NOTEBOOKS is not shipped from an old build's copy
+        if dst.exists():
+            shutil.rmtree(dst)
+        dst.mkdir(parents=True)
         for name in NOTEBOOKS:
-            f = src / name
-            if f.exists():
-                shutil.copy2(f, dst / name)
+            shutil.copy2(src / name, dst / name)
         super().run()
 
 
