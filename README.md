@@ -67,6 +67,7 @@ uv pip install "pml_utilities[all]"    # every extra
 | `codecs` | imagecodecs, for compressed TIFFs |
 | `pyramid` | numba, for mode-downsampled zarr pyramids |
 | `dask` | `files_to_dask` |
+| `vnoiser` | vnoiser, the voltage pipeline's denoiser and event detector |
 | `qt` | PyQt6 window backend; glfw is the default |
 
 `mbo --check-install` lists every package, the GPU, and the install command for

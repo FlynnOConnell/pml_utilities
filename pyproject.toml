@@ -79,6 +79,7 @@ hpc = ["submitit>=1.5.0"]
 server = ["pml_utilities[gui]", "uvicorn>=0.30", "websockets>=13", "simplejpeg>=1.8", "av>=14"]
 suite2p = ["pml_utilities[gui]", "suite2p>=1.1.0", "rastermap>=0.9"]
 annotate = ["pml_utilities[gui]", "skan>=0.13.1"]
+vnoiser = ["vnoiser>=0.2.0"]
 napari = [
     "napari",
     "napari-ome-zarr",
@@ -93,7 +94,7 @@ notebooks = [
     "jupyter_rfb>=0.5.1",
     "seaborn>=0.13.2",
 ]
-all = ["pml_utilities[gui,qt,video,codecs,pyramid,dask,hpc,napari,notebooks,server,suite2p,annotate]"]
+all = ["pml_utilities[gui,qt,video,codecs,pyramid,dask,hpc,napari,notebooks,server,suite2p,annotate,vnoiser]"]
 
 [tool.uv]
 default-groups = ["dev", "suite2p", "napari", "notebooks"]
@@ -190,11 +191,9 @@ notebooks = [
 dev = [
     "graphviz>=0.21",
     "pillow>=12.1.0",
-    "pyautogui>=0.9.54",
-    "pygetwindow>=0.0.9",
     "pytest>=8.4.2",
-    "masknmf @ git+https://github.com/apasarkar/masknmf-toolbox@3e3507a244364ba3cfdded9214df1f9f785c1155",
-    "vnoiser @ git+https://github.com/FlynnOConnell/vnoiser@d96f2d77ede574427070179ca979efeb2b18c43a",
+    "masknmf @ git+https://github.com/apasarkar/masknmf-toolbox@f11d491ba8fe772c10b179b0ef760445ac3c504a",
+    "vnoiser>=0.2.0",
 ]
 suite2p = [
     "lbm-suite2p-python[rastermap]>=3.3.2",

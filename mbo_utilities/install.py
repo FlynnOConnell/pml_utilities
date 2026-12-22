@@ -124,8 +124,9 @@ SUITE2P_HINT = (
     'uv pip install "pml_utilities[suite2p] @ git+https://github.com/FlynnOConnell/pml_utilities.git" '
     "&& uv pip install --no-deps lbm-suite2p-python"
 )
-MASKNMF_HINT = 'uv pip install "pml_utilities @ git+https://github.com/FlynnOConnell/pml_utilities.git"'
-VNOISER_HINT = 'uv pip install "vnoiser @ git+https://github.com/FlynnOConnell/vnoiser.git"'
+## NOTE: masknmf-toolbox main is fastophys since 2026-12-17; f11d491 is the last commit that installs masknmf
+MASKNMF_HINT = 'uv pip install "masknmf @ git+https://github.com/masknmf/masknmf-toolbox.git@f11d491ba8fe772c10b179b0ef760445ac3c504a"'
+VNOISER_HINT = 'uv pip install -U "vnoiser>=0.2.0"'
 # system libraries qt's xcb platform plugin loads at startup (README, Linux system libraries)
 LINUX_QT_APT_PACKAGES = (
     "libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 "

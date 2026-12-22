@@ -5,11 +5,13 @@ in ``MboNDViewer``, the annotation is ``ManualRoiWidget`` (polygon, labels,
 table, undo, the rois zarr). Added here: a brush, filling the planes between
 two ROIs, XZ and YZ views that take the brush too, and a 3D view of the stack with each class as a
 surface. XZ, YZ and the 3D view are images of the same stack in the viewer's ``NDWidget``, each with
-its own display dims, so the sliders move all four. A trace of one channel (``analysis/neurite_tracing.py``) is drawn
+its own display dims, so the sliders move all four. The 3D view has its own colorbar, and a mask (``VolumeMask``)
+that shows only the bright pieces kept at the crosshair. A trace of one channel (``analysis/neurite_tracing.py``) is drawn
 over XY and 3D as paths and link proposals to pick, delete, accept or reject (``stack_trace_layer.py``),
 and is saved beside the rois zarr as ``<stem>.trace.zarr``. A MESc scan given with ``--scan`` is placed on
 the stack (``analysis.mesc_placement``) and its lines or patches are drawn in all four views
-(``stack_scan_layer.py``).
+(``stack_scan_layer.py``); each ROI's distance from the soma is its ridge route (``soma_distance.ridge_routes``),
+which needs no trace. Nothing is traced unless asked, and a saved trace opens with its paths hidden.
 
     mbo stack-annotate <stack.mesc or any file imread opens>
         [--unit MSession_0/MUnit_1] [--voxel dz dy dx] [--scan MUnit_29 [--scan-file recording.mesc]]
@@ -25,8 +27,9 @@ import fastplotlib as fpl
 import numpy as np
 import scipy.ndimage
 import skimage.measure
+from fastplotlib.ui import ImguiColorbar
 from imgui_bundle import imgui
-from masknmf.visualization.pixel_mask import apply_brush, paint_disk
+from masknmf.visualization.pixel_mask import apply_brush, paint_disk, percentile_range_mask
 
 import mbo_utilities
 from mbo_utilities.analysis import neurite_tracing as tracing
@@ -64,6 +67,10 @@ SUBPLOTS = {**SUBPLOTS_BRUSH, "3d": SUBPLOT_3D}
 BRUSH_ERASE, BRUSH_PAINT = 1, 2
 DIM_Z, DIM_Y, DIM_X, DIM_RGBA = "z", "y", "x", "rgba"
 DISPLAY_DIMS = {"xz": (DIM_Z, DIM_X), "yz": (DIM_Y, DIM_Z), "volume": (DIM_Z, DIM_Y, DIM_X)}
+COLORBAR_WIDTH_PX = 100
+HISTOGRAM_BINS = 100
+HISTOGRAM_PERCENTILES = (0.1, 99.99)
+PICK_REACH_PX = 6  ## a keep or hide at the crosshair takes the brightest piece this close to it on its plane and the two beside
 
 
 @dataclass
@@ -79,6 +86,25 @@ class Brush:
     strokes: dict = field(default_factory=dict)  ## view -> uint8 brush layer: xy (Y, X), xz (depth, X), yz (Y, depth)
     previews: dict = field(default_factory=dict)
     last: Optional[tuple] = None
+
+
+@dataclass
+class VolumeMask:
+    """What the 3D view shows of the stack: masknmf's pixel mask threshold in 3D, split into pieces to keep or hide."""
+
+    on: bool = False
+    range_percentile: tuple = (97.0, 100.0)  ## percentiles of the smoothed channel kept
+    sigma_px: float = 1.0
+    min_piece_voxels: int = 200
+    pieces: Optional[np.ndarray] = None  ## (Z, Y, X) int32: each voxel's piece, 0 off the mask
+    present: Optional[np.ndarray] = None  ## the piece ids in ``pieces``, 0 included
+    channel: int = 0  ## the channel ``pieces`` were made from
+    kept_points: list = field(default_factory=list)  ## (z, y, x) voxels whose pieces are kept; none keeps every piece
+    hidden_points: list = field(default_factory=list)  ## (z, y, x) voxels whose pieces are hidden
+    dirty: bool = False  ## the pieces are to be made again
+    job: Optional[Future] = None
+    n_shown: int = 0
+    fraction_shown: float = 1.0
 
 
 @dataclass
@@ -111,6 +137,10 @@ class StackAnnotator:
     class_volume: Optional[np.ndarray] = None  ## (Z, Y, X) uint8: 0 none, 1 unlabeled, 2 + class
     labels_rgba: Optional[np.ndarray] = None  ## (Z, Y, X, 4) uint8: the class volume in colour, sliced by XZ and YZ
     stack: Optional[np.ndarray] = None  ## (C, Z, Y, X) float32, the first time point in memory
+    stack_3d: Optional[np.ndarray] = None  ## (C, Z, Y, X) float32, the stack the 3D view shows: ``stack`` where the mask shows it
+    histograms: list = field(default_factory=list)  ## per channel, (counts, edges) of the stack
+    colorbar_3d: Optional[ImguiColorbar] = None  ## contrast, gamma and colormap of the 3D view and its slices
+    mask: VolumeMask = field(default_factory=VolumeMask)
     limits: list = field(default_factory=list)  ## per channel, (vmin, vmax) of XZ, YZ and the 3D view
     trace: Optional[trace_layer.TraceLayer] = None
     trace_job: Optional[Future] = None
@@ -118,6 +148,10 @@ class StackAnnotator:
     roi_nodes: dict = field(default_factory=dict)  ## scan ROI -> (row of tree.points, gap in um)
     dirty_tree: bool = False
     soma_looked_for: bool = False  ## the scan's soma ROIs were tried as the trace's soma
+    routes: dict = field(default_factory=dict)  ## scan ROI -> (length in um, route (n, 3) z, y, x in voxels) through the ridge filter
+    route_key: tuple = ()  ## (channel, soma) the routes on screen were asked for
+    route_job: Optional[Future] = None
+    ridges: dict = field(default_factory=dict)  ## channel -> tracing.ridge_volume of the stack
     scan_source: Optional[MescArray] = None  ## the MESc scan placed on the stack
     scan_job: Optional[Future] = None
     placement: Optional[StackPlacement] = None
@@ -132,7 +166,7 @@ class StackAnnotator:
     alpha_volume: float = 1.0
     show_surfaces: bool = True
     show_crosshair: bool = True
-    show_slices: bool = True
+    show_slices: bool = False
     dirty_labels: bool = True
     press: Optional[tuple] = None
 
@@ -453,9 +487,10 @@ def build(
     ndw.indices.push_dims({DIM_Y: (1, n_y + 1, 1), DIM_X: (1, n_x + 1, 1)})
     figure.imgui_windows["bottom"].size = sliders_height(len(ndw.indices))
     state.stack = np.asarray(arr[0], np.float32)  ## (C, Z, Y, X)
-    stack, dims_stack = state.stack, ("c", DIM_Z, DIM_Y, DIM_X)
+    state.stack_3d = state.stack.copy()
+    stack, stack_3d, dims_stack = state.stack, state.stack_3d, ("c", DIM_Z, DIM_Y, DIM_X)
     if n_channels == 1:
-        stack, dims_stack = stack[0], dims_stack[1:]
+        stack, stack_3d, dims_stack = stack[0], stack_3d[0], dims_stack[1:]
     state.limits = [(float(np.percentile(volume, 1)), float(np.percentile(volume, 99.9))) for volume in state.stack]
     limits = state.limits[0]
     state.labels_rgba = np.zeros((n_z, n_y, n_x, 4), np.uint8)
@@ -463,7 +498,7 @@ def build(
     for view, subplot in (("xz", SUBPLOT_XZ), ("yz", SUBPLOT_YZ), ("volume", SUBPLOT_3D)):
         state.nd_images[view] = add_view(
             nd_subplot=ndw[subplot],
-            data=stack,
+            data=stack_3d if view == "volume" else stack,
             dims=dims_stack,
             display_dims=DISPLAY_DIMS[view],
             name=view,
@@ -515,6 +550,16 @@ def build(
             colors=COLORS_AXIS[axis],
             thickness=2.0,
         )
+    for graphic in (*state.graphics_slice.values(), *state.outlines_slice.values()):
+        graphic.visible = state.show_slices
+    ## NOTE: a stack's brightest 0.01% (a saturated soma) spans most of its range, so the bar ends below it and the handles have room
+    state.histograms = [
+        np.histogram(sample, bins=HISTOGRAM_BINS, range=tuple(np.percentile(sample, HISTOGRAM_PERCENTILES)))
+        for sample in (volume[:, ::2, ::2] for volume in state.stack)
+    ]
+    ## NOTE: the NDImage's own colorbar is reset to a histogram of every channel at each slider move, so the 3D view has its own
+    state.colorbar_3d = ImguiColorbar(graphics=[graphic_volume, *state.graphics_slice.values()], histogram=state.histograms[0])
+    subplot_3d.add_imgui_window(state.colorbar_3d, location="right", size=COLORBAR_WIDTH_PX)
     n_depth = int(np.ceil(depth))
     ## NOTE: a side view draws plane k around k * z_scale, so its first stroke row starts half a plane above 0
     top = 0.5 - z_scale / 2
@@ -549,8 +594,10 @@ def build(
     )
     move_crosshair(state=state, y=n_y // 2, x=n_x // 2)
     filepath_saved = saved_file(filepath_trace(state=state), state.filepath_stack)
-    if filepath_saved is not None:
-        show_trace(state=state, trace=read_trace(filepath_saved))
+    show_trace(state=state, trace=Trace(voxel_um=state.scale_um) if filepath_saved is None else read_trace(filepath_saved))
+    ## NOTE: a saved trace opens with its paths and links hidden: the soma comes from it, the distances from the ridge routes
+    state.trace.show_paths = state.trace.show_links = False
+    trace_layer.refresh_visibility(layer=state.trace)
     if state.scan_source is not None:
         state.scan_job = state.executor.submit(
             place_rois, mesc=state.scan_source, stack_path=state.filepath_stack, stack_key=arr.unit_key
@@ -596,20 +643,102 @@ def show_trace(state: StackAnnotator, trace: Trace) -> None:
 
 
 def measure_from_soma(state: StackAnnotator) -> None:
-    """Measure the trace from its soma again and draw the cell, and the route to the scan ROI the panel is on."""
+    """Measure the trace's paths from its soma again, and draw the cell and the ridge route to the scan ROI the panel is on."""
     layer = state.trace
-    state.tree = soma_distance.soma_tree(trace=layer.trace)
-    state.roi_nodes, route = {}, None
-    if state.tree is None:
-        trace_layer.show_tree(layer=layer, cell=set(), route=None)
+    state.tree, state.roi_nodes, route = None, {}, None
+    if layer.trace.soma is not None and layer.trace.paths:
+        state.tree = soma_distance.soma_tree(trace=layer.trace)
+        if state.scan is not None:
+            state.roi_nodes = soma_distance.rois_on_cell(tree=state.tree, voxel_um=state.scale_um, records=state.scan.records)
+    if state.scan is not None and state.scan.records[state.scan_roi]["roi"] in state.routes:
+        route = state.routes[state.scan.records[state.scan_roi]["roi"]][1]
+    trace_layer.show_tree(layer=layer, cell=set() if state.tree is None else state.tree.cell, route=route)
+
+
+def route_rois(volume: np.ndarray, ridge: Optional[np.ndarray], voxel_um: tuple, soma: tuple, records: list) -> tuple:
+    """``(ridge, routes)``: the ridge filter of one channel, made when ``ridge`` is None, and ``soma_distance.ridge_routes`` through it."""
+    ridge = tracing.ridge_volume(volume=volume) if ridge is None else ridge
+    return ridge, soma_distance.ridge_routes(ridge=ridge, voxel_um=voxel_um, soma=soma, records=records)
+
+
+def ask_routes(state: StackAnnotator) -> None:
+    """Route from the soma to every scan ROI through the channel on screen, in the background, once per channel and soma."""
+    _z, channel, _pos = view_position(state=state)
+    key = (channel, tuple(state.trace.trace.soma))
+    if key == state.route_key:
         return
-    if state.scan is not None:
-        state.roi_nodes = soma_distance.rois_on_cell(tree=state.tree, voxel_um=state.scale_um, records=state.scan.records)
-        rows = [state.roi_nodes[state.scan.records[state.scan_roi]["roi"]][0]]
-        while state.tree.before[rows[-1]] >= 0:
-            rows.append(state.tree.before[rows[-1]])
-        route = state.tree.points[rows[::-1]]
-    trace_layer.show_tree(layer=layer, cell=state.tree.cell, route=route)
+    state.route_key, state.routes = key, {}
+    state.route_job = state.executor.submit(
+        route_rois,
+        volume=state.stack[channel],
+        ridge=state.ridges.get(channel),
+        voxel_um=state.scale_um,
+        soma=state.trace.trace.soma,
+        records=state.scan.records,
+    )
+    state.dirty_tree = True
+
+
+def volume_pieces(volume: np.ndarray, range_percentile: tuple, sigma_px: float, min_piece_voxels: int, z_scale: float) -> tuple:
+    """
+    The pieces of one channel the 3D mask can show: masknmf's pixel mask threshold, in 3D.
+
+    The channel is smoothed, kept between two of its percentiles (``percentile_range_mask``) and split into pieces
+    joined across faces, edges and corners; pieces of fewer than ``min_piece_voxels`` voxels are dropped.
+
+    Returns
+    -------
+    tuple
+        ``(pieces, present)``: int32 (Z, Y, X) piece of each voxel, 0 where none, and the ids in it.
+    """
+    smoothed = scipy.ndimage.gaussian_filter(volume, (sigma_px / z_scale, sigma_px, sigma_px))
+    keep = percentile_range_mask(image=smoothed, low=range_percentile[0], high=range_percentile[1])
+    pieces, _n_pieces = scipy.ndimage.label(keep, structure=np.ones((3, 3, 3), bool))
+    sizes = np.bincount(pieces.reshape(-1))
+    pieces[sizes[pieces] < min_piece_voxels] = 0
+    return pieces, np.unique(pieces)
+
+
+def piece_at(pieces: np.ndarray, volume: np.ndarray, point: tuple) -> int:
+    """The piece at ``point`` (z, y, x), else the brightest within ``PICK_REACH_PX`` on its plane and the two beside; 0 when none."""
+    z, y, x = point
+    if pieces[z, y, x]:
+        return int(pieces[z, y, x])
+    reach = PICK_REACH_PX
+    window = (slice(max(z - 1, 0), z + 2), slice(max(y - reach, 0), y + reach + 1), slice(max(x - reach, 0), x + reach + 1))
+    near = pieces[window]
+    if not near.any():
+        return 0
+    return int(near.flat[np.argmax(np.where(near > 0, volume[window], -np.inf))])
+
+
+def show_volume_mask(state: StackAnnotator) -> None:
+    """Give the 3D view the stack where the mask shows it and each channel's lowest value elsewhere; all of it with the mask off."""
+    mask = state.mask
+    if not mask.on or mask.pieces is None:
+        state.stack_3d[:] = state.stack
+        mask.n_shown, mask.fraction_shown = 0, 1.0
+    else:
+        volume = state.stack[mask.channel]
+        kept = {piece_at(pieces=mask.pieces, volume=volume, point=point) for point in mask.kept_points} - {0}
+        hidden = {piece_at(pieces=mask.pieces, volume=volume, point=point) for point in mask.hidden_points} - {0}
+        shown_ids = np.zeros(int(mask.present[-1]) + 1, bool)
+        shown_ids[sorted(kept) if kept else mask.present] = True
+        shown_ids[sorted(hidden)] = False
+        shown_ids[0] = False
+        shown = shown_ids[mask.pieces]  ## (Z, Y, X)
+        floors = state.stack.min(axis=(1, 2, 3))
+        state.stack_3d[:] = np.where(shown[None], state.stack, floors[:, None, None, None])
+        mask.n_shown, mask.fraction_shown = int(shown_ids[mask.present].sum()), float(shown.mean())
+    _z, channel, _pos = view_position(state=state)
+    state.nd_images["volume"].graphic.data[:] = state.stack_3d[channel]
+
+
+def pick_piece(state: StackAnnotator, keep: bool) -> None:
+    """Keep or hide the 3D mask's piece at the crosshair on the slice on screen."""
+    z, _channel, _pos = view_position(state=state)
+    (state.mask.kept_points if keep else state.mask.hidden_points).append((z, *state.crosshair))
+    show_volume_mask(state=state)
 
 
 def mark_soma(state: StackAnnotator) -> None:
@@ -802,10 +931,14 @@ def apply_class_display(state: StackAnnotator) -> None:
 
 
 def apply_channel_limits(state: StackAnnotator, channel: int) -> None:
-    """Give XZ, YZ, the 3D view and its slices the contrast of ``channel``."""
+    """Give XZ, YZ, the 3D view and its slices the contrast of ``channel``, and the 3D colorbar that channel's histogram."""
     vmin, vmax = state.limits[channel]
-    for graphic in (*(state.nd_images[view].graphic for view in ("xz", "yz", "volume")), *state.graphics_slice.values()):
-        graphic.vmin, graphic.vmax = vmin, vmax
+    for view in ("xz", "yz"):
+        state.nd_images[view].graphic.vmin, state.nd_images[view].graphic.vmax = vmin, vmax
+    ## NOTE: the histogram first, it sets the axis the handles sit on; vmax before vmin, so a vmin above the old vmax never inverts
+    state.colorbar_3d.histogram = state.histograms[channel]
+    state.colorbar_3d.vmax = vmax
+    state.colorbar_3d.vmin = vmin
 
 
 def draw_frame(state: StackAnnotator) -> None:
@@ -821,6 +954,22 @@ def draw_frame(state: StackAnnotator) -> None:
         state.channel = channel
         state.dirty_labels = True
         apply_channel_limits(state=state, channel=channel)
+        state.mask.dirty = state.mask.on
+    mask = state.mask
+    if mask.job is not None and mask.job.done():
+        mask.pieces, mask.present = mask.job.result()
+        mask.job = None
+        show_volume_mask(state=state)
+    if mask.on and mask.dirty and mask.job is None:
+        mask.dirty, mask.channel = False, channel
+        mask.job = state.executor.submit(
+            volume_pieces,
+            volume=state.stack[channel],
+            range_percentile=mask.range_percentile,
+            sigma_px=mask.sigma_px,
+            min_piece_voxels=mask.min_piece_voxels,
+            z_scale=state.z_scale,
+        )
     ## NOTE: labelling a group blocks the store's events, so that change is found by comparing the classes
     classes = tuple(roi.class_index for roi in state.widget.store.rois)
     if classes != state.classes_drawn:
@@ -844,9 +993,6 @@ def draw_frame(state: StackAnnotator) -> None:
         state.scan_job = None
         if records:
             show_scan(state=state, records=records)
-            ## NOTE: a scan asks for distances, so a stack without a saved trace is traced unasked
-            if state.trace is None and state.trace_job is None:
-                start_trace(state=state)
     if state.trace is not None and state.scan is not None and not state.soma_looked_for:
         state.soma_looked_for = True
         if state.trace.trace.soma is None:
@@ -856,6 +1002,13 @@ def draw_frame(state: StackAnnotator) -> None:
             if state.trace.trace.soma is not None:
                 state.dirty_tree = True
                 state.widget.status = "soma put on the scan's soma ROIs; Soma at crosshair moves it"
+    if state.route_job is not None and state.route_job.done():
+        ridge, state.routes = state.route_job.result()
+        state.ridges[state.route_key[0]] = ridge
+        state.route_job = None
+        state.dirty_tree = True
+    if state.scan is not None and state.trace is not None and state.trace.trace.soma is not None and state.route_job is None:
+        ask_routes(state=state)
     if state.dirty_tree and state.trace is not None:
         measure_from_soma(state=state)
     state.dirty_tree = False
@@ -1301,10 +1454,71 @@ def draw_panel(state: StackAnnotator) -> None:
     if changed_slices:
         for graphic in (*state.graphics_slice.values(), *state.outlines_slice.values()):
             graphic.visible = state.show_slices
+    draw_mask_controls(state=state)
     draw_scan_controls(state=state)
     draw_trace_controls(state=state)
     imgui.separator()
     widget.draw_rois()
+
+
+def draw_mask_controls(state: StackAnnotator) -> None:
+    """The 3D mask: the brightness range and piece size it shows, and the pieces kept or hidden at the crosshair."""
+    mask = state.mask
+    changed_on, mask.on = imgui.checkbox("3D mask", mask.on)
+    if imgui.is_item_hovered():
+        imgui.set_tooltip(
+            "Show in 3D only the stack between two brightness percentiles, in pieces big enough, and keep or hide the"
+            " piece at the crosshair. XY, XZ and YZ show the whole stack."
+        )
+    if changed_on:
+        mask.dirty = mask.on
+        if not mask.on:
+            show_volume_mask(state=state)
+    if not mask.on:
+        return
+    imgui.same_line()
+    if mask.job is not None:
+        imgui.text_disabled("masking ...")
+    elif mask.pieces is not None:
+        imgui.text_disabled(f"{mask.n_shown} pieces, {100 * mask.fraction_shown:.1f}% of voxels")
+    imgui.set_next_item_width(em(14))
+    _changed, low, high = imgui.drag_float_range2(
+        "##mask_range", *mask.range_percentile, 0.05, 0.0, 100.0, "from %.1f%%", "to %.1f%%"
+    )
+    mask.range_percentile = (low, high)
+    mask.dirty |= imgui.is_item_deactivated_after_edit()
+    if imgui.is_item_hovered():
+        imgui.set_tooltip("Percentiles of the smoothed channel on screen that are kept; drag or double-click to type.")
+    imgui.set_next_item_width(em(7))
+    _changed, mask.sigma_px = imgui.slider_float("smooth##mask", mask.sigma_px, 0.0, 4.0, "%.1f px")
+    mask.dirty |= imgui.is_item_deactivated_after_edit()
+    imgui.same_line()
+    imgui.set_next_item_width(em(7))
+    _changed, mask.min_piece_voxels = imgui.slider_int(
+        "min piece##mask", mask.min_piece_voxels, 0, 20000, "%d vx", imgui.SliderFlags_.logarithmic
+    )
+    mask.dirty |= imgui.is_item_deactivated_after_edit()
+    if imgui.is_item_hovered():
+        imgui.set_tooltip("Pieces with fewer voxels than this are hidden.")
+    imgui.begin_disabled(mask.pieces is None)
+    buttons = (
+        ("Keep piece", True, "Show only the kept pieces; the one at the crosshair joins them."),
+        ("Hide piece", False, "Hide the piece at the crosshair."),
+    )
+    for index, (label, keep, tooltip) in enumerate(buttons):
+        if index:
+            imgui.same_line()
+        if imgui.button(label):
+            pick_piece(state=state, keep=keep)
+        if imgui.is_item_hovered(imgui.HoveredFlags_.allow_when_disabled):
+            imgui.set_tooltip(tooltip)
+    imgui.same_line()
+    if imgui.button("Show all"):
+        mask.kept_points, mask.hidden_points = [], []
+        show_volume_mask(state=state)
+    if imgui.is_item_hovered(imgui.HoveredFlags_.allow_when_disabled):
+        imgui.set_tooltip("Forget the pieces kept and hidden.")
+    imgui.end_disabled()
 
 
 def draw_scan_controls(state: StackAnnotator) -> None:
@@ -1342,20 +1556,37 @@ def draw_scan_controls(state: StackAnnotator) -> None:
     )
     if imgui.is_item_hovered():
         imgui.set_tooltip(placement_summary(placement))
-    if not state.roi_nodes or not imgui.begin_table("##soma_distances", 3, imgui.TableFlags_.row_bg):
+    if state.trace is None or state.trace.trace.soma is None:
+        imgui.text_disabled("no soma: Soma at crosshair marks it")
+        return
+    if not state.routes:
+        if state.route_job is not None:
+            imgui.text_disabled(f"routing from the soma through channel {state.route_key[0] + 1} ...")
+        return
+    imgui.text_disabled(f"routes from the soma through channel {state.route_key[0] + 1}")
+    if imgui.is_item_hovered():
+        imgui.set_tooltip("The cheapest path through the stack's ridge filter, as SNT joins two clicks; no trace is needed.")
+    with_trace = bool(state.roi_nodes) and state.trace.show_paths
+    if not imgui.begin_table("##soma_distances", 4 if with_trace else 2, imgui.TableFlags_.row_bg):
         return
     imgui.table_setup_column("ROI")
-    imgui.table_setup_column("soma distance (um)")
-    imgui.table_setup_column("off trace (um)")
+    imgui.table_setup_column("route (um)")
+    if with_trace:
+        imgui.table_setup_column("trace (um)")
+        imgui.table_setup_column("off trace (um)")
     imgui.table_headers_row()
     for index, record in enumerate(layer.records):
-        row, gap = state.roi_nodes[record["roi"]]
         imgui.table_next_row()
         imgui.table_next_column()
         if imgui.selectable(
             f"ROI {record['roi'] + 1}##soma_distance", index == state.scan_roi, imgui.SelectableFlags_.span_all_columns
         )[0]:
             go_to_scan_roi(state=state, index=index)
+        imgui.table_next_column()
+        imgui.text(f"{state.routes[record['roi']][0]:.1f}")
+        if not with_trace:
+            continue
+        row, gap = state.roi_nodes[record["roi"]]
         imgui.table_next_column()
         if gap <= soma_distance.MAX_GAP_UM:
             imgui.text(f"{state.tree.along_um[row]:.1f}")

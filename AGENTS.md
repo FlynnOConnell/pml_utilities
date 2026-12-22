@@ -62,7 +62,7 @@ pml_utilities/
 `mbo`, `pollen`. The base is the reading and writing core (numpy, scipy, h5py, tifffile, zarr,
 tqdm, click) and adds no package to a masknmf install. Extras: `gui` (The Studio),
 `qt`, `video`, `codecs`, `pyramid`, `dask`, `hpc` (submitit), `server`
-(uvicorn, websockets, av), `napari`, `notebooks`, `suite2p`, `annotate` (skan, for `mbo stack-annotate`), `all`. Every base dependency is imported somewhere under
+(uvicorn, websockets, av), `napari`, `notebooks`, `suite2p`, `annotate` (skan, for `mbo stack-annotate`), `vnoiser` (the voltage pipeline, from PyPI), `all`. Every base dependency is imported somewhere under
 `mbo_utilities/`; a package one optional command needs is an extra, with the install
 hint in its `ImportError`. Entry-point groups: `mbo_utilities.lazy_arrays` (readers),
 `mbo_utilities.pipelines` (pipelines).
@@ -72,9 +72,9 @@ hint in its `ImportError`. Entry-point groups: `mbo_utilities.lazy_arrays` (read
   a consumer installs the `suite2p` extra (suite2p, rastermap) and then
   `uv pip install --no-deps lbm-suite2p-python`.
 - masknmf is not a dependency (it is not on PyPI); the user installs it. The `dev`
-  uv group pins a commit of its `ui/launcher-pages` branch for a checkout: the ROI
-  tool draws with its imgui widgets (§7.6); the MaskNMF pipeline and
-  `mbo reg-denoise` run it. `import mbo_utilities` never imports it; only GUI
+  uv group, `MASKNMF_HINT` and the docs pin f11d491, the last commit before
+  masknmf-toolbox became `fastophys` (2026-12-17): the ROI tool draws with its imgui
+  widgets (§7.6); the MaskNMF pipeline runs it. `import mbo_utilities` never imports it; only GUI
   modules and runners do.
 
 ## 2. Layer responsibilities

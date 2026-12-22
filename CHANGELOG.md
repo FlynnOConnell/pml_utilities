@@ -52,13 +52,17 @@ smaller internal tweaks are left out.
 - The online documentation is `mbo_utilities`'; the `docs` extra is gone and `docs/` stays as its source.
 - The base install is the reading and writing core; The Studio is the `gui` extra, and PyQt6, dask, imagecodecs, numba and ffmpeg are extras of their own.
 
-## v4.1.0 — unreleased
+## v4.1.0 — 2026-12-21
 
 - `mbo realtime`: MESc through its FemtoAPI server (state, file tree, command console, channel read, every exchange timed and saved; only getters and readers until told otherwise), and SomnoScope sleep stages of an Intan recording while RHX writes it, one per 5 s epoch after a baseline, saved to `live_epochs.csv`.
 - `mbo stack-annotate`: annotate dendrites, spines and other structures through a Z-stack in XY, XZ, YZ and 3D, with a brush on all three planes and an editable automatic trace, saved as `<stem>.trace.zarr` (paths, link proposals and an OME-NGFF label image). A `.mesc` with several Z-stacks lists them; the MESc tab's **Annotate in 3D** opens the one on screen. Install the `annotate` extra.
-- Distance from the soma: **Soma at crosshair** in `mbo stack-annotate` marks the soma on the trace, each ROI of a `--scan` gets its distance along the paths joined to it, with its route drawn, and `mbo dashboard` shows the distances in a **soma (um)** column, from the saved trace or from one it makes itself with the soma on the group named `soma`; **edit trace** there opens the stack annotator. **Join paths** joins two picked paths.
+- Distance from the soma: **Soma at crosshair** in `mbo stack-annotate` marks the soma, and each ROI of a `--scan` gets its route from the soma through the stack's ridge filter, drawn on a click; no trace is needed. Nothing is traced unless **Trace channel N** is clicked, and a saved trace opens with its paths hidden. `mbo dashboard` shows the distances in a **soma (um)** column, from the saved trace or from one it makes itself with the soma on the group named `soma`; **edit trace** there opens the stack annotator. **Join paths** joins two picked paths.
 - The stack annotator draws a crosshair on XY where XZ and YZ cut it; `g` or the **crosshair** checkbox shows or hides it with the side views' guide lines.
-- The stack annotator shows the XY, XZ and YZ slices through the crosshair inside the 3D view; the **slices** checkbox shows or hides them.
+- The stack annotator can show the XY, XZ and YZ slices through the crosshair inside the 3D view; the **slices** checkbox turns them on.
+- The stack annotator's 3D view has its own colorbar (histogram, gamma, colormap) and a **3D mask**: masknmf's pixel mask threshold in 3D, which splits the stack into bright pieces to keep or hide at the crosshair.
+- A recording's behavior log is the one whose name stamp falls at its start, when the recording knows its start time (each unit of a `.mesc`); a Z-stack or a single image gets none.
+- vnoiser is the `vnoiser` extra again, now from PyPI (`vnoiser>=0.2.0`).
+- MaskNMF installs from masknmf-toolbox f11d491, the last commit before it became `fastophys`; `mbo --check-install` and the docs give that command.
 - The viewers open on Wayland: with PyQt6 they run under XWayland, since rendercanvas cannot present to a Qt Wayland window from PyQt6.
 - **Process > MaskNMF** opens masknmf's own Parameters popup and runs masknmf's own pipeline (two-photon calcium, voltage and the rest) on each z-plane. pml_utilities picks the plane, channel and frames, applies the read features and hands masknmf a `(T, Y, X)` view. Each plane's run folder is masknmf's, under `<output>/zplaneNN/`, with a results zarr beside its `results.hdf5`. **View results** opens the last run in masknmf's viewer.
 - `mbo dashboard` calls events local or global by each row's role (spine or shaft): an **Events** and a **Spine / shaft** tab, ticks on the traces, and **Export summary sheet**, one page laid out like the spine / shaft voltage summary template.

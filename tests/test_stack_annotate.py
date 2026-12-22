@@ -164,6 +164,24 @@ def test_a_scan_roi_shows_on_its_slice_and_where_the_side_views_cut_it(state_sca
     assert not any(layer.lines["3d"].visibles)
 
 
+def test_a_scan_is_not_traced_unasked_and_its_rois_are_routed_from_the_soma(state_scan):
+    assert state_scan.trace_job is None and len(state_scan.trace.trace.paths) == 0
+    assert state_scan.route_job is None and not state_scan.routes
+    stack_annotate.mark_soma(state=state_scan)
+    render(state_scan)
+    assert state_scan.route_job is not None
+    state_scan.route_job.result()
+    render(state_scan)
+    assert set(state_scan.routes) == {record["roi"] for record in state_scan.scan.records}
+    ## NOTE: the scan opens on its first ROI, so the soma marked at the crosshair sits on that ROI's middle
+    lengths = [state_scan.routes[record["roi"]][0] for record in state_scan.scan.records]
+    assert lengths[0] == pytest.approx(0.0, abs=1.0) and all(length > 0 for length in lengths[1:])
+    stack_annotate.go_to_scan_roi(state=state_scan, index=N_LINES - 1)
+    render(state_scan)
+    assert ("route", "xy") in state_scan.trace.marks and ("soma", "xy") in state_scan.trace.marks
+    assert state_scan.trace_job is None and len(state_scan.trace.trace.paths) == 0
+
+
 def test_a_scan_the_stack_does_not_match_is_not_drawn(tmp_path):
     path = tmp_path / "scan.mesc"
     with h5py.File(path, "w") as f:
@@ -173,6 +191,38 @@ def test_a_scan_the_stack_does_not_match_is_not_drawn(tmp_path):
     state.scan_job.result()
     render(state)
     assert state.scan is None and not state.placement.placed
+
+
+def test_the_3d_slices_start_hidden_and_the_3d_colorbar_follows_the_channel(state):
+    assert not state.show_slices and not any(graphic.visible for graphic in state.graphics_slice.values())
+    vmin, vmax = state.limits[0]
+    assert state.colorbar_3d.vmin == pytest.approx(vmin) and state.colorbar_3d.vmax == pytest.approx(vmax)
+    state.colorbar_3d.vmax = vmax / 2
+    assert all(graphic.vmax == pytest.approx(vmax / 2) for graphic in state.graphics_slice.values())
+    assert state.nd_images["volume"].graphic.vmax == pytest.approx(vmax / 2)
+
+
+def test_the_3d_mask_shows_the_bright_pieces_and_keeps_the_one_at_the_crosshair(state):
+    mask = state.mask
+    mask.on, mask.dirty, mask.min_piece_voxels, mask.range_percentile = True, True, 20, (98.5, 100.0)
+    render(state)
+    ## NOTE: the second draw of render often takes the small stack's pieces already
+    if mask.job is not None:
+        mask.job.result()
+        render(state)
+    ## NOTE: each plane's line sits 4 px from the next plane's, so every plane holds one piece
+    assert mask.n_shown == N_Z
+    floor = state.stack.min()
+    stack_annotate.move_crosshair(state=state, y=30, x=25, z=3)
+    stack_annotate.pick_piece(state=state, keep=True)
+    assert mask.n_shown == 1
+    assert state.stack_3d[0, 3].max() == state.stack[0, 3].max() and state.stack_3d[0, 0].max() == floor
+    assert np.asarray(state.nd_images["volume"].graphic.data.value)[3].max() == state.stack[0, 3].max()
+    stack_annotate.pick_piece(state=state, keep=False)
+    assert mask.n_shown == 0 and state.stack_3d[0].max() == floor
+    mask.on = False
+    stack_annotate.show_volume_mask(state=state)
+    assert np.array_equal(state.stack_3d, state.stack)
 
 
 def test_the_brush_paints_and_erases_through_masknmfs_brush_layer(state):
@@ -248,6 +298,7 @@ def test_a_saved_trace_sits_beside_the_rois_zarr_and_opens_with_the_stack(state)
     reopened = stack_annotate.build(filepath_stack=state.filepath_stack, voxel_um=VOXEL_UM)
     assert len(reopened.trace.trace.paths) == len(state.trace.trace.paths)
     assert reopened.trace.trace.channel == state.trace.trace.channel
+    assert not reopened.trace.show_paths and not reopened.trace.show_links
 
 
 def test_a_short_unit_name_opens_that_z_stack(two_stacks_mesc):
