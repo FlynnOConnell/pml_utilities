@@ -192,7 +192,7 @@ dev = [
     "graphviz>=0.21",
     "pillow>=12.1.0",
     "pytest>=8.4.2",
-    "masknmf @ git+https://github.com/apasarkar/masknmf-toolbox@3e3507a244364ba3cfdded9214df1f9f785c1155",
+    "masknmf @ git+https://github.com/apasarkar/masknmf-toolbox@f11d491ba8fe772c10b179b0ef760445ac3c504a",
     "vnoiser>=0.2.0",
 ]
 suite2p = [
