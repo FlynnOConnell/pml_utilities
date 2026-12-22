@@ -27,7 +27,7 @@ session.mesc    scans, their pictures and Z-stacks, one unit each
 uv pip install "pml_utilities[all] @ git+https://github.com/FlynnOConnell/pml_utilities.git"
 
 # masknmf, which Registration runs
-uv pip install "git+https://github.com/masknmf/masknmf-toolbox.git@main"
+uv pip install "masknmf @ git+https://github.com/masknmf/masknmf-toolbox.git@f11d491ba8fe772c10b179b0ef760445ac3c504a"   # main is now fastophys
 ```
 
 The environment and the other packages: [PML Utilities](pml_utilities.md).

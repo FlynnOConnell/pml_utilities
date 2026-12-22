@@ -35,7 +35,7 @@ uv pip install "pml_utilities[all] @ git+https://github.com/FlynnOConnell/pml_ut
 
 # the Suite2p runner, MaskNMF and the ROI tool
 uv pip install --no-deps lbm-suite2p-python
-uv pip install "git+https://github.com/masknmf/masknmf-toolbox.git@main"
+uv pip install "masknmf @ git+https://github.com/masknmf/masknmf-toolbox.git@f11d491ba8fe772c10b179b0ef760445ac3c504a"   # main is now fastophys
 
 mbo --check-install                # every package, the GPU, the fix for anything missing
 mbo --version                      # this page describes 4.1
