@@ -193,6 +193,38 @@ def test_a_scan_the_stack_does_not_match_is_not_drawn(tmp_path):
     assert state.scan is None and not state.placement.placed
 
 
+def test_the_3d_slices_start_hidden_and_the_3d_colorbar_follows_the_channel(state):
+    assert not state.show_slices and not any(graphic.visible for graphic in state.graphics_slice.values())
+    vmin, vmax = state.limits[0]
+    assert state.colorbar_3d.vmin == pytest.approx(vmin) and state.colorbar_3d.vmax == pytest.approx(vmax)
+    state.colorbar_3d.vmax = vmax / 2
+    assert all(graphic.vmax == pytest.approx(vmax / 2) for graphic in state.graphics_slice.values())
+    assert state.nd_images["volume"].graphic.vmax == pytest.approx(vmax / 2)
+
+
+def test_the_3d_mask_shows_the_bright_pieces_and_keeps_the_one_at_the_crosshair(state):
+    mask = state.mask
+    mask.on, mask.dirty, mask.min_piece_voxels, mask.range_percentile = True, True, 20, (98.5, 100.0)
+    render(state)
+    ## NOTE: the second draw of render often takes the small stack's pieces already
+    if mask.job is not None:
+        mask.job.result()
+        render(state)
+    ## NOTE: each plane's line sits 4 px from the next plane's, so every plane holds one piece
+    assert mask.n_shown == N_Z
+    floor = state.stack.min()
+    stack_annotate.move_crosshair(state=state, y=30, x=25, z=3)
+    stack_annotate.pick_piece(state=state, keep=True)
+    assert mask.n_shown == 1
+    assert state.stack_3d[0, 3].max() == state.stack[0, 3].max() and state.stack_3d[0, 0].max() == floor
+    assert np.asarray(state.nd_images["volume"].graphic.data.value)[3].max() == state.stack[0, 3].max()
+    stack_annotate.pick_piece(state=state, keep=False)
+    assert mask.n_shown == 0 and state.stack_3d[0].max() == floor
+    mask.on = False
+    stack_annotate.show_volume_mask(state=state)
+    assert np.array_equal(state.stack_3d, state.stack)
+
+
 def test_the_brush_paints_and_erases_through_masknmfs_brush_layer(state):
     widget, store = state.widget, state.widget.store
     state.brush.radius = 2

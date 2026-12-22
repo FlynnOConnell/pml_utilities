@@ -621,7 +621,9 @@ at a time.
 | Move through the stack | z slider, or click in XZ or YZ |
 | Move the crosshair | click in XY, or the y and x sliders; ctrl + click with the brush on |
 | Show or hide the crosshair | `g` or **crosshair**: the lines where XZ and YZ cut XY, and the slice's line in XZ and YZ |
-| Show or hide the 3D slices | **slices**: the XY, XZ and YZ planes through the crosshair inside the 3D view, outlined in their guide colours |
+| Show or hide the 3D slices | **slices**: the XY, XZ and YZ planes through the crosshair inside the 3D view, outlined in their guide colours; off at start, since the opaque planes hide the projection behind them |
+| Set the 3D contrast | the colorbar on the right of the 3D view: drag its handles over the channel's histogram, the gamma slider under it, right-click for a colormap. It sets the slices too |
+| Show some branches in 3D, hide others | **3D mask**: the 3D view shows only the stack between two brightness percentiles of the smoothed channel, in pieces of at least **min piece** voxels (masknmf's pixel mask threshold, in 3D). Put the crosshair on a branch and **Keep piece** to show only kept pieces, or **Hide piece**; **Show all** forgets both. Picks survive a new range. XY, XZ and YZ stay whole |
 | Trace | **Trace channel N** under Trace traces the channel on screen in about 8 s: paths (cyan) that meet at junctions, and dashed link proposals (orange) across gaps. XY shows the paths through the plane on screen, 3D shows all. A new trace replaces the old one; ctrl + z brings it back |
 | Pick paths and links | click a line in XY or 3D; shift + click picks more. Not while the brush or the polygon tool is on |
 | Edit the trace | **Delete paths**, **Accept links** (each becomes a path joining the two ends), **Reject links**, **Join paths** (two picked paths, joined where they come closest) |
