@@ -125,7 +125,7 @@ SUITE2P_HINT = (
     "&& uv pip install --no-deps lbm-suite2p-python"
 )
 MASKNMF_HINT = 'uv pip install "pml_utilities @ git+https://github.com/FlynnOConnell/pml_utilities.git"'
-VNOISER_HINT = 'uv pip install "vnoiser @ git+https://github.com/FlynnOConnell/vnoiser.git"'
+VNOISER_HINT = 'uv pip install -U "vnoiser>=0.2.0"'
 # system libraries qt's xcb platform plugin loads at startup (README, Linux system libraries)
 LINUX_QT_APT_PACKAGES = (
     "libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 "

@@ -33,10 +33,9 @@ source .venv/bin/activate          # Windows: .venv\Scripts\activate.ps1
 # pml_utilities, every extra
 uv pip install "pml_utilities[all] @ git+https://github.com/FlynnOConnell/pml_utilities.git"
 
-# the Suite2p runner, MaskNMF and the ROI tool, vnoiser
+# the Suite2p runner, MaskNMF and the ROI tool
 uv pip install --no-deps lbm-suite2p-python
 uv pip install "git+https://github.com/masknmf/masknmf-toolbox.git@main"
-uv pip install "vnoiser @ git+https://github.com/FlynnOConnell/vnoiser.git"
 
 mbo --check-install                # every package, the GPU, the fix for anything missing
 mbo --version                      # this page describes 4.1
