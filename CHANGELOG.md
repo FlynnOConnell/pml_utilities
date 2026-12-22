@@ -70,3 +70,8 @@ smaller internal tweaks are left out.
 - The dashboard's Traces page plays through the recording (**Play**, **s / s**), holds each row's y range (**hold y**), and the overview box's edges resize the view.
 - Removed: running drawn ROIs through suite2p or masknmf from the ROI tool (its RUN section, `shift+t` and the `.manual.zarr` run files). The Curation tab's **TRACE** section keeps the mean traces of drawn ROIs.
 - Removed: `mbo asap7`, `mbo reg-denoise`, `mbo --qc`, the Registration QC viewer and the ASAP7 notebook template.
+
+## v4.1.1 — 2026-12-22
+
+- `scripts/install.sh` and `scripts/install.ps1` run the pml_envs installer, which installs pml_utilities with the Studio, masknmf and vnoiser at the versions the lab locks. They installed MBO's `mbo_utilities` before.
+- A git install of pml_utilities made since 2026-12-01 reports 4.1.0, the same as PyPI, so `uv pip install -U pml_utilities` kept it; it now upgrades to 4.1.1.
