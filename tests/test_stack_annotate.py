@@ -164,6 +164,24 @@ def test_a_scan_roi_shows_on_its_slice_and_where_the_side_views_cut_it(state_sca
     assert not any(layer.lines["3d"].visibles)
 
 
+def test_a_scan_is_not_traced_unasked_and_its_rois_are_routed_from_the_soma(state_scan):
+    assert state_scan.trace_job is None and len(state_scan.trace.trace.paths) == 0
+    assert state_scan.route_job is None and not state_scan.routes
+    stack_annotate.mark_soma(state=state_scan)
+    render(state_scan)
+    assert state_scan.route_job is not None
+    state_scan.route_job.result()
+    render(state_scan)
+    assert set(state_scan.routes) == {record["roi"] for record in state_scan.scan.records}
+    ## NOTE: the scan opens on its first ROI, so the soma marked at the crosshair sits on that ROI's middle
+    lengths = [state_scan.routes[record["roi"]][0] for record in state_scan.scan.records]
+    assert lengths[0] == pytest.approx(0.0, abs=1.0) and all(length > 0 for length in lengths[1:])
+    stack_annotate.go_to_scan_roi(state=state_scan, index=N_LINES - 1)
+    render(state_scan)
+    assert ("route", "xy") in state_scan.trace.marks and ("soma", "xy") in state_scan.trace.marks
+    assert state_scan.trace_job is None and len(state_scan.trace.trace.paths) == 0
+
+
 def test_a_scan_the_stack_does_not_match_is_not_drawn(tmp_path):
     path = tmp_path / "scan.mesc"
     with h5py.File(path, "w") as f:
@@ -248,6 +266,7 @@ def test_a_saved_trace_sits_beside_the_rois_zarr_and_opens_with_the_stack(state)
     reopened = stack_annotate.build(filepath_stack=state.filepath_stack, voxel_um=VOXEL_UM)
     assert len(reopened.trace.trace.paths) == len(state.trace.trace.paths)
     assert reopened.trace.trace.channel == state.trace.trace.channel
+    assert not reopened.trace.show_paths and not reopened.trace.show_links
 
 
 def test_a_short_unit_name_opens_that_z_stack(two_stacks_mesc):

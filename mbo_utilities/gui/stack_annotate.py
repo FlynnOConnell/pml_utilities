@@ -9,7 +9,8 @@ its own display dims, so the sliders move all four. A trace of one channel (``an
 over XY and 3D as paths and link proposals to pick, delete, accept or reject (``stack_trace_layer.py``),
 and is saved beside the rois zarr as ``<stem>.trace.zarr``. A MESc scan given with ``--scan`` is placed on
 the stack (``analysis.mesc_placement``) and its lines or patches are drawn in all four views
-(``stack_scan_layer.py``).
+(``stack_scan_layer.py``); each ROI's distance from the soma is its ridge route (``soma_distance.ridge_routes``),
+which needs no trace. Nothing is traced unless asked, and a saved trace opens with its paths hidden.
 
     mbo stack-annotate <stack.mesc or any file imread opens>
         [--unit MSession_0/MUnit_1] [--voxel dz dy dx] [--scan MUnit_29 [--scan-file recording.mesc]]
@@ -118,6 +119,10 @@ class StackAnnotator:
     roi_nodes: dict = field(default_factory=dict)  ## scan ROI -> (row of tree.points, gap in um)
     dirty_tree: bool = False
     soma_looked_for: bool = False  ## the scan's soma ROIs were tried as the trace's soma
+    routes: dict = field(default_factory=dict)  ## scan ROI -> (length in um, route (n, 3) z, y, x in voxels) through the ridge filter
+    route_key: tuple = ()  ## (channel, soma) the routes on screen were asked for
+    route_job: Optional[Future] = None
+    ridges: dict = field(default_factory=dict)  ## channel -> tracing.ridge_volume of the stack
     scan_source: Optional[MescArray] = None  ## the MESc scan placed on the stack
     scan_job: Optional[Future] = None
     placement: Optional[StackPlacement] = None
@@ -549,8 +554,10 @@ def build(
     )
     move_crosshair(state=state, y=n_y // 2, x=n_x // 2)
     filepath_saved = saved_file(filepath_trace(state=state), state.filepath_stack)
-    if filepath_saved is not None:
-        show_trace(state=state, trace=read_trace(filepath_saved))
+    show_trace(state=state, trace=Trace(voxel_um=state.scale_um) if filepath_saved is None else read_trace(filepath_saved))
+    ## NOTE: a saved trace opens with its paths and links hidden: the soma comes from it, the distances from the ridge routes
+    state.trace.show_paths = state.trace.show_links = False
+    trace_layer.refresh_visibility(layer=state.trace)
     if state.scan_source is not None:
         state.scan_job = state.executor.submit(
             place_rois, mesc=state.scan_source, stack_path=state.filepath_stack, stack_key=arr.unit_key
@@ -596,20 +603,40 @@ def show_trace(state: StackAnnotator, trace: Trace) -> None:
 
 
 def measure_from_soma(state: StackAnnotator) -> None:
-    """Measure the trace from its soma again and draw the cell, and the route to the scan ROI the panel is on."""
+    """Measure the trace's paths from its soma again, and draw the cell and the ridge route to the scan ROI the panel is on."""
     layer = state.trace
-    state.tree = soma_distance.soma_tree(trace=layer.trace)
-    state.roi_nodes, route = {}, None
-    if state.tree is None:
-        trace_layer.show_tree(layer=layer, cell=set(), route=None)
+    state.tree, state.roi_nodes, route = None, {}, None
+    if layer.trace.soma is not None and layer.trace.paths:
+        state.tree = soma_distance.soma_tree(trace=layer.trace)
+        if state.scan is not None:
+            state.roi_nodes = soma_distance.rois_on_cell(tree=state.tree, voxel_um=state.scale_um, records=state.scan.records)
+    if state.scan is not None and state.scan.records[state.scan_roi]["roi"] in state.routes:
+        route = state.routes[state.scan.records[state.scan_roi]["roi"]][1]
+    trace_layer.show_tree(layer=layer, cell=set() if state.tree is None else state.tree.cell, route=route)
+
+
+def route_rois(volume: np.ndarray, ridge: Optional[np.ndarray], voxel_um: tuple, soma: tuple, records: list) -> tuple:
+    """``(ridge, routes)``: the ridge filter of one channel, made when ``ridge`` is None, and ``soma_distance.ridge_routes`` through it."""
+    ridge = tracing.ridge_volume(volume=volume) if ridge is None else ridge
+    return ridge, soma_distance.ridge_routes(ridge=ridge, voxel_um=voxel_um, soma=soma, records=records)
+
+
+def ask_routes(state: StackAnnotator) -> None:
+    """Route from the soma to every scan ROI through the channel on screen, in the background, once per channel and soma."""
+    _z, channel, _pos = view_position(state=state)
+    key = (channel, tuple(state.trace.trace.soma))
+    if key == state.route_key:
         return
-    if state.scan is not None:
-        state.roi_nodes = soma_distance.rois_on_cell(tree=state.tree, voxel_um=state.scale_um, records=state.scan.records)
-        rows = [state.roi_nodes[state.scan.records[state.scan_roi]["roi"]][0]]
-        while state.tree.before[rows[-1]] >= 0:
-            rows.append(state.tree.before[rows[-1]])
-        route = state.tree.points[rows[::-1]]
-    trace_layer.show_tree(layer=layer, cell=state.tree.cell, route=route)
+    state.route_key, state.routes = key, {}
+    state.route_job = state.executor.submit(
+        route_rois,
+        volume=state.stack[channel],
+        ridge=state.ridges.get(channel),
+        voxel_um=state.scale_um,
+        soma=state.trace.trace.soma,
+        records=state.scan.records,
+    )
+    state.dirty_tree = True
 
 
 def mark_soma(state: StackAnnotator) -> None:
@@ -844,9 +871,6 @@ def draw_frame(state: StackAnnotator) -> None:
         state.scan_job = None
         if records:
             show_scan(state=state, records=records)
-            ## NOTE: a scan asks for distances, so a stack without a saved trace is traced unasked
-            if state.trace is None and state.trace_job is None:
-                start_trace(state=state)
     if state.trace is not None and state.scan is not None and not state.soma_looked_for:
         state.soma_looked_for = True
         if state.trace.trace.soma is None:
@@ -856,6 +880,13 @@ def draw_frame(state: StackAnnotator) -> None:
             if state.trace.trace.soma is not None:
                 state.dirty_tree = True
                 state.widget.status = "soma put on the scan's soma ROIs; Soma at crosshair moves it"
+    if state.route_job is not None and state.route_job.done():
+        ridge, state.routes = state.route_job.result()
+        state.ridges[state.route_key[0]] = ridge
+        state.route_job = None
+        state.dirty_tree = True
+    if state.scan is not None and state.trace is not None and state.trace.trace.soma is not None and state.route_job is None:
+        ask_routes(state=state)
     if state.dirty_tree and state.trace is not None:
         measure_from_soma(state=state)
     state.dirty_tree = False
@@ -1342,20 +1373,37 @@ def draw_scan_controls(state: StackAnnotator) -> None:
     )
     if imgui.is_item_hovered():
         imgui.set_tooltip(placement_summary(placement))
-    if not state.roi_nodes or not imgui.begin_table("##soma_distances", 3, imgui.TableFlags_.row_bg):
+    if state.trace is None or state.trace.trace.soma is None:
+        imgui.text_disabled("no soma: Soma at crosshair marks it")
+        return
+    if not state.routes:
+        if state.route_job is not None:
+            imgui.text_disabled(f"routing from the soma through channel {state.route_key[0] + 1} ...")
+        return
+    imgui.text_disabled(f"routes from the soma through channel {state.route_key[0] + 1}")
+    if imgui.is_item_hovered():
+        imgui.set_tooltip("The cheapest path through the stack's ridge filter, as SNT joins two clicks; no trace is needed.")
+    with_trace = bool(state.roi_nodes) and state.trace.show_paths
+    if not imgui.begin_table("##soma_distances", 4 if with_trace else 2, imgui.TableFlags_.row_bg):
         return
     imgui.table_setup_column("ROI")
-    imgui.table_setup_column("soma distance (um)")
-    imgui.table_setup_column("off trace (um)")
+    imgui.table_setup_column("route (um)")
+    if with_trace:
+        imgui.table_setup_column("trace (um)")
+        imgui.table_setup_column("off trace (um)")
     imgui.table_headers_row()
     for index, record in enumerate(layer.records):
-        row, gap = state.roi_nodes[record["roi"]]
         imgui.table_next_row()
         imgui.table_next_column()
         if imgui.selectable(
             f"ROI {record['roi'] + 1}##soma_distance", index == state.scan_roi, imgui.SelectableFlags_.span_all_columns
         )[0]:
             go_to_scan_roi(state=state, index=index)
+        imgui.table_next_column()
+        imgui.text(f"{state.routes[record['roi']][0]:.1f}")
+        if not with_trace:
+            continue
+        row, gap = state.roi_nodes[record["roi"]]
         imgui.table_next_column()
         if gap <= soma_distance.MAX_GAP_UM:
             imgui.text(f"{state.tree.along_um[row]:.1f}")
