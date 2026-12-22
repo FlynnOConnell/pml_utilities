@@ -4,10 +4,8 @@ Windows: a .lnk on the Desktop that runs mbo.exe through a hidden-window
 VBScript launcher (no console), using the bundled icon.
 Linux: a freedesktop .desktop entry on the Desktop.
 
-This mirrors the desktop-shortcut step of scripts/install.ps1 so local
-installs (plain pip/uv pip install) can get the same icon without the web
-installer. The bundled icon is read from the installed package, so no
-download is needed.
+Local installs (plain pip/uv pip install) get the icon this way. The bundled
+icon is read from the installed package, so no download is needed.
 """
 
 from __future__ import annotations
