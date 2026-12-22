@@ -5,7 +5,7 @@ on the recording's clock, found beside the recording, drawn under the traces.
 from __future__ import annotations
 
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import numpy as np
@@ -107,12 +107,18 @@ def write_tdml(path: Path, sync: bool = True) -> Path:
 
 
 class FakeRecording(LazyArray):
-    """A recording at ``path`` with nothing behind it: the facet memo needs
-    only ``source_path``, which ``LazyArray`` derives from ``filenames``.
+    """A recording at ``path`` with nothing behind it but its shape and
+    metadata: the facet memo needs ``source_path``, which ``LazyArray``
+    derives from ``filenames``, the frame count and the start time.
     """
 
-    def __init__(self, path):
+    def __init__(self, path, n_frames: int = 10, metadata: dict | None = None):
         self.filenames = [Path(path)]
+        self.n_frames = n_frames
+        self._metadata = dict(metadata or {})
+
+    def _shape5d(self):
+        return (self.n_frames, 1, 1, 4, 4)
 
 
 def test_tdml_reads_signals_events_and_epochs_on_the_recording_clock(tmp_path):
@@ -195,6 +201,47 @@ def test_behavior_for_reads_once_and_keeps_the_answer(tmp_path):
     assert lazy.behavior is None
     lazy.behavior = b
     assert lazy.behavior is b
+
+
+def test_each_mesc_unit_takes_the_log_stamped_at_its_start(tmp_path):
+    from mbo_utilities.behavior import behavior_for, find_behavior
+
+    rec = tmp_path / "data" / "AT002_01_expt2.mesc"
+    rec.parent.mkdir()
+    rec.touch()
+    beh = tmp_path / "behavior"
+    beh.mkdir()
+    write_tdml(beh / "AT002_01_20261209155344.tdml")
+    first = write_tdml(beh / "AT002_01_20261210165410.tdml")
+    second = write_tdml(beh / "AT002_01_20261210170335.tdml")
+    # the rig stamps us central wall time; mesc's 18:03:34-05:00 is 17:03:34 there
+    start = datetime.fromisoformat("2026-12-10T18:03:34-05:00")
+    assert find_behavior(rec, during=(start, start + timedelta(seconds=120))) == second
+    unit = FakeRecording(
+        rec, n_frames=1200, metadata={"fs": 10.0, "start_time": "2026-12-10T17:54:08-05:00"}
+    )
+    assert behavior_for(unit).path == first
+    # a 1.3 s unit that ended before the log started has none
+    pre_run = FakeRecording(
+        rec, n_frames=13, metadata={"fs": 10.0, "start_time": "2026-12-10T17:54:00-05:00"}
+    )
+    assert behavior_for(pre_run) is None
+    later = FakeRecording(
+        rec, n_frames=1200, metadata={"fs": 10.0, "start_time": "2026-12-10T19:31:20-05:00"}
+    )
+    assert behavior_for(later) is None
+
+
+def test_a_recording_of_one_timepoint_has_no_behavior(tmp_path):
+    from mbo_utilities.behavior import behavior_for
+
+    imagings = tmp_path / "imagings"
+    imagings.mkdir()
+    rec = imagings / "u005a04_20260915_zstack.h5"
+    rec.touch()
+    write_tdml(imagings / "u005a04_20260915111628.tdml")
+    assert behavior_for(FakeRecording(rec, n_frames=1)) is None
+    assert behavior_for(FakeRecording(rec, n_frames=2)) is not None
 
 
 def test_nice_ticks_cover_the_data_and_only_the_data():

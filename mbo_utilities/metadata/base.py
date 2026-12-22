@@ -260,6 +260,13 @@ METADATA_PARAMS: dict[str, MetadataParameter] = {
         description="Number of timepoints (T dimension) in the dataset",
         label="Timepoints",
     ),
+    "start_time": MetadataParameter(
+        canonical="start_time",
+        dtype=str,
+        default=None,
+        description="Acquisition start as ISO 8601, with its UTC offset when the source records one",
+        label="Start time",
+    ),
     "num_zplanes": MetadataParameter(
         canonical="num_zplanes",
         aliases=(
