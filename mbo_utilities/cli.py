@@ -1944,6 +1944,8 @@ def spike_average(
       mbo spike-average D:/data/20261007T183740_masknmf_zplane03_tp00001-20000
       mbo spike-average session1.2026-09-21-14-30-22.vnoiser.zarr --unit scan35 --roi soma
     """
+    # the window backend is chosen on import, before fastplotlib fixes its loop
+    from mbo_utilities.gui import _setup  # noqa: F401
     from mbo_utilities.gui.spike_average_viewer import open_spike_average_viewer
 
     open_spike_average_viewer(
@@ -2480,6 +2482,10 @@ def stack_annotate(path, unit, voxel, scan, scan_file):
                 click.echo(f"  {u['munit']:<10}{c} x {z} x {y} x {x}   {u['comment']}")
             click.echo(f"\nchoose one with --unit, e.g. --unit {stacks[-1]['munit']}", err=True)
             raise click.Abort
+    # the window backend is chosen on import, before fastplotlib fixes its loop
+    from mbo_utilities.gui import _setup  # noqa: F401
+
+    # isort: split
     import fastplotlib as fpl
 
     from mbo_utilities.gui.stack_annotate import build
