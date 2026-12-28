@@ -421,7 +421,11 @@ def show_crosshair(state: StackAnnotator, visible: bool) -> None:
 
 
 def build(
-    filepath_stack: str, unit: Optional[str] = None, voxel_um: Optional[tuple] = None, scan: Optional[tuple] = None
+    filepath_stack: str,
+    unit: Optional[str] = None,
+    voxel_um: Optional[tuple] = None,
+    scan: Optional[tuple] = None,
+    canvas=None,
 ) -> StackAnnotator:
     """
     Open the window on a stack.
@@ -436,6 +440,8 @@ def build(
         ``(dz, dy, dx)`` in microns, overriding the file's.
     scan : tuple, optional
         ``(file, unit)`` of a MESc scan to place on the stack and draw in it.
+    canvas : optional
+        The rendercanvas to draw on; a window of its own otherwise.
 
     Returns
     -------
@@ -464,6 +470,7 @@ def build(
         cmap="gray",
         figure_kwargs={
             "size": WINDOW_SIZE,
+            "canvas": canvas,
             "cameras": ["2d", "2d", "2d", "3d"],
             "controller_types": ["panzoom", "panzoom", "panzoom", "orbit"],
             "controller_ids": None,
