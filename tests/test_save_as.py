@@ -3,6 +3,7 @@
 import logging
 import os
 import stat
+import subprocess
 import sys
 import time
 
@@ -15,7 +16,7 @@ from mbo_utilities import imread
 from mbo_utilities.gui import _save_as
 from mbo_utilities.gui.run_gui import _create_image_widget
 from mbo_utilities.gui.tasks import task_save_as
-from mbo_utilities.gui.widgets.process_manager import ProcessManager
+from mbo_utilities.gui.widgets.process_manager import ProcessInfo, ProcessManager
 from mbo_utilities.preferences import get_last_dir
 
 SHAPE = (12, 2, 3, 32, 40)
@@ -131,3 +132,13 @@ def test_the_zarr_compression_level_reaches_the_file(panel, tmp_path, monkeypatc
     (written,) = (tmp_path / "out").glob("*.zarr")
     assert ('"gzip"' in "".join(p.read_text() for p in written.rglob("zarr.json"))) is (level > 0)
     assert np.array_equal(np.asarray(imread(written)[:]), np.load(tmp_path / "movie.npy"))
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="windows has no zombies")
+def test_a_worker_that_ended_is_not_running():
+    worker = subprocess.Popen([sys.executable, "-c", ""])
+    os.waitid(os.P_PID, worker.pid, os.WEXITED | os.WNOWAIT)
+    info = ProcessInfo(pid=worker.pid, description="", start_time=0.0, task_type="save_as")
+    assert not info.is_alive()
+    worker.wait()
+    assert ProcessInfo(pid=os.getpid(), description="", start_time=0.0, task_type="save_as").is_alive()
