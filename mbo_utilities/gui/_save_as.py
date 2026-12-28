@@ -886,8 +886,9 @@ def _draw_save_button(parent: Any):
 
                 outdir = Path(parent._saveas_outdir).expanduser()
                 outdir.mkdir(parents=True, exist_ok=True)
-                if not os.access(outdir, os.W_OK):
-                    raise PermissionError(f"no permission to write in {outdir}")
+                # a real write: os.access does not see a sandbox or a share that refuses
+                with tempfile.TemporaryFile(dir=outdir):
+                    pass
                 parent._saveas_outdir = str(outdir)
                 set_last_dir("save_as", outdir)
 
