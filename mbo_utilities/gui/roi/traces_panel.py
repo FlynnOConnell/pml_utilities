@@ -27,6 +27,7 @@ from mbo_utilities.annotation import (
     y_label,
 )
 from mbo_utilities.annotation.display import DFF_METHODS, denoised_source
+from mbo_utilities.gui._files import SERVED
 from mbo_utilities.gui._theme import em
 from mbo_utilities.gui.imgui.behavior import EPOCH_COLORS, BehaviorPlot
 from mbo_utilities.gui.imgui.motion import MOTION_COLORS
@@ -555,7 +556,7 @@ class TracesPanelMixin:
         spike_target = self._spike_target(
             [] if own is None else [self.traces.get(key) for _label, key, _rgb in own[1]]
         )
-        if spike_target is not None:
+        if spike_target is not None and not SERVED:
             imgui.same_line(0, em(0.8))
             if imgui.small_button("Spike average##traces"):
                 self._open_spike_average(*spike_target)

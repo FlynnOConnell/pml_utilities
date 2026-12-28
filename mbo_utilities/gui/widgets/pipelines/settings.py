@@ -22,6 +22,7 @@ from imgui_bundle import (
 )
 
 from mbo_utilities.arrays.features import get_dims
+from mbo_utilities.gui._files import browse_button
 from mbo_utilities.gui._imgui_helpers import (
     PopupAutoSize,
     _popup_states,
@@ -2532,7 +2533,7 @@ def _draw_classification_settings(self):
         imgui.text(path_display)
         imgui.pop_text_wrap_pos()
     imgui.same_line()
-    if imgui.button("Browse##classifier"):
+    if browse_button("Browse##classifier", typed=False):
         default_dir = (
             str(Path(self.s2p.classifier_path).parent)
             if self.s2p.classifier_path
@@ -2633,7 +2634,7 @@ def _draw_section_suite2p_content(self):
     )
     imgui.spacing()
     imgui.spacing()
-    if imgui.button(f"{fa.ICON_FA_FOLDER_OPEN}##s2p_browse"):
+    if browse_button(f"{fa.ICON_FA_FOLDER_OPEN}##s2p_browse"):
         default_dir = s2p_path or str(
             get_last_dir("suite2p_output") or pathlib.Path().home()
         )

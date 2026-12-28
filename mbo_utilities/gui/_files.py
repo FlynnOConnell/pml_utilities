@@ -21,11 +21,17 @@ from imgui_bundle import hello_imgui, imgui
 
 __all__ = [
     "NATIVE_DIALOGS",
+    "SERVED",
     "PathPrompt",
+    "browse_button",
     "draw_path_prompt",
     "native_dialogs_available",
     "no_dialog_hint",
 ]
+
+
+# canvas_server draws this process for a browser: a dialog or a second window would open where no one sees it
+SERVED = os.environ.get("RENDERCANVAS_BACKEND") == "http"
 
 
 def native_dialogs_available() -> bool:
@@ -34,6 +40,8 @@ def native_dialogs_available() -> bool:
     Windows and macOS always have one. Linux needs a display and one of the
     helpers the portable-file-dialogs backend shells out to.
     """
+    if SERVED:
+        return False
     if sys.platform in ("win32", "darwin"):
         return True
     if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
@@ -46,9 +54,22 @@ def native_dialogs_available() -> bool:
 NATIVE_DIALOGS = native_dialogs_available()
 
 
-def no_dialog_hint() -> str:
-    """Tooltip for a disabled browse button."""
-    return "no file dialog on this machine; type the path instead"
+def no_dialog_hint(typed: bool = True) -> str:
+    """Tooltip for a disabled browse button; ``typed`` when a text field takes the path too."""
+    return "no file dialog on this machine" + ("; type the path instead" if typed else "")
+
+
+def browse_button(
+    label: str, size=(0, 0), tooltip: str = "", typed: bool = True
+) -> bool:
+    """A button that opens a file dialog, disabled with the reason where none can appear."""
+    imgui.begin_disabled(not NATIVE_DIALOGS)
+    clicked = imgui.button(label, imgui.ImVec2(*size))
+    imgui.end_disabled()
+    text = tooltip if NATIVE_DIALOGS else no_dialog_hint(typed)
+    if text and imgui.is_item_hovered(imgui.HoveredFlags_.allow_when_disabled):
+        imgui.set_tooltip(text)
+    return clicked
 
 
 class PathPrompt:
@@ -125,16 +146,7 @@ def draw_path_prompt(prompt: PathPrompt) -> tuple[str | None, bool]:
         if imgui.button(prompt.action, imgui.ImVec2(em(6), 0)) or entered:
             submitted = prompt.path.strip().strip('"')
         imgui.same_line(0, em(0.5))
-        if not NATIVE_DIALOGS:
-            imgui.begin_disabled()
-        if imgui.button("browse", imgui.ImVec2(em(6), 0)):
-            browse = True
-        if not NATIVE_DIALOGS:
-            imgui.end_disabled()
-        if imgui.is_item_hovered(imgui.HoveredFlags_.allow_when_disabled):
-            imgui.set_tooltip(
-                "pick a path in a file dialog" if NATIVE_DIALOGS else no_dialog_hint()
-            )
+        browse = browse_button("browse", (em(6), 0), "pick a path in a file dialog")
         imgui.same_line(0, em(0.5))
         if imgui.button("close", imgui.ImVec2(em(6), 0)):
             prompt.open = False

@@ -19,6 +19,7 @@ from imgui_bundle import icons_fontawesome_6 as fa
 from imgui_bundle import portable_file_dialogs as pfd
 
 from mbo_utilities import log as _mbo_log
+from mbo_utilities.gui._files import browse_button
 from mbo_utilities.gui._imgui_helpers import PopupAutoSize
 from mbo_utilities.gui.widgets.widget_toggles import set_widget_enabled, widget_enabled
 from mbo_utilities.preferences import (
@@ -335,7 +336,7 @@ def draw_roi_save_options(parent: Any, tooltip=None) -> None:
         tip(
             "The folder ROIs and runs are saved under, one subfolder per dataset."
         )
-    if imgui.button("Browse##roi_folder") and dialog is None:
+    if browse_button("Browse##roi_folder", typed=False) and dialog is None:
         start = folder or str(Path.home())
         parent._options_roi_dialog = pfd.select_folder("Save ROIs under", start)
     if folder:

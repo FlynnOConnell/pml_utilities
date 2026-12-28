@@ -22,6 +22,7 @@ from skimage.measure import find_contours
 from mbo_utilities.gui._colormaps import DEFAULT_COLORMAP as _DEFAULT_COLORMAP
 from mbo_utilities.gui._colormaps import DEFAULT_COLORMAPS as _DEFAULT_COLORMAPS
 from mbo_utilities.gui._colormaps import listed_name as _listed_name
+from mbo_utilities.gui._files import browse_button
 from mbo_utilities.gui._imgui_helpers import set_tooltip
 from mbo_utilities.gui.widgets._base import Widget
 
@@ -496,9 +497,12 @@ class SummaryImageViewer(Widget):
             self._reset_view()
 
         imgui.same_line()
-        if imgui.button("Save..."):
+        if browse_button(
+            "Save...",
+            tooltip="Save the colormapped image as a PNG (native resolution).",
+            typed=False,
+        ):
             self._open_save_dialog(keys[self._selected], md[keys[self._selected]])
-        set_tooltip("Save the colormapped image as a PNG (native resolution).")
 
         _, self._show_pixel_values = imgui.checkbox(
             "Pixel values", self._show_pixel_values

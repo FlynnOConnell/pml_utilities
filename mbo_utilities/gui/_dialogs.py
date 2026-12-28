@@ -9,7 +9,7 @@ import numpy as np
 from imgui_bundle import portable_file_dialogs as pfd
 
 from mbo_utilities.arrays import IntanArray, ScanImageArray
-from mbo_utilities.gui._files import PathPrompt, draw_path_prompt
+from mbo_utilities.gui._files import SERVED, PathPrompt, draw_path_prompt
 from mbo_utilities.lazy_array import base_array
 from mbo_utilities.metadata.base import PROVENANCE_PATH_KEYS
 from mbo_utilities.preferences import add_recent_file, get_last_dir, set_last_dir
@@ -372,6 +372,9 @@ def load_new_data(parent: Any, path: str):
         parent.logger.error(f"Path does not exist: {path}")
         return
     if path_obj.is_file() and viewer_file(path_obj) is not None:
+        if SERVED:
+            parent.logger.error(f"{path_obj.name} opens in masknmf's viewer, which does not run in a browser")
+            return
         from mbo_utilities.gui.launch import LaunchedWindow
         from mbo_utilities.gui.masknmf_vis import launch_masknmf_viewer
 
@@ -387,6 +390,9 @@ def load_new_data(parent: Any, path: str):
         parent.logger.info(f"Loading data from: {path}")
         opened = imread(path)
         if isinstance(opened, IntanArray):
+            if SERVED:
+                parent.logger.error(f"{path_obj.name} opens in the Intan window; open it from the page that opened this one")
+                return
             # a time series has no image for the viewer: it opens beside the recording on screen
             open_intan_view(parent, opened.source_path)
             return

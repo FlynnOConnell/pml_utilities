@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from functools import partial
 from pathlib import Path
 
@@ -30,6 +31,7 @@ from masknmf.visualization.rois import MARKED_COLOR
 
 from mbo_utilities.annotation import UNLABELED
 from mbo_utilities.annotation.traces import export_traces
+from mbo_utilities.gui._files import NATIVE_DIALOGS, browse_button
 from mbo_utilities.gui._theme import THEME, em, label_button, to_vec4
 from mbo_utilities.gui.imgui import (
     UNLABEL_ALL,
@@ -206,10 +208,13 @@ class CurationMixin:
             self.set_autosave(on)
         tooltip("Save ROIs and loaded runs after every change.")
         imgui.same_line(0, g.gap)
-        if imgui.button(f"{fa.ICON_FA_FOLDER_OPEN}##roi_folder"):
+        if browse_button(
+            f"{fa.ICON_FA_FOLDER_OPEN}##roi_folder",
+            tooltip="Pick the folder ROIs and runs are saved under.",
+            typed=False,
+        ):
             start = str(self.root or roi_folder(self.fpath))
             self._folder_dialog = pfd.select_folder("Save ROIs under", start)
-        tooltip("Pick the folder ROIs and runs are saved under.")
         if self.root is not None:
             imgui.same_line(0, g.gap)
             if imgui.button("beside data##roi_folder"):
@@ -244,7 +249,11 @@ class CurationMixin:
         start = str(self.folder if self.fpath is not None else Path.home())
         busy = self._file_dialog is not None
         imgui.begin_disabled(not self.has_traces() or busy)
-        if imgui.button("export traces##roi_export_traces"):
+        clicked = imgui.button("export traces##roi_export_traces")
+        if clicked and not NATIVE_DIALOGS:
+            self.save()
+            self.exchange("export_traces", f"{start}/traces_{datetime.now():%Y%m%d_%H%M%S}.csv")
+        elif clicked:
             self._file_dialog = (
                 "export_traces",
                 pfd.save_file("Export traces", f"{start}/traces.csv", ["CSV", "*.csv"]),

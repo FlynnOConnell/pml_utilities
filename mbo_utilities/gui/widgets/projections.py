@@ -20,6 +20,7 @@ from imgui_bundle import imgui
 from imgui_bundle import portable_file_dialogs as pfd
 
 from mbo_utilities.gui._colormaps import listed_name
+from mbo_utilities.gui._files import browse_button
 from mbo_utilities.gui._imgui_helpers import (
     button_width,
     draw_toolbar_row,
@@ -381,9 +382,12 @@ class ProjectionsViewer(Widget):
             self._reset_view()
 
     def _save_button(self) -> None:
-        if imgui.button("Save...##projections"):
+        if browse_button(
+            "Save...##projections",
+            tooltip="Save the colormapped projection as a PNG (native resolution).",
+            typed=False,
+        ):
             self._open_save_dialog()
-        set_tooltip("Save the colormapped projection as a PNG (native resolution).")
 
     def _draw_toolbar(self) -> None:
         self._draw_popup_selectors()

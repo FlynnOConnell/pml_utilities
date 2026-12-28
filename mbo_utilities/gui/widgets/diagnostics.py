@@ -16,6 +16,7 @@ import numpy as np
 from imgui_bundle import imgui, implot
 from imgui_bundle import portable_file_dialogs as pfd
 
+from mbo_utilities.gui._files import browse_button
 from mbo_utilities.gui._imgui_helpers import PopupAutoSize
 from mbo_utilities.preferences import get_last_dir, set_last_dir
 
@@ -390,7 +391,7 @@ class DiagnosticsWidget:
 
     def _draw_load_ui(self):
         """Draw UI for loading results."""
-        if imgui.button("Load suite2p results"):
+        if browse_button("Load suite2p results", typed=False):
             default_dir = str(get_last_dir("suite2p_diagnostics") or Path.home())
             result = pfd.select_folder("Select plane folder", default_dir)
             if result and result.result():

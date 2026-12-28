@@ -11,6 +11,7 @@ from imgui_bundle import imgui
 from imgui_bundle import portable_file_dialogs as pfd
 
 from mbo_utilities.file_io import load_npy
+from mbo_utilities.gui._files import browse_button
 from mbo_utilities.preferences import get_last_dir, set_last_dir
 
 
@@ -270,16 +271,16 @@ class GridSearchViewer:
         """Draw UI for loading results."""
         imgui.text("No grid search results loaded.")
         imgui.spacing()
-        if imgui.button("Load Grid Search Results"):
+        if browse_button(
+            "Load Grid Search Results",
+            tooltip="Folder of grid search results: one subfolder per parameter set, each holding suite2p/plane0.",
+            typed=False,
+        ):
             default_dir = str(get_last_dir("grid_search") or Path.home())
             self._file_dialog = pfd.select_folder(
                 "Select grid search results folder", default_dir
             )
 
-        if imgui.is_item_hovered():
-            imgui.set_tooltip(
-                "Folder of grid search results: one subfolder per parameter set, each holding suite2p/plane0."
-            )
 
     def _draw_comparison_ui(self):
         """Draw the comparison UI with two columns."""

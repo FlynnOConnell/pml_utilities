@@ -52,6 +52,7 @@ from mbo_utilities.annotation.store import class_color
 from mbo_utilities.arrays.features._dim_labels import find_slider_name, slider_roles
 from mbo_utilities.arrays.mesc import list_mesc_units
 from mbo_utilities.arrays.mesc_geometry import image_overlays
+from mbo_utilities.gui._files import browse_button
 from mbo_utilities.gui._imgui_helpers import set_tooltip
 from mbo_utilities.gui.imgui.summary import SummaryImageViewer
 from mbo_utilities.results import unit_for_source
@@ -569,16 +570,22 @@ class ReferenceView:
         the search missed and the image's caption, then the stacks' state, on
         a row of its own so the image does not jump when it clears.
         """
-        if imgui.button("add Z-stack file") and self._dialog is None:
+        added = browse_button(
+            "add Z-stack file",
+            tooltip="Place this scan's ROIs on the Z-stacks of another .mesc file.",
+            typed=False,
+        )
+        if added and self._dialog is None:
             start = str(Path(self._built[0]).parent)
             self._dialog = pfd.open_file("Z-stack file", start, ["MESc", "*.mesc"])
-        set_tooltip(
-            "Place this scan's ROIs on the Z-stacks of another .mesc file.",
-            show_mark=False,
-        )
         imgui.same_line()
         imgui.begin_disabled(all(im.placement is None for im in self.images.values()))
-        if imgui.button("save positions") and self._save_dialog is None:
+        saved = browse_button(
+            "save positions",
+            tooltip="Save each ROI's slice and position (um) on every placed Z-stack as one CSV.",
+            typed=False,
+        )
+        if saved and self._save_dialog is None:
             source = Path(self._built[0])
             self._save_dialog = pfd.save_file(
                 "ROI positions",
@@ -586,10 +593,6 @@ class ReferenceView:
                 ["CSV", "*.csv"],
             )
         imgui.end_disabled()
-        set_tooltip(
-            "Save each ROI's slice and position (um) on every placed Z-stack as one CSV.",
-            show_mark=False,
-        )
         im = self.images.get(viewer.current_key)
         if im is not None and im.placement is not None:
             imgui.same_line()
