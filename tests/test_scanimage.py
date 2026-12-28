@@ -223,7 +223,7 @@ class TestPiezo:
     def test_one_volume_of_repeats_is_sampled_at_the_frame_rate(self, tmp_path):
         arr = _open(write_scanimage_tiff(tmp_path / "slow.tif", 6, _slow_header()))
         assert arr.shape[:3] == (2, 1, 3)
-        assert arr.fs == 30.0
+        assert arr.fs == 15.0  # each saved page averages 2 frames of 30 Hz
 
     def test_two_colors(self, tmp_path):
         header = _fast_z_header(slices=2, keys=_ports("AI0", "AI1"), hChannels__channelSave=[1, 2])
