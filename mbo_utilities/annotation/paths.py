@@ -35,7 +35,7 @@ def data_folder(fpath) -> Path:
 
 
 def folder_beside(fpath) -> Path:
-    """The folder ``fpath``'s work goes to when no other is picked: ``<stem>_processed`` beside a file, a directory itself."""
+    """``<stem>_processed`` beside a file, or a directory itself: the default ``roi_folder``."""
     base = Path.cwd() if fpath is None else Path(fpath)
     return base.parent / f"{base.stem}{PROCESSED_SUFFIX}" if base.suffix else base
 
@@ -63,7 +63,11 @@ def roi_folder(fpath, root=None, tag: str = "") -> Path:
 
 
 def saved_file(file, fpath, root=None) -> Path | None:
-    """``file`` (a path in ``fpath``'s ``roi_folder``) where it exists: there, else in the folder beside the data when another is picked, else where it was written before a recording had a folder of its own (flat in the picked folder, beside the data); None when nowhere."""
+    """The existing copy of ``file``, a path in ``fpath``'s ``roi_folder``; None when there is none.
+
+    Looks there, then in ``folder_beside``, then in the older places: flat in
+    the picked folder and flat beside the data.
+    """
     file, folder = Path(file), roi_folder(fpath, root)
     beside = folder_beside(fpath) / (file.relative_to(folder) if file.is_relative_to(folder) else file.name)
     for found in (file, beside, folder / file.name, data_folder(fpath) / file.name):

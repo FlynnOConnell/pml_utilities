@@ -58,8 +58,7 @@ def stack_window(path, unit, canvas):
     return "Stack annotation", build(filepath_stack=str(path), unit=unit, canvas=canvas).viewer
 
 
-# name -> a function of the path, the .mesc unit or None, and the canvas that
-# returns the title and what CanvasServer serves
+# each takes (path, .mesc unit or None, canvas) and returns (title, window for CanvasServer)
 WINDOWS = {
     "intan": intan_window,
     "dashboard": dashboard_window,
@@ -71,8 +70,8 @@ class CanvasWindow:
     """One imgui window covering a rendercanvas, in the shape ``CanvasServer`` serves.
 
     ``draw`` is called once a frame inside a borderless window the size of
-    the canvas; ``close`` releases what it holds. ``attach`` is given the
-    imgui backend before the first frame, to make textures with.
+    the canvas; ``close`` releases what it holds. ``attach`` takes the imgui
+    backend, which makes textures, before the first frame.
     """
 
     def __init__(self, canvas, draw, close, attach=None):

@@ -621,7 +621,7 @@ def filepath_trace(state: StackAnnotator) -> str:
 
 
 def save_trace(state: StackAnnotator) -> None:
-    """Write the trace on screen to its trace zarr; a folder that refuses it is told as the ROIs' save tells it."""
+    """Write the trace on screen to its trace zarr; the Trace section shows a refused save."""
     filepath = filepath_trace(state=state)
     try:
         write_trace(state.trace.trace, filepath, shape=state.stack.shape[1:], source=state.widget._source_block())

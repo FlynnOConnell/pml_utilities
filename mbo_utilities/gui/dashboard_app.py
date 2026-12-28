@@ -450,7 +450,7 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         self.block = self._block_line()
 
     def write(self, function, *args, **kwargs) -> None:
-        """Call one of the methods below that save to the unit's ROI folder; a refused write goes to the status line."""
+        """Call ``function``, which saves to the unit's ROI folder; the status line shows a refused save."""
         self.error = ""
         try:
             function(*args, **kwargs)
