@@ -1033,7 +1033,7 @@ wheels = [
 
 [[package]]
 name = "fastplotlib"
-version = "0.7.0"
+version = "0.7.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "cmap" },
@@ -1041,9 +1041,9 @@ dependencies = [
     { name = "pygfx" },
     { name = "wgpu" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/ac/88/9ce8cc41cde1d57ac6051dddaa0ea986437752b88caec8a19a6ccc85a63d/fastplotlib-0.7.0.tar.gz", hash = "sha256:6c77270ddb7480454c36384a4c178d5c12f1eccb37414ca547723f48a8361ac0", size = 305878, upload-time = "2026-09-24T01:08:38.666Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/0c/cd/cdd34d9e4b710f7bc6cd424bb2e038d8a645b8fda92eb93fc30ac85e166e/fastplotlib-0.7.1.tar.gz", hash = "sha256:6414611ae07dd14f4d11761598de1a3a5504785cf1451d2b53fc1fa5de6af8b0", size = 309161, upload-time = "2026-12-28T04:52:58.045Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/53/68/ffed6fe5bd0d8af90128dd48033636b42d120d8aa7254cb014676f87c655/fastplotlib-0.7.0-py3-none-any.whl", hash = "sha256:a7af7c4ba06a296e5b517909f256a5a18e2ae58d191f5d8ea8ba28d686ea351d", size = 359653, upload-time = "2026-09-24T01:08:37.317Z" },
+    { url = "https://files.pythonhosted.org/packages/da/af/b0a1c11ee8a218f7e983403e9f27cc6b22bfd33dcfefab69d8301074e712/fastplotlib-0.7.1-py3-none-any.whl", hash = "sha256:7778efbcc57623a690887842ef8fd0c5e6f3658ee7c74b2e5b35c3419738458e", size = 363282, upload-time = "2026-12-28T04:52:56.952Z" },
 ]
 
 [package.optional-dependencies]
@@ -4330,7 +4330,7 @@ requires-dist = [
     { name = "click" },
     { name = "cmap", marker = "extra == 'gui'", specifier = ">=0.7.2" },
     { name = "dask", marker = "extra == 'dask'", specifier = ">=2025.3.0" },
-    { name = "fastplotlib", extras = ["imgui"], marker = "extra == 'gui'", specifier = ">=0.7.0,<0.8" },
+    { name = "fastplotlib", extras = ["imgui"], marker = "extra == 'gui'", specifier = ">=0.7.1,<0.8" },
     { name = "glfw", marker = "extra == 'gui'" },
     { name = "h5py" },
     { name = "imagecodecs", marker = "extra == 'codecs'", specifier = ">=2026.6.6" },
