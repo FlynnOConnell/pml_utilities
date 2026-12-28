@@ -3,6 +3,7 @@ on it, and the Signal Quality split (plot on top, table in the right tab).
 """
 
 import time
+from functools import partial
 
 import numpy as np
 import pytest
@@ -37,11 +38,15 @@ class Contents:
         return self.full
 
 
+def draw_nothing():
+    """Stands in for the menu row."""
+
+
 class TestTopStrip:
     def test_claims_the_top_edge_and_sizes_to_the_menu_row(self, figure):
         from mbo_utilities.gui._top_strip import MENU_HEIGHT, TopStrip
 
-        strip = TopStrip(figure)
+        strip = TopStrip(figure, draw_menu=draw_nothing)
         assert figure.imgui_windows["top"] is strip
         assert strip.size == MENU_HEIGHT
         strip.close()
@@ -50,7 +55,7 @@ class TestTopStrip:
     def test_sizes_to_the_selected_panel_and_back(self, figure):
         from mbo_utilities.gui._top_strip import MENU_HEIGHT, TopStrip
 
-        strip = TopStrip(figure)
+        strip = TopStrip(figure, draw_menu=draw_nothing)
         strip.register(panel("a", height=100, priority=10))
         short = strip.size
         assert short > MENU_HEIGHT
@@ -68,7 +73,7 @@ class TestTopStrip:
     def test_a_panel_taller_than_the_window_leaves_the_images_room(self, figure):
         from mbo_utilities.gui._top_strip import MIN_RENDER_AREA, TopStrip
 
-        strip = TopStrip(figure)
+        strip = TopStrip(figure, draw_menu=draw_nothing)
         canvas_height = figure.canvas.get_logical_size()[1]
         strip.register(panel("a", height=int(canvas_height * 3)))
         bottom = figure._edge_size("bottom")
@@ -81,7 +86,7 @@ class TestTopStrip:
     def test_registering_the_same_key_replaces(self, figure):
         from mbo_utilities.gui._top_strip import TopStrip
 
-        strip = TopStrip(figure)
+        strip = TopStrip(figure, draw_menu=draw_nothing)
         strip.register(panel("a", label="one"))
         strip.register(panel("a", label="two"))
         assert [p.label for p in strip.panels] == ["two"]
@@ -89,7 +94,7 @@ class TestTopStrip:
     def test_panels_order_by_priority(self, figure):
         from mbo_utilities.gui._top_strip import TopStrip
 
-        strip = TopStrip(figure)
+        strip = TopStrip(figure, draw_menu=draw_nothing)
         strip.register(panel("late", priority=50))
         strip.register(panel("early", priority=10))
         assert [p.key for p in strip.panels] == ["early", "late"]
@@ -97,7 +102,7 @@ class TestTopStrip:
     def test_unregistering_the_active_panel_moves_on(self, figure):
         from mbo_utilities.gui._top_strip import TopStrip
 
-        strip = TopStrip(figure)
+        strip = TopStrip(figure, draw_menu=draw_nothing)
         strip.register(panel("a", priority=10))
         strip.register(panel("b", priority=20))
         assert strip.active == "a"
@@ -112,7 +117,7 @@ class TestTopStrip:
         """
         from mbo_utilities.gui._top_strip import TopStrip, strip_height
 
-        strip = TopStrip(figure)
+        strip = TopStrip(figure, draw_menu=draw_nothing)
         strip.register(panel("a", height=100))
         assert strip.size == strip_height(100)
         figure.canvas.set_logical_size(FIGURE_SIZE[0], FIGURE_SIZE[1] * 2)
@@ -122,7 +127,7 @@ class TestTopStrip:
     def test_hooks_run_once_per_frame(self, figure):
         from mbo_utilities.gui._top_strip import TopStrip
 
-        strip = TopStrip(figure)
+        strip = TopStrip(figure, draw_menu=draw_nothing)
         calls = []
         hook = lambda: calls.append(1)  # noqa: E731
         strip.add_hook(hook)
@@ -142,7 +147,7 @@ class TestEmptyPanels:
         from imgui_bundle import imgui
         from mbo_utilities.gui._top_strip import MENU_HEIGHT, TopStrip
 
-        strip = TopStrip(figure)
+        strip = TopStrip(figure, draw_menu=draw_nothing)
         strip.register(panel("traces", height=200, occupied=Contents()))
         assert strip.size == MENU_HEIGHT
         bars = []
@@ -158,7 +163,7 @@ class TestEmptyPanels:
     def test_the_first_trace_opens_the_strip_and_the_last_one_shuts_it(self, figure):
         from mbo_utilities.gui._top_strip import MENU_HEIGHT, TopStrip, strip_height
 
-        strip = TopStrip(figure)
+        strip = TopStrip(figure, draw_menu=draw_nothing)
         contents = Contents()
         strip.register(panel("traces", height=200, occupied=contents))
         contents.full = True
@@ -171,7 +176,7 @@ class TestEmptyPanels:
     def test_an_emptied_tab_hands_the_strip_to_one_with_something(self, figure):
         from mbo_utilities.gui._top_strip import TopStrip, strip_height
 
-        strip = TopStrip(figure)
+        strip = TopStrip(figure, draw_menu=draw_nothing)
         traces, curation = Contents(True), Contents(True)
         strip.register(panel("traces", label="Traces", height=200, priority=11, occupied=traces))
         strip.register(panel("curation", label="Curation", height=300, priority=12, occupied=curation))
@@ -185,7 +190,7 @@ class TestEmptyPanels:
     def test_a_shut_strip_stays_shut_when_a_panel_fills(self, figure):
         from mbo_utilities.gui._top_strip import MENU_HEIGHT, TopStrip
 
-        strip = TopStrip(figure)
+        strip = TopStrip(figure, draw_menu=draw_nothing)
         contents = Contents(True)
         strip.register(panel("traces", height=200, occupied=contents))
         strip.toggle_collapsed()
@@ -199,7 +204,7 @@ class TestEmptyPanels:
     def test_an_empty_panel_never_widens_the_window(self, figure):
         from mbo_utilities.gui._top_strip import TopStrip
 
-        strip = TopStrip(figure)
+        strip = TopStrip(figure, draw_menu=draw_nothing)
         width, _ = figure.canvas.get_logical_size()
         strip.register(panel("a", min_width=width + 300, occupied=Contents()))
         figure.canvas.draw()
@@ -326,7 +331,7 @@ class TestTopStripResize:
     def test_collapse_shuts_to_the_menu_row_and_back(self, figure):
         from mbo_utilities.gui._top_strip import TopStrip
 
-        strip = TopStrip(figure)
+        strip = TopStrip(figure, draw_menu=draw_nothing)
         strip.register(panel("a", height=180))
         tall = strip.size
         assert not strip.collapsed
@@ -342,7 +347,7 @@ class TestTopStripResize:
     def test_a_drag_pins_the_height_over_the_panel_request(self, figure):
         from mbo_utilities.gui._top_strip import TopStrip
 
-        strip = TopStrip(figure)
+        strip = TopStrip(figure, draw_menu=draw_nothing)
         roi = panel("a", height=180)
         strip.register(roi)
         strip.resize_to(320)
@@ -359,7 +364,7 @@ class TestTopStripResize:
     def test_a_drag_never_goes_under_the_controls_row(self, figure):
         from mbo_utilities.gui._top_strip import ROW_HEIGHT, TopStrip, strip_height
 
-        strip = TopStrip(figure)
+        strip = TopStrip(figure, draw_menu=draw_nothing)
         strip.register(panel("a", height=180))
         strip.resize_to(10)
         assert strip.size == strip_height(ROW_HEIGHT) > strip.shut_size
@@ -367,7 +372,7 @@ class TestTopStripResize:
     def test_collapse_remembers_a_pinned_height(self, figure):
         from mbo_utilities.gui._top_strip import TopStrip
 
-        strip = TopStrip(figure)
+        strip = TopStrip(figure, draw_menu=draw_nothing)
         strip.register(panel("a", height=180))
         strip.resize_to(300)
         strip.toggle_collapsed()
@@ -378,7 +383,7 @@ class TestTopStripResize:
     def test_reset_size_clears_a_collapse_too(self, figure):
         from mbo_utilities.gui._top_strip import TopStrip
 
-        strip = TopStrip(figure)
+        strip = TopStrip(figure, draw_menu=draw_nothing)
         strip.register(panel("a", height=180))
         auto = strip.size
         strip.toggle_collapsed()
@@ -390,7 +395,7 @@ class TestTopStripResize:
         from mbo_utilities.gui._top_strip import MENU_HEIGHT, TopStrip
 
         # nothing registered: there is no panel to shut, so no bar is drawn
-        strip = TopStrip(figure)
+        strip = TopStrip(figure, draw_menu=draw_nothing)
         assert strip.size == MENU_HEIGHT
 
     def test_shut_keeps_only_the_tabs(self, figure):
@@ -398,7 +403,7 @@ class TestTopStripResize:
         from imgui_bundle import imgui
         from mbo_utilities.gui._top_strip import TopStrip, strip_height
 
-        strip = TopStrip(figure)
+        strip = TopStrip(figure, draw_menu=draw_nothing)
         drawn = []
         strip.register(panel("a", height=180))
         strip.panels[0].draw = lambda: drawn.append(1)
@@ -418,7 +423,7 @@ class TestTopStripResize:
         from imgui_bundle import imgui
         from mbo_utilities.gui._top_strip import TopStrip
 
-        strip = TopStrip(figure)
+        strip = TopStrip(figure, draw_menu=draw_nothing)
         strip.register(panel("a", height=180))
         tall = strip.size
         strip.toggle_collapsed()
@@ -436,7 +441,7 @@ class TestTopStripResize:
         from mbo_utilities.gui import _top_strip
         from mbo_utilities.gui._top_strip import TopStrip
 
-        strip = TopStrip(figure)
+        strip = TopStrip(figure, draw_menu=draw_nothing)
         strip.register(panel("a", height=180))
         figure.canvas.draw()
         tall = strip.size
@@ -474,7 +479,7 @@ class TestTopStripResize:
     def test_a_panel_that_needs_more_width_widens_the_window_once(self, figure):
         from mbo_utilities.gui._top_strip import TopStrip
 
-        strip = TopStrip(figure)
+        strip = TopStrip(figure, draw_menu=draw_nothing)
         width, height = figure.canvas.get_logical_size()
         strip.register(panel("a", height=100, min_width=width + 300))
         figure.canvas.draw()
@@ -593,3 +598,15 @@ class TestActivePlane:
             assert current_breakout_key(gui, 0) == ()
         finally:
             iw.close()
+
+
+def test_a_strip_with_no_menu_takes_no_room_and_still_runs_its_hooks(figure):
+    from mbo_utilities.gui._top_strip import TopStrip, strip_height
+
+    ran = []
+    strip = TopStrip(figure)
+    strip.add_hook(partial(ran.append, 1))
+    figure.canvas.draw()
+    assert strip.size == 1 and ran
+    strip.register(panel("a", height=120))
+    assert strip.size == strip_height(120)

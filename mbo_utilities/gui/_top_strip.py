@@ -232,8 +232,8 @@ class TopStrip(ImguiWindow):
         """Menu row plus the selected panel, unless the user set a height.
 
         The strip is as tall as what it is *showing*, not as tall as the
-        tallest thing registered, and only the menu row while no panel has
-        anything to show. It also leaves the images at least
+        tallest thing registered, and only the menu row (nothing without a
+        menu) while no panel has anything to show. It also leaves the images at least
         ``MIN_RENDER_AREA`` after the other edge windows, so a tall panel
         (the curation dashboard over the line traces) on a short window
         shrinks instead of pushing the viewport negative. A drag on the
@@ -241,7 +241,7 @@ class TopStrip(ImguiWindow):
         """
         shown = self.shown
         if not shown:
-            return MENU_HEIGHT
+            return MENU_HEIGHT if self.draw_menu is not None else 1
         if self._shut:
             return self.shut_size
         if self._manual is not None:
@@ -272,6 +272,12 @@ class TopStrip(ImguiWindow):
         want = self._want_size()
         if self.size != want:
             self.size = want
+
+    def draw(self) -> None:
+        # imgui makes no window smaller than 32 px, which would cover the subplot titles
+        imgui.push_style_var(imgui.StyleVar_.window_min_size, imgui.ImVec2(1, 1))
+        super().draw()
+        imgui.pop_style_var()
 
     def update(self) -> None:
         # the selected panel sets the height; resize before drawing so the
