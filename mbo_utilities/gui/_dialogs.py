@@ -413,8 +413,7 @@ def load_new_data(parent: Any, path: str):
         parent.is_mbo_scan = isinstance(
             base_array(raw_data), (ScanImageArray, TiffArray)
         )
-        if not _try_hydrate_s2p_from_binary(parent, path) and not parent._s2p_outdir:
-            parent._s2p_outdir = str(path_obj.parent / "suite2p")
+        _try_hydrate_s2p_from_binary(parent, path)
         _, parent.nc, parent.nz = raw_data._shape5d()[:3]
         parent.set_context_info()
 
