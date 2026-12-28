@@ -54,7 +54,7 @@ _PAGE = Template("""<!DOCTYPE html>
     <script type='module' src='renderview-client.js'></script>
     <link rel='stylesheet' href='renderview.css'>
     <style>
-        html, body { margin: 0; height: 100%; overflow: auto; background: #1e1f22; color: #ddd;
+        html, body { margin: 0; height: 100%; overflow: auto; color-scheme: dark; background: #1e1f22; color: #ddd;
                      font-family: system-ui, sans-serif; }
         #canvas p { width: 100%; height: 100%; margin: 0; display: flex; justify-content: center;
                     align-items: center; color: #888; }
@@ -69,7 +69,7 @@ _PAGE = Template("""<!DOCTYPE html>
     </style>
 </head>
 <body>
-    <div id='canvas' class='is-resizable' style='display:block; width:100vw; height:100vh; --line-thickness:0'>
+    <div id='canvas' class='is-resizable' style='display:block; width:100%; height:100%; --line-thickness:0'>
         <p>$waiting</p>
     </div>
     <div id='fit' class='badge' title='drag the bottom-right corner to resize; this fits the window again'
@@ -79,8 +79,8 @@ _PAGE = Template("""<!DOCTYPE html>
     <script>
         function fitWindow() {
             const c = document.getElementById('canvas');
-            c.style.width = '100vw';
-            c.style.height = '100vh';
+            c.style.width = '100%';
+            c.style.height = '100%';
         }
         // the app can set the canvas to a fixed size (its minimum layout);
         // a browser window resized afterwards takes the canvas with it again
@@ -159,6 +159,9 @@ class BrowserCanvas(HttpRenderCanvas):
       https or localhost) get it at ``bitrate`` Mbit/s, a tenth of the bytes of
       jpeg on a recording; the rest get jpeg of ``quality``. A still view is
       sent once as png either way.
+    - The browser page opened or used last is in control and sets the size; the
+      base class keeps the first one and ignores every other, so a second tab
+      of the same viewer was dead.
     - Frames are rendered at no more than ``max_pixel_ratio`` physical pixels
       per css pixel, so a HiDPI browser gets a quarter of the pixels and upscales.
     """
@@ -178,6 +181,8 @@ class BrowserCanvas(HttpRenderCanvas):
         self.bitrate = float(bitrate)
         self.max_pixel_ratio = float(max_pixel_ratio)
         self._h264_clients = set()
+        self._last_used = []  # client ids, the one in control last
+        self._sizes = {}  # each client's last resize event
         self._encoder = None
         self._codec = None
         self._seq = 0
@@ -206,7 +211,27 @@ class BrowserCanvas(HttpRenderCanvas):
                 "pheight": max(1, round(event["pheight"] * scale)),
                 "ratio": self.max_pixel_ratio,
             }
+        if kind == "resize":
+            self._sizes[id] = event
+        elif kind in ("pointer_down", "wheel", "key_down") and id != self._active_client:
+            self._take_control(id)
         super()._on_event(event, id)
+        if kind == "_clients_change":
+            ids = event["ids"]
+            self._sizes = {i: size for i, size in self._sizes.items() if i in ids}
+            new = [i for i in ids if i not in self._last_used]
+            self._last_used = [i for i in self._last_used if i in ids] + new
+            if ids:
+                self._take_control(self._last_used[-1])
+
+    def _take_control(self, id):
+        """Give the client ``id`` the canvas: its input counts and the canvas takes its size."""
+        self._last_used = [i for i in self._last_used if i != id] + [id]
+        self._active_client = id
+        self._update_active_states()
+        if id in self._sizes:
+            super()._on_event(dict(self._sizes[id]), id)
+        self._schedule_maybe_draw()
 
     def _rc_set_logical_size(self, width, height):
         super()._rc_set_logical_size(width, height)
