@@ -1,4 +1,4 @@
-"""BrukerRawArray: PrairieView CYCLE_*_RAWDATA_* files decoded the way lab4.convert.bruker does."""
+"""BrukerRawArray: PrairieView CYCLE_*_RAWDATA_* files, 16-bit as stored, 13-bit decoded the way lab4.convert.bruker does."""
 
 from __future__ import annotations
 
@@ -11,7 +11,9 @@ from mbo_utilities.arrays.bruker import OFFSET_RAW, _decode_raw
 SAMPLES_PER_PIXEL = 3
 
 
-def write_xml(folder, nt, nz, ny, nx, channels):
+def write_xml(
+    folder, nt, nz, ny, nx, channels, bit_depth=13, samples_per_pixel=SAMPLES_PER_PIXEL
+):
     """A PrairieView scan XML: one T-series sequence for one plane, else one sequence per volume."""
     files = "".join(
         f'<File channel="{i + 1}" channelName="{name}"/>'
@@ -30,7 +32,8 @@ def write_xml(folder, nt, nz, ny, nx, channels):
         '<PVScan version="6.0"><PVStateShard>'
         f'<PVStateValue key="linesPerFrame" value="{ny}"/>'
         f'<PVStateValue key="pixelsPerLine" value="{nx}"/>'
-        f'<PVStateValue key="resonantSamplesPerPixel" value="{SAMPLES_PER_PIXEL}"/>'
+        f'<PVStateValue key="bitDepth" value="{bit_depth}"/>'
+        f'<PVStateValue key="samplesPerPixel" value="{samples_per_pixel}"/>'
         '<PVStateValue key="micronsPerPixel"><IndexedValue index="XAxis" value="0.269"/>'
         '<IndexedValue index="YAxis" value="0.27"/></PVStateValue>'
         f"</PVStateShard>{voltage}{sequences}</PVScan>"
@@ -153,3 +156,29 @@ def test_a_pixel_is_the_floor_of_its_samples_above_the_offset():
     assert _decode_raw(
         samples.reshape(1, 3, 3, 1).astype(np.uint16)
     ).ravel().tolist() == [1, 0, 0]
+
+
+def test_a_16_bit_recording_reads_as_stored(tmp_path):
+    pixels = np.random.default_rng(2).integers(
+        0, 65535, (4, 16, 20, 1), dtype=np.uint16
+    )
+    pixels[:, :, :5] = 0
+    folder = tmp_path / "prairieview6"
+    folder.mkdir()
+    write_xml(folder, 4, 1, 16, 20, ["Green"], bit_depth=16, samples_per_pixel=1)
+    (folder / "CYCLE_000001_RAWDATA_000000").write_bytes(pixels.tobytes())
+    arr = imread(folder)
+    np.testing.assert_array_equal(arr[:, 0, 0], pixels[..., 0])
+    assert arr.metadata["bit_depth"] == 16
+
+
+@pytest.mark.parametrize("bit_depth, samples_per_pixel", [(16, 3), (14, 1)])
+def test_an_unknown_raw_layout_is_refused(tmp_path, bit_depth, samples_per_pixel):
+    folder = tmp_path / "unknown"
+    folder.mkdir()
+    write_xml(folder, 2, 1, 4, 4, ["Green"], bit_depth, samples_per_pixel)
+    (folder / "CYCLE_000001_RAWDATA_000000").write_bytes(
+        np.zeros(2 * 4 * 4 * samples_per_pixel, np.uint16).tobytes()
+    )
+    with pytest.raises(ValueError, match=f"bitDepth {bit_depth} with samplesPerPixel"):
+        BrukerRawArray(folder)

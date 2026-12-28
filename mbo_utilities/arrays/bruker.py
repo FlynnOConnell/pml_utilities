@@ -192,10 +192,14 @@ register_array_class(BrukerArray)
 
 
 # PrairieView raw files: one uint16 stream split across files, each frame (Y, X, samples per pixel, C) with
-# planes interleaved frame by frame. Decoding follows lab4.convert.bruker so frames match its imaging.h5.
+# planes interleaved frame by frame.
 PATTERN_RAW = "CYCLE_000001_RAWDATA_*"
-# samples are offset by 2**13; one below the offset carries no signal and is left out of its pixel's mean
+# 13-bit recordings (PrairieView 5) store samples offset by 2**13; one below the offset carries no signal and is
+# left out of its pixel's mean, as lab4.convert.bruker does. 16-bit recordings (PrairieView 6) store one value a
+# pixel, zero at 0.
 OFFSET_RAW = 2**13
+BIT_DEPTH_OFFSET = 13
+BIT_DEPTH_AS_STORED = 16
 SEQUENCE_VOLTAGE = "TSeries Voltage Output Experiment"
 FRAMES_FLIP_CHECK = 20
 # below this adjacent-row correlation either way, the leading frames are too blank to call the flip
@@ -220,7 +224,7 @@ def _prairie_folder(path: Path | str) -> Path:
 
 def _read_prairie_xml(path: Path) -> dict:
     """
-    Frame size, pixel size, samples per pixel, frames, planes and channels from a PrairieView scan XML.
+    Frame size, pixel size, bit depth, samples per pixel, frames, planes and channels from a PrairieView scan XML.
 
     One imaging sequence is a T-series of single planes; several are one volume each, planes in each.
     """
@@ -234,6 +238,8 @@ def _read_prairie_xml(path: Path) -> dict:
             found["nx"] = int(node.attrib["value"])
         elif key in ("resonantSamplesPerPixel", "samplesPerPixel"):
             found["samples_per_pixel"] = int(node.attrib["value"])
+        elif key == "bitDepth":
+            found["bit_depth"] = int(node.attrib["value"])
         elif key == "micronsPerPixel":
             for child in node:
                 if child.attrib["index"] == "XAxis":
@@ -258,10 +264,28 @@ def _read_prairie_xml(path: Path) -> dict:
     for node in shard.findall("PVStateValue") if shard is not None else []:
         if node.attrib["key"] == "framePeriod":
             found["frame_period"] = float(node.attrib["value"])
-    missing = {"ny", "nx", "samples_per_pixel"} - set(found)
+    missing = {"ny", "nx", "samples_per_pixel", "bit_depth"} - set(found)
     if missing:
         raise ValueError(f"{path} does not give {', '.join(sorted(missing))}")
     return found
+
+
+def _samples_offset(bit_depth: int, samples_per_pixel: int) -> bool:
+    """
+    Whether raw samples sit on the 2**13 offset (13-bit), or are pixel values as stored (16-bit, one a pixel).
+
+    Raises
+    ------
+    ValueError
+        For any other bit depth and samples per pixel, whose layout has not been seen.
+    """
+    if bit_depth == BIT_DEPTH_OFFSET:
+        return True
+    if bit_depth == BIT_DEPTH_AS_STORED and samples_per_pixel == 1:
+        return False
+    raise ValueError(
+        f"no known raw layout for bitDepth {bit_depth} with samplesPerPixel {samples_per_pixel}"
+    )
 
 
 def _decode_raw(samples: np.ndarray) -> np.ndarray:
@@ -316,12 +340,14 @@ class _PrairieRawStream:
         nx: int,
         nc: int,
         samples_per_pixel: int,
+        offset: bool,
     ):
         self.files = files
         self.sizes = np.array([f.stat().st_size for f in files], dtype=np.int64)
         self.starts = np.concatenate([[0], np.cumsum(self.sizes)])
         self.nz, self.ny, self.nx, self.nc = nz, ny, nx, nc
         self.samples_per_pixel = samples_per_pixel
+        self.offset = offset
         self.nbytes_plane = ny * nx * samples_per_pixel * nc * 2
         self.nt = min(nt, int(self.starts[-1] // (self.nbytes_plane * nz)))
         self.shape = (self.nt, nz, ny, nx, nc)
@@ -352,9 +378,8 @@ class _PrairieRawStream:
                 self.read_bytes((first + i) * self.nbytes_plane, n * self.nbytes_plane),
                 np.uint16,
             )
-            out[i : i + n] = _decode_raw(
-                raw.reshape(n, self.ny, self.nx, self.samples_per_pixel, self.nc)
-            )
+            samples = raw.reshape(n, self.ny, self.nx, self.samples_per_pixel, self.nc)
+            out[i : i + n] = _decode_raw(samples) if self.offset else samples[..., 0, :]
         if self.flip:
             out[:, 1::2] = out[:, 1::2, ::-1]
         return out
@@ -382,9 +407,10 @@ class BrukerRawArray(ReductionMixin, LazyArray):
     """
     One PrairieView recording as (T, C, Z, Y, X), read from its raw ``CYCLE_000001_RAWDATA_*`` files.
 
-    Opens the recording folder, its scan .xml or one of its raw files. Frames are decoded as they are indexed,
-    the way lab4.convert.bruker writes them to imaging.h5: samples averaged per pixel, and odd lines flipped when
-    the first frames show an uncorrected bidirectional scan.
+    Opens the recording folder, its scan .xml or one of its raw files. Frames are read as they are indexed:
+    16-bit recordings as stored, 13-bit ones decoded the way lab4.convert.bruker writes them to imaging.h5, samples
+    above the offset averaged per pixel. Odd lines are flipped when the first frames show an uncorrected
+    bidirectional scan.
     """
 
     PRIORITY = 60
@@ -408,6 +434,7 @@ class BrukerRawArray(ReductionMixin, LazyArray):
             nx=found["nx"],
             nc=found["nc"],
             samples_per_pixel=found["samples_per_pixel"],
+            offset=_samples_offset(found["bit_depth"], found["samples_per_pixel"]),
         )
         if self._stream.nt < found["nt"]:
             logger.warning(
@@ -435,6 +462,7 @@ class BrukerRawArray(ReductionMixin, LazyArray):
             "dtype": "uint16",
             "channel_names": found["channel_names"],
             "samples_per_pixel": found["samples_per_pixel"],
+            "bit_depth": found["bit_depth"],
             "bidirectional_flipped": self._stream.flip,
             "prairie_xml": str(self.path_xml),
         }
