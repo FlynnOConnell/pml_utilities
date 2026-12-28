@@ -32,6 +32,7 @@ import sys
 import time
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import asdict, dataclass, replace
+from functools import partial
 from pathlib import Path
 
 import matplotlib.colors
@@ -92,6 +93,7 @@ from mbo_utilities.gui.imgui.lines import (
     subplots,
     vec4,
 )
+from mbo_utilities.gui.imgui.rgba_texture import RgbaTexture
 from mbo_utilities.gui.launch import launch_window
 from mbo_utilities.analysis.soma_distance import MAX_GAP_UM, along_between
 from mbo_utilities.annotation.paths import roi_folder, unit_tag
@@ -217,6 +219,10 @@ def write_exports(jobs: list[tuple]) -> str:
 class DashboardApp(MorphologyMixin, ReadoutsMixin):
     """One window's state: the file, the unit and its rows, how they are
     shown, the windows and the export settings.
+
+    ``served`` draws it with :meth:`draw_page` on a canvas a browser shows:
+    fixed panels in place of docks, and nothing that opens on this machine's
+    own screen (file dialogs, the export folder).
     """
 
     def __init__(
@@ -226,8 +232,13 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         channel: int = 0,
         registered: bool = False,
         summary: bool = False,
+        served: bool = False,
     ):
         _setup.setup_imgui()
+        self.served = bool(served)
+        self._side = True  ## the served window's left column
+        self._preview_texture = None
+        self.make_texture = hello_imgui.create_texture_gpu_from_rgba_data
         self.path: Path | None = None
         self.units: list[dict] = []
         self.unit = unit
@@ -658,6 +669,8 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         return bool(shown)
 
     def side_shown(self) -> bool:
+        if self.served:
+            return self._side
         docking = hello_imgui.get_runner_params().docking_params
         return any(docking.dockable_window_of_name(p).is_visible for p in SIDE_PANELS)
 
@@ -665,6 +678,9 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         """Collapse the ROIs and Settings panels so the plots take the whole
         window, or bring them back to where they were docked.
         """
+        if self.served:
+            self._side = shown
+            return
         docking = hello_imgui.get_runner_params().docking_params
         for label in SIDE_PANELS:
             docking.dockable_window_of_name(label).is_visible = shown
@@ -672,12 +688,15 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
     def _draw_view_menu(self) -> None:
         if not imgui.begin_menu("View"):
             return
+        _, self.show_image = imgui.menu_item(PANEL_IMAGE, "m", self.show_image)
+        _, self.show_preview = imgui.menu_item(PANEL_PREVIEW, "", self.show_preview)
+        if self.served:
+            imgui.end_menu()
+            return
         docking = hello_imgui.get_runner_params().docking_params
         for label in DOCKED_PANELS:
             window = docking.dockable_window_of_name(label)
             _, window.is_visible = imgui.menu_item(label, "", window.is_visible)
-        _, self.show_image = imgui.menu_item(PANEL_IMAGE, "m", self.show_image)
-        _, self.show_preview = imgui.menu_item(PANEL_PREVIEW, "", self.show_preview)
         imgui.separator()
         if imgui.menu_item("Restore default layout", "", False)[0]:
             docking.layout_reset = True
@@ -1511,6 +1530,8 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
             self._exporting = self._worker.submit(write_summary, *self.summary_job())
         imgui.end_disabled()
         imgui.set_item_tooltip("Save the read-out rows' events and spine / shaft pairs on one page (PDF, SVG, PNG).")
+        if self.served:
+            return
         imgui.same_line()
         if imgui.small_button("Open folder"):
             self.open_folder()
@@ -1677,6 +1698,15 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
             return
         h, w = self._preview.shape[:2]
         scale = min(imgui.get_content_region_avail().x / w, 1.0)
+        if self.served:
+            texture = self._preview_texture
+            if texture is None or texture.shape != self._preview.shape:
+                self._preview_texture = texture = self.make_texture(self._preview)
+            elif self._preview_new:
+                texture.write(self._preview)
+            self._preview_new = False
+            imgui.image(imgui.ImTextureRef(texture.texture_id()), imgui.ImVec2(w * scale, h * scale))
+            return
         immvision.image_display(
             "##preview",
             self._preview,
@@ -1684,6 +1714,46 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
             refresh_image=self._preview_new,
         )
         self._preview_new = False
+
+    def attach(self, backend) -> None:
+        """Take the wgpu imgui backend of the canvas a served window is drawn on."""
+        self.make_texture = partial(RgbaTexture, backend)
+        # apply_theme needs hello_imgui's own window
+        theme = hello_imgui.theme_to_style(hello_imgui.ImGuiTheme_.darcula_darker)
+        style = imgui.get_style()
+        for color in range(imgui.Col_.count):
+            style.set_color_(color, theme.color_(color))
+
+    def draw_page(self) -> None:
+        """One frame with no hello_imgui runner (a served canvas): the menu bar, ROIs over
+        Settings in a left column, the plots in the rest and the status line.
+        """
+        self.update()
+        size = imgui.ImVec2(0, -imgui.get_frame_height_with_spacing())
+        imgui.begin_child("page", size, window_flags=imgui.WindowFlags_.menu_bar)
+        if imgui.begin_menu_bar():
+            self._draw_menu_bar()
+            imgui.end_menu_bar()
+        width, height = imgui.get_content_region_avail()
+        if self._side:
+            imgui.begin_child("left", imgui.ImVec2(width * LEFT_RATIO, 0), imgui.ChildFlags_.resize_x)
+            imgui.begin_child("rois", imgui.ImVec2(0, height * (1 - SETTINGS_RATIO)), imgui.ChildFlags_.resize_y)
+            self._draw_rois()
+            imgui.end_child()
+            imgui.begin_child("settings")
+            self._draw_settings()
+            imgui.end_child()
+            imgui.end_child()
+            imgui.same_line()
+        imgui.begin_child("plots")
+        self._draw_center()
+        imgui.end_child()
+        imgui.end_child()
+        self._draw_status()
+
+    def close(self) -> None:
+        for executor in (self._loader, self._worker, self._morpher):
+            executor.shutdown(wait=False, cancel_futures=True)
 
     def docking_params(self) -> hello_imgui.DockingParams:
         """ROIs over Settings in a left column, the plots in the rest."""
@@ -1761,9 +1831,7 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
                     np.asarray(hello_imgui.final_app_window_screenshot()),
                 )
         finally:
-            self._loader.shutdown(wait=False, cancel_futures=True)
-            self._worker.shutdown(wait=False, cancel_futures=True)
-            self._morpher.shutdown(wait=False, cancel_futures=True)
+            self.close()
 
 
 def open_dashboard(

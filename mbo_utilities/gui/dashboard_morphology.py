@@ -18,7 +18,7 @@ import dataclasses
 from pathlib import Path
 
 import numpy as np
-from imgui_bundle import hello_imgui, imgui, implot
+from imgui_bundle import imgui, implot
 from imgui_bundle import portable_file_dialogs as pfd
 
 from mbo_utilities import log
@@ -347,10 +347,8 @@ class MorphologyMixin:
             if self._morph_on is None or self._morph_on[0] != image.key:
                 self._morph_on = (image.key, None)
         if self._morph_on not in self._morph_textures:
-            self._morph_textures[self._morph_on] = (
-                hello_imgui.create_texture_gpu_from_rgba_data(
-                    grey_rgba(self._morph_pixels[self._morph_on])
-                )
+            self._morph_textures[self._morph_on] = self.make_texture(
+                grey_rgba(self._morph_pixels[self._morph_on])
             )
         return self._morph_textures[self._morph_on]
 
@@ -485,14 +483,16 @@ class MorphologyMixin:
         changed, i = imgui.combo("##image", keys.index(self.morph_key), keys)
         if changed:
             self._show_image(keys[i])
-        if imgui.small_button("add Z-stack file") and self._stack_dialog is None:
-            self._stack_dialog = pfd.open_file(
-                "Z-stack file", str(self.path.parent), ["MESc", "*.mesc"]
-            )
-        imgui.set_item_tooltip("Measure this scan against the stacks of another .mesc.")
+        if not self.served:
+            if imgui.small_button("add Z-stack file") and self._stack_dialog is None:
+                self._stack_dialog = pfd.open_file(
+                    "Z-stack file", str(self.path.parent), ["MESc", "*.mesc"]
+                )
+            imgui.set_item_tooltip("Measure this scan against the stacks of another .mesc.")
         if image.placement is None:
             return
-        imgui.same_line()
+        if not self.served:
+            imgui.same_line()
         _, self.morph_picked_only = imgui.checkbox("picked", self.morph_picked_only)
         imgui.set_item_tooltip("Project only the slices under the picked rows.")
         imgui.same_line()
