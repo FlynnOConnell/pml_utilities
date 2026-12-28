@@ -40,6 +40,7 @@ pml_utilities/
 │   ├── gui/                  # The Studio (imgui + fastplotlib)
 │   │   ├── gateway.py        # `mbo serve`: launcher + one studio_server process per browser session
 │   │   ├── studio_server.py  # one Studio on a BrowserCanvas (canvas_server.py), served over http
+│   │   ├── window_server.py  # the Intan window, the dashboard or the stack annotator on a BrowserCanvas, one per process
 │   │   ├── playhead.py       # one time in seconds shared by every view (§7.6)
 │   │   ├── intan_panel.py    # an Intan recording's panels (recordings, rows, traces), drawn into any window; a row is a channel, the difference of two (EEG, EMG; `intan_differences` preference), a per-frame camera table's column, the sleep stages (scored when a recording with an EEG and an EMG row opens) or a per-epoch number they were decided from; intan_app.py docks them in a window of their own (`mbo intan`), which intan_view.py opens from the Studio and keeps on its playhead (§7.6)
 │   │   ├── stack_annotate.py # `mbo stack-annotate`: XY, XZ, YZ and 3D views of a Z-stack over the ROI tool, a brush on all three planes (masknmf's `paint_disk` / `apply_brush`), the trace (stack_trace_layer.py), a MESc scan's ROIs placed on it (stack_scan_layer.py)
