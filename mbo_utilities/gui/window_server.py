@@ -1,14 +1,16 @@
-"""Serve one imgui window to browsers over HTTP.
+"""Serve one window other than the Studio to browsers over HTTP.
 
-A window here is a draw function with no figure behind it (the Intan
-window): :class:`CanvasWindow` draws it into a rendercanvas the way
-fastplotlib draws its imgui, so the same function fills a desktop canvas or
-the ``http`` one a browser shows. ``gateway`` runs one process per session,
-as it does for the Studio.
+The Intan window and the dashboard are draw functions with no figure behind
+them: :class:`CanvasWindow` draws one into a rendercanvas the way fastplotlib
+draws its imgui, so the same function fills a desktop canvas or the ``http``
+one a browser shows. The stack annotator is a fastplotlib figure. ``gateway``
+runs one process per session, as it does for the Studio.
 
 Usage:
     mbo serve PATH --widget intan          # through the gateway (the usual way)
     python -m mbo_utilities.gui.window_server intan PATH [--host ..] [--port ..]
+    python -m mbo_utilities.gui.window_server dashboard PATH [--unit MUnit_28]
+    python -m mbo_utilities.gui.window_server stack-annotate PATH [--unit MUnit_1]
 """
 
 from __future__ import annotations
@@ -34,30 +36,51 @@ DEFAULT_PORT = 60651
 MIN_CANVAS = (64, 64)
 
 
-def intan_window(path):
-    """The Intan window on ``path`` as ``(title, draw, close)``."""
+def intan_window(path, unit, canvas):
     from mbo_utilities.gui.intan_app import TITLE, IntanWindow
 
+    if unit is not None:
+        raise ValueError(f"an Intan recording has no units, got {unit!r}")
     window = IntanWindow(path)
-    return TITLE, window.draw_page, window.panel.close
+    return TITLE, CanvasWindow(canvas, window.draw_page, window.panel.close)
 
 
-# name -> a function of the path that returns (title, draw, close)
-WINDOWS = {"intan": intan_window}
+def dashboard_window(path, unit, canvas):
+    from mbo_utilities.gui.dashboard_app import TITLE, DashboardApp
+
+    app = DashboardApp(path, unit=unit, served=True)
+    return TITLE, CanvasWindow(canvas, app.draw_page, app.close, app.attach)
+
+
+def stack_window(path, unit, canvas):
+    from mbo_utilities.gui.stack_annotate import build
+
+    return "Stack annotation", build(filepath_stack=str(path), unit=unit, canvas=canvas).viewer
+
+
+# name -> a function of the path, the .mesc unit or None, and the canvas that
+# returns the title and what CanvasServer serves
+WINDOWS = {
+    "intan": intan_window,
+    "dashboard": dashboard_window,
+    "stack-annotate": stack_window,
+}
 
 
 class CanvasWindow:
     """One imgui window covering a rendercanvas, in the shape ``CanvasServer`` serves.
 
     ``draw`` is called once a frame inside a borderless window the size of
-    the canvas; ``close`` releases what it holds.
+    the canvas; ``close`` releases what it holds. ``attach`` is given the
+    imgui backend before the first frame, to make textures with.
     """
 
-    def __init__(self, canvas, draw, close):
+    def __init__(self, canvas, draw, close, attach=None):
         # CanvasServer reads the canvas from figure.canvas, as on a fastplotlib figure
         self.figure = SimpleNamespace(canvas=canvas)
         self.draw = draw
         self.close = close
+        self.attach = attach
         self.renderer = None
 
     def show(self) -> None:
@@ -68,6 +91,8 @@ class CanvasWindow:
         canvas = self.figure.canvas
         self.renderer = ImguiRenderer(wgpu.utils.get_default_device(), canvas)
         implot.create_context()
+        if self.attach is not None:
+            self.attach(self.renderer.backend)
         self.renderer.set_gui(self._frame)
         canvas.request_draw(self._render)
 
@@ -104,6 +129,7 @@ def serve_window(
     name: str,
     path,
     *,
+    unit: str | None = None,
     host: str = DEFAULT_HOST,
     port: int = DEFAULT_PORT,
     size=DEFAULT_SIZE,
@@ -114,13 +140,13 @@ def serve_window(
 ) -> None:
     """Serves the window ``name`` on ``path`` until interrupted or its canvas closes."""
     select_http_backend()
-    title, draw, close = WINDOWS[name](path)
     canvas = BrowserCanvas(
         size=tuple(size), max_fps=60.0, quality=quality, bitrate=bitrate
     )
+    title, vis = WINDOWS[name](path, unit, canvas)
     file = Path(str(path)).name
     server = CanvasServer(
-        CanvasWindow(canvas, draw, close),
+        vis,
         title=f"{file} - {title}",
         waiting=f"Opening {file} ...",
         host=host,
@@ -136,6 +162,7 @@ def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("window", choices=sorted(WINDOWS))
     ap.add_argument("path", type=Path, help="what the window opens")
+    ap.add_argument("--unit", default=None, help="the .mesc unit to open")
     ap.add_argument("--host", default=DEFAULT_HOST, help="interface to listen on")
     ap.add_argument("--port", type=int, default=DEFAULT_PORT)
     ap.add_argument("--size", type=_size, default=DEFAULT_SIZE, metavar="WxH")
@@ -147,6 +174,7 @@ def main(argv: list[str] | None = None) -> None:
     serve_window(
         args.window,
         args.path,
+        unit=args.unit,
         host=args.host,
         port=args.port,
         size=args.size,
