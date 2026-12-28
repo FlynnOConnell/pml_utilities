@@ -182,6 +182,12 @@ re-exported from `gui/manual_roi` and listed in its `__all__`.
   Nothing draws ROIs on the viewer's own image; no projection of the unit itself is
   offered. The dashboard's morphology panel (`gui/dashboard_morphology.py`) shows the
   same images in the traces' colours, rows growing upward as in MESc.
+- **ROIs drawn in the dashboard.** `gui/dashboard_scan.py` draws on the unit's own
+  pixels and saves through `dashboard.add_drawn` / `edit_drawn`, which read the rois
+  zarr fresh before each write. `mesc_geometry.frame_to_tissue` puts a frame's pixel on
+  the patch's outline, in um or on a picture. The Studio looks at the file once a second
+  and before each save (`take_disk_changes`) and merges by uid
+  (`RoiLabelStore.take_changes`), so neither window writes over the other.
 - **The MESc table.** One row per recording: a scan's picture (`background_unit`)
   and RTMC reference unit (`rtmc_unit`) fold into its row (`mesc_units.companions`).
   The `picture` cell is **one** button (`IMAGE_ICON`) that opens the reference image;
