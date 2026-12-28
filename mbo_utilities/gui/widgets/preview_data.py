@@ -585,8 +585,7 @@ class PreviewDataWidget(EdgeWindow):
         self._saveas_chunk_mb = 100
 
         self._zarr_sharded = True
-        self._zarr_ome = True
-        self._zarr_compression_level = 1
+        self._zarr_compression_level = 0  # gzip-1 costs ~5 ms per frame when scrubbing
         self._zarr_pyramid = False
         self._zarr_pyramid_max_layers = 4
         self._zarr_pyramid_method = "median"

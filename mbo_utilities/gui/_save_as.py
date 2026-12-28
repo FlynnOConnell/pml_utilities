@@ -18,7 +18,7 @@ from mbo_utilities.arrays.features import (
     DimensionTag,
 )
 from mbo_utilities.gui._colormaps import listed_name
-from mbo_utilities.gui._files import NATIVE_DIALOGS, no_dialog_hint
+from mbo_utilities.gui._files import browse_button
 from mbo_utilities.gui._imgui_helpers import (
     PopupAutoSize,
     checkbox_with_tooltip,
@@ -33,8 +33,9 @@ from mbo_utilities.gui._selection_ui import (
 )
 from mbo_utilities.gui.widgets.process_manager import get_process_manager
 from mbo_utilities.gui.widgets.progress_bar import reset_progress_state
+from mbo_utilities.lazy_array import base_array
 from mbo_utilities.metadata import RoiMode
-from mbo_utilities.preferences import get_last_dir, set_last_dir
+from mbo_utilities.preferences import set_last_dir
 from mbo_utilities.reader import MBO_AVAILABLE_FTYPES, imread, widget_reader_kwargs
 from mbo_utilities.writer import imwrite
 
@@ -62,6 +63,17 @@ def _save_as_worker(path, reader_kwargs=None, **imwrite_kwargs):
     imwrite(imread(path, **(reader_kwargs or {})), **imwrite_kwargs)
 
 
+def _save_in_thread(parent: Any, save_kwargs: dict) -> None:
+    """Runs ``_save_as_worker`` for the dialog; an error clears the progress row and reaches the console."""
+    try:
+        _save_as_worker(**save_kwargs)
+    except Exception as e:
+        parent.logger.exception(f"Save failed: {e}")
+        parent._saveas_progress = parent._register_z_progress = 0.0
+    finally:
+        parent._saveas_running = parent._register_z_running = False
+
+
 def _init_state(parent: Any) -> None:
     """The dialog's own state on the host, created on first draw; the selection attributes are read back by ``draw_selection_table``."""
     if hasattr(parent, "_saveas_sizer"):
@@ -72,6 +84,8 @@ def _init_state(parent: Any) -> None:
     parent._saveas_options_needs_reset = False
     parent._saveas_last_source = None
     parent._saveas_unit_tag = ""
+    parent._saveas_error = ""
+    parent._saveas_outdir_default = ""
 
 
 def draw_saveas_popup(parent: Any):
@@ -83,6 +97,12 @@ def draw_saveas_popup(parent: Any):
         imgui.open_popup("Save As")
         parent._saveas_popup_open = False
         parent._saveas_modal_open = True
+        parent._saveas_error = ""
+        # an untouched folder follows the recording on screen; a chosen one stays
+        default = str(base_array(parent.image_widget.data[0]).output_dir or Path.home())
+        if parent._saveas_outdir in ("", parent._saveas_outdir_default):
+            parent._saveas_outdir = default
+        parent._saveas_outdir_default = default
         just_opened = True
 
     # PopupAutoSize lets the window refit every frame, so the dialog grows when .h5 reveals its field
@@ -115,19 +135,10 @@ def draw_saveas_popup(parent: Any):
                 parent._saveas_outdir = new_str
 
             imgui.same_line()
-            if not NATIVE_DIALOGS:
-                imgui.begin_disabled()
-            if imgui.button("Browse"):
-                default_dir = parent._saveas_outdir or str(
-                    get_last_dir("save_as") or Path.home()
-                )
+            if browse_button("Browse"):
                 parent._saveas_folder_dialog = pfd.select_folder(
-                    "Select output folder", default_dir
+                    "Select output folder", parent._saveas_outdir or str(Path.home())
                 )
-            if not NATIVE_DIALOGS:
-                imgui.end_disabled()
-                if imgui.is_item_hovered(imgui.HoveredFlags_.allow_when_disabled):
-                    imgui.set_tooltip(no_dialog_hint())
 
             if (
                 parent._saveas_folder_dialog is not None
@@ -136,7 +147,6 @@ def draw_saveas_popup(parent: Any):
                 result = parent._saveas_folder_dialog.result()
                 if result:
                     parent._saveas_outdir = str(result)
-                    set_last_dir("save_as", result)
                 parent._saveas_folder_dialog = None
 
             imgui.set_next_item_width(hello_imgui.em_size(25))
@@ -326,11 +336,6 @@ def _draw_options_popup(parent: Any):
             _, parent._zarr_sharded = imgui.checkbox("Sharded", parent._zarr_sharded)
             set_tooltip(
                 "Groups chunks into shard files of 100 frames, so the store has fewer files.",
-            )
-
-            _, parent._zarr_ome = imgui.checkbox("OME-Zarr", parent._zarr_ome)
-            set_tooltip(
-                "Writes OME-NGFF 0.5 metadata, read by napari and vizarr.",
             )
 
             imgui.text("Compression Level")
@@ -773,10 +778,8 @@ def _draw_selection_section(parent: Any):
     # the raw size; a codec or compressor only brings it down
     if is_video:
         raw_bytes = n_frames * Ly * Lx * dtype_size
-    elif num_channels > 1:
-        raw_bytes = n_frames * n_channels_out * Ly * Lx * dtype_size
     else:
-        raw_bytes = n_frames * n_planes_out * Ly * Lx * dtype_size
+        raw_bytes = n_frames * n_channels_out * n_planes_out * Ly * Lx * dtype_size
     if raw_bytes >= 1e9:
         size_str = f"~{raw_bytes / 1e9:.1f} GB"
     elif raw_bytes >= 1e6:
@@ -793,15 +796,14 @@ def _draw_selection_section(parent: Any):
     if is_video:
         shape_str = f"({n_frames}, {Ly}, {Lx})"
         dims_str = "TYX per file"
-    elif num_planes > 1:
-        shape_str = f"({n_frames}, {n_planes_out}, {Ly}, {Lx})"
-        dims_str = "TZYX"
-    elif num_channels > 1:
-        shape_str = f"({n_frames}, {n_channels_out}, {Ly}, {Lx})"
-        dims_str = "TCYX"
     else:
-        shape_str = f"({n_frames}, {Ly}, {Lx})"
-        dims_str = "TYX"
+        extents = {"T": n_frames, "Y": Ly, "X": Lx}
+        if num_channels > 1:
+            extents["C"] = n_channels_out
+        if num_planes > 1:
+            extents["Z"] = n_planes_out
+        dims_str = "".join(dim for dim in "TCZYX" if dim in extents)
+        shape_str = f"({', '.join(str(extents[dim]) for dim in dims_str)})"
 
     imgui.spacing()
 
@@ -866,9 +868,7 @@ def _draw_save_button(parent: Any):
         imgui.same_line()
         imgui.text_colored(imgui.ImVec4(1.0, 0.4, 0.4, 1.0), "Invalid selection")
     elif imgui.button("Save", imgui.ImVec2(100, 0)):
-        if not parent._saveas_outdir:
-            last_dir = get_last_dir("save_as") or Path().home()
-            parent._saveas_outdir = str(last_dir)
+        parent._saveas_error = ""
         try:
             save_planes = [p + 1 for p in sorted(parent._selected_planes)]
             save_channels = [c + 1 for c in sorted(parent._selected_channels)]
@@ -884,9 +884,12 @@ def _draw_save_button(parent: Any):
                         parent._saveas_selected_roi = set(range(mroi_count))
                     rois = sorted(r + 1 for r in parent._saveas_selected_roi)
 
-                Path(parent._saveas_outdir).expanduser().mkdir(
-                    parents=True, exist_ok=True
-                )
+                outdir = Path(parent._saveas_outdir).expanduser()
+                outdir.mkdir(parents=True, exist_ok=True)
+                if not os.access(outdir, os.W_OK):
+                    raise PermissionError(f"no permission to write in {outdir}")
+                parent._saveas_outdir = str(outdir)
+                set_last_dir("save_as", outdir)
 
                 tp_parsed = parent._saveas_tp_parsed
                 max_timepoints = _display_timepoints(parent)
@@ -941,8 +944,8 @@ def _draw_save_button(parent: Any):
                 }
                 if parent._ext == ".zarr":
                     save_kwargs["sharded"] = parent._zarr_sharded
-                    save_kwargs["ome"] = parent._zarr_ome
-                    save_kwargs["level"] = parent._zarr_compression_level
+                    save_kwargs["compressor"] = "gzip" if parent._zarr_compression_level else "none"
+                    save_kwargs["compression_level"] = parent._zarr_compression_level
                     save_kwargs["pyramid"] = parent._zarr_pyramid
                     if parent._zarr_pyramid:
                         save_kwargs["pyramid_max_layers"] = (
@@ -996,6 +999,9 @@ def _draw_save_button(parent: Any):
                         "reader_kwargs": save_kwargs["reader_kwargs"],
                         "output_path": str(parent._saveas_outdir),
                         "ext": parent._ext,
+                        "overwrite": parent._overwrite,
+                        "target_chunk_mb": parent._saveas_chunk_mb,
+                        "debug": parent._debug,
                         "planes": save_planes,
                         "channels": save_channels
                         if len(save_channels) < num_channels
@@ -1004,6 +1010,9 @@ def _draw_save_button(parent: Any):
                         "rois": rois,
                         "fix_phase": parent._saveas_fix_phase,
                         "use_fft": parent._saveas_use_fft,
+                        "border": parent.border,
+                        "max_offset": parent.max_offset,
+                        "mean_subtraction": parent.mean_subtraction,
                         "frame_average": parent._saveas_frame_average,
                         "register_z": parent._register_z,
                         "max_frames": parent._axial_max_frames,
@@ -1011,9 +1020,6 @@ def _draw_save_button(parent: Any):
                         "metadata": metadata_overrides if metadata_overrides else {},
                         "kwargs": {
                             "sharded": parent._zarr_sharded
-                            if parent._ext == ".zarr"
-                            else False,
-                            "ome": parent._zarr_ome
                             if parent._ext == ".zarr"
                             else False,
                             "output_suffix": output_suffix,
@@ -1031,6 +1037,11 @@ def _draw_save_button(parent: Any):
                                 if parent._ext == ".h5"
                                 else {}
                             ),
+                            **{
+                                key: save_kwargs[key]
+                                for key in ("compressor", "compression_level")
+                                if key in save_kwargs
+                            },
                             **video_kwargs,
                         },
                     }
@@ -1062,14 +1073,13 @@ def _draw_save_button(parent: Any):
                         parent._register_z_running = True
                         parent._register_z_current_msg = "Starting..."
                     threading.Thread(
-                        target=_save_as_worker, kwargs=save_kwargs, daemon=True
+                        target=_save_in_thread, args=(parent, save_kwargs), daemon=True
                     ).start()
             parent._saveas_modal_open = False
             imgui.close_current_popup()
         except Exception as e:
             parent.logger.exception(f"Error saving data: {e}")
-            parent._saveas_modal_open = False
-            imgui.close_current_popup()
+            parent._saveas_error = f"{type(e).__name__}: {e}"
 
     imgui.same_line()
     if imgui.button("Options", imgui.ImVec2(80, 0)):
@@ -1079,3 +1089,7 @@ def _draw_save_button(parent: Any):
     if imgui.button("Cancel"):
         parent._saveas_modal_open = False
         imgui.close_current_popup()
+    if parent._saveas_error:
+        imgui.push_style_color(imgui.Col_.text, imgui.ImVec4(1.0, 0.4, 0.4, 1.0))
+        imgui.text_wrapped(parent._saveas_error)
+        imgui.pop_style_color()
