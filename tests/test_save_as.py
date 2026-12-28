@@ -86,7 +86,7 @@ def test_a_refused_folder_is_told_in_the_dialog(panel, tmp_path, monkeypatch):
     for folder in (refused, refused / "inside"):
         panel._saveas_outdir = str(folder)
         save(panel, monkeypatch)
-        assert panel._saveas_error.startswith("PermissionError")
+        assert panel._saveas_error == f"no permission to write in {folder}"
         assert panel._saveas_modal_open
     assert not record_spawn.calls
 

@@ -1078,6 +1078,9 @@ def _draw_save_button(parent: Any):
                     ).start()
             parent._saveas_modal_open = False
             imgui.close_current_popup()
+        except PermissionError as e:
+            parent.logger.error(f"Error saving data: {e}")
+            parent._saveas_error = f"no permission to write in {parent._saveas_outdir}"
         except Exception as e:
             parent.logger.exception(f"Error saving data: {e}")
             parent._saveas_error = f"{type(e).__name__}: {e}"
