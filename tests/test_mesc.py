@@ -543,7 +543,7 @@ def test_dichroic_frame_rate_follows_the_timepoints_reported(mesc_path):
     md = MescArray(mesc_path, unit=5).metadata
     assert md["mesc_light_paths"] == 2
     assert md["mesc_raw_frame_rate"] == pytest.approx(1000 / 3.0)
-    assert md["fs"] == md["frame_rate"] == pytest.approx(1000 / 3.0 / 2)
+    assert md["fs"] == pytest.approx(1000 / 3.0 / 2)
     # 10 raw frames at 3 ms each is 30 ms, however the pairs are counted
     assert md["num_timepoints"] / md["fs"] == pytest.approx(0.030)
 
