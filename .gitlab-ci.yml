@@ -1,8 +1,8 @@
 # ruff format and fix on every merge request into main, committed to the
 # request's source branch, so main only ever receives formatted code and no
-# bot commit lands on main itself. GitHub is a push mirror of this project
-# (Settings > Repository > Mirroring repositories), so it gets every push made
-# here, the bot's included. A request from a fork is only checked.
+# bot commit lands on main itself. GitHub is a push mirror of this project's
+# main and tags (Settings > Repository > Mirroring repositories). A request
+# from a fork is only checked.
 # Needs one masked CI variable (Settings > CI/CD > Variables):
 #   GITLAB_PUSH_TOKEN  project access token, role Maintainer, scope write_repository
 
@@ -46,3 +46,25 @@ pages:
   artifacts:
     paths:
       - public
+
+# the test suite on every merge request into main and every push to main. The
+# viewer tests draw offscreen on lavapipe, Mesa's CPU Vulkan driver.
+test:
+  image: ghcr.io/astral-sh/uv:python3.12-bookworm
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "main"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  variables:
+    UV_CACHE_DIR: $CI_PROJECT_DIR/.uv-cache
+    UV_LINK_MODE: copy
+    GIT_LFS_SKIP_SMUDGE: "1"
+    RENDERCANVAS_FORCE_OFFSCREEN: "1"
+  cache:
+    key:
+      files: [uv.lock]
+    paths: [.uv-cache]
+  script:
+    - apt-get update -qq
+    - apt-get install -y -qq --no-install-recommends mesa-vulkan-drivers libegl1 libgl1 libglib2.0-0 ffmpeg git > /dev/null
+    - uv sync --locked --all-extras
+    - .venv/bin/python -m pytest -q -p no:cacheprovider --durations=15
