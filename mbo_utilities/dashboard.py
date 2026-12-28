@@ -51,6 +51,9 @@ from mbo_utilities.annotation.display import (
     denoised_kind,
     display_trace,
 )
+from mbo_utilities.annotation.ngff import RoiFile, RoiFileContents
+from mbo_utilities.annotation.paths import labels_path, saved_file, unit_tag
+from mbo_utilities.annotation.store import MIN_ROI_PIXELS, UNLABELED, RoiLabelStore
 from mbo_utilities.annotation.traces import RoiTrace
 
 logger = log.get("dashboard")
@@ -79,6 +82,13 @@ __all__ = [
     "export_morphology",
     "export_readouts",
     "figure_rgba",
+    "add_drawn",
+    "drawn_label",
+    "drawn_rois",
+    "pair_spines",
+    "split_rejected",
+    "vnoiser_domains",
+    "edit_drawn",
     "load_rows",
     "morphology_figure",
     "nice_bar",
@@ -140,7 +150,7 @@ KIND_UNITS = {
     "denoised (vnoiser)": "SD",
 }
 # bump when what a cache file holds changes
-CACHE_VERSION = 2
+CACHE_VERSION = 3
 DOMAIN_SOURCE = "domains"  # a domain row's source; its lines are extra["lines"]
 PYRAMID_FACTOR = 4
 ROLES = ("spine", "shaft")
@@ -285,7 +295,7 @@ class EventStats:
     Per row and kind (and ``ALL_EVENTS``, every event of the row): the average around its events with the half-width of its
     95% CI, the number averaged, and the average's amplitude, 10 to 90% rise,
     decay time and half-width (``kinetics``, ms). ``pairs`` are each spine and
-    the shaft nearest it; ``ratios`` the spine's mean height over the shaft's at
+    its shaft, the one picked for it or the nearest; ``ratios`` the spine's mean height over the shaft's at
     the spine's events, and ``ratio_bins`` the same pooled over the pairs in
     ``BIN_S`` bins (a ratio of means: the shaft's height at a local event is
     near 0, so single ratios run to any size); ``xcorr`` the two traces'
@@ -313,6 +323,7 @@ class EventStats:
     bin_amplitude: dict  ## kind: (n_bins,)
     iei_ms: dict  ## kind: intervals between a row's events, pooled; global between events
     pairs: list  ## (spine row, shaft row)
+    rejected: list[np.ndarray]  ## per row (n_rejected,) s, detected and taken out by hand
     ratios: dict  ## kind: (n_pairs,)
     ratio_bins: dict  ## kind: (n_bins,)
     xcorr_lags_ms: np.ndarray
@@ -344,13 +355,10 @@ def trace_units(path) -> list[dict]:
     ]
 
 
-def _cache_path(
-    path: Path, unit: str, channel: int, rois: Path | None, registration=()
-) -> Path:
+def _cache_path(path: Path, unit: str, channel: int, registration=()) -> Path:
     """The cache file of one unit's traces: named for the recording, keyed
-    by its size and mtime, the unit, the channel, the rois zarr's mtime and
-    the registration files read through, so an edited file, new ROIs or a
-    new registration read again.
+    by its size and mtime, the unit, the channel and the registration files
+    read through, so an edited file or a new registration reads again.
     """
     from mbo_utilities.preferences import get_mbo_dirs
 
@@ -363,37 +371,129 @@ def _cache_path(
         channel,
         CACHE_VERSION,
     ]
-    if rois is not None:
-        parts += [str(rois), max(p.stat().st_mtime_ns for p in rois.rglob("*"))]
     for file in registration:
         parts += [str(file), Path(file).stat().st_mtime_ns]
     digest = hashlib.sha1("|".join(map(str, parts)).encode()).hexdigest()[:12]
     return get_mbo_dirs()["cache"] / "dashboard" / f"{path.stem}_{digest}.npz"
 
 
-def _drawn_store(path: Path, arr):
-    """The ROIs drawn on this unit in the ROI tool, ``(store, rois zarr)``,
-    or ``(None, None)`` when none were saved or they were drawn on a frame of
-    another size.
+def drawn_rois(path, arr) -> RoiFileContents | None:
+    """The rois zarr of ``arr``, a unit of ``path``: the ROIs drawn on it here
+    or in the Studio's ROI tool. None when none were saved or they were drawn
+    on a frame of another size.
     """
-    from mbo_utilities.annotation.ngff import RoiFile
-    from mbo_utilities.annotation.paths import labels_path, saved_file, unit_tag
-
     rois = saved_file(labels_path(path, unit_tag(arr.unit_key)), path)
     if rois is None:
-        return None, None
-    store = RoiFile.load(rois).store
+        return None
+    contents = RoiFile.load(rois)
+    store = contents.store
     if (store.ny, store.nx) != (arr.ny, arr.nx):
         logger.warning(
             f"{rois.name} was drawn on a {store.ny}x{store.nx} frame, the unit is "
             f"{arr.ny}x{arr.nx}; its ROIs are left out"
         )
-        return None, None
+        return None
     names = [name for name, _ in store.plane_axes]
     store.axis_roles = {
         role: name for role, name in (("z", "ROI"), ("c", "Channel")) if name in names
     }
-    return store, rois
+    return contents
+
+
+def _new_rois(arr) -> RoiFileContents:
+    """An empty store over the planes the Studio's ROI tool gives ``arr``: its channels, then its lines or patches."""
+    axes = tuple((name, n) for name, n in (("Channel", arr.nc), ("ROI", arr.nz)) if n > 1)
+    store = RoiLabelStore(int(np.prod([n for _, n in axes], dtype=int)), arr.ny, arr.nx, min_pixels=MIN_ROI_PIXELS)
+    store.plane_axes = axes
+    store.axis_roles = {role: name for role, name in (("z", "ROI"), ("c", "Channel")) if name in dict(axes)}
+    return RoiFileContents(store)
+
+
+def _write_drawn(path, arr, contents: RoiFileContents) -> None:
+    RoiFile(labels_path(path, unit_tag(arr.unit_key))).save(
+        contents.store,
+        contents.traces,
+        source=contents.source
+        or {"path": str(path), "reader_kwargs": dict(arr.reader_kwargs or {}), "unit": arr.unit_key},
+        runs=contents.runs,
+        scale=(arr.dz, arr.dy, arr.dx),
+    )
+
+
+def add_drawn(path, arr, polygon, mask, z: int, channel: int, role: str = "") -> int:
+    """Save an ROI drawn on line or patch ``z`` of the unit ``arr`` to its rois
+    zarr, read fresh so nothing saved since is lost, and return its uid.
+
+    Raises
+    ------
+    ValueError
+        If ``mask`` holds fewer than ``MIN_ROI_PIXELS`` pixels, or the unit's
+        rois zarr is of a frame of another size.
+    """
+    contents = drawn_rois(path, arr)
+    if contents is None:
+        if saved_file(labels_path(path, unit_tag(arr.unit_key)), path) is not None:
+            raise ValueError("this unit's saved ROIs are of a frame of another size")
+        contents = _new_rois(arr)
+    store = contents.store
+    pos = {name: int(v) for name, v in ((store.axis_name("z"), z), (store.axis_name("c"), channel)) if name}
+    index = store.add_roi(store.plane_of(pos), np.asarray(mask, bool), polygon=np.asarray(polygon, np.float32))
+    if index is None:
+        raise ValueError(f"under {store.min_pixels} pixels, not added")
+    if role:
+        store.set_class(index, store.add_label_name(role))
+    _write_drawn(path, arr, contents)
+    return int(store.rois[index].uid)
+
+
+def edit_drawn(path, arr, uid: int, *, role: str | None = None, name: str | None = None, delete: bool = False) -> None:
+    """Change the class (spine, shaft or empty) or the name of the drawn ROI
+    ``uid`` in the unit's rois zarr, or delete it with its traces.
+
+    Raises
+    ------
+    ValueError
+        If the ROI is no longer in the file.
+    """
+    contents = drawn_rois(path, arr)
+    index = None if contents is None else contents.store.uid_index(int(uid))
+    if index is None:
+        raise ValueError(f"ROI {uid} is no longer in the unit's saved ROIs")
+    store = contents.store
+    if role is not None:
+        store.set_class(index, store.add_label_name(role) if role else UNLABELED)
+    if name is not None:
+        store.set_note(index, name)
+    if delete:
+        store.delete_roi(index)
+        contents.traces = [t for t in contents.traces if t.uid != int(uid)]
+    _write_drawn(path, arr, contents)
+
+
+def vnoiser_domains(path, arr) -> dict:
+    """What vnoiser is asked for on the unit ``arr``, as ``domains.json``
+    entries: the groups of its layout in the domain file, one domain per line
+    or patch the groups leave out, and each drawn ROI's own pixels.
+    """
+    from mbo_utilities.analysis.roi_traces import Domain, roi_geometry
+    from mbo_utilities.annotation.domains import DomainFile, drawn_domain_name, find_domains, scan_of
+
+    found, geometry = find_domains(path), roi_geometry(arr)
+    layout = None if found is None else DomainFile.read(found).layout_of(scan_of(arr.unit_key))
+    domains = {} if layout is None else dict(layout.domains)
+    grouped = {r for entry in domains.values() for r in (entry["rois"] if isinstance(entry, dict) else entry)}
+    domains |= {f"roi{r}": [r] for r in geometry if r not in grouped}
+    contents = drawn_rois(path, arr)
+    for i, record in enumerate([] if contents is None else contents.store.rois):
+        name = drawn_domain_name(record)
+        mask = contents.store.mask(i)
+        domains[name] = Domain.from_frame_mask(name, contents.store.roi_z(i), mask, geometry).to_json()
+    return domains
+
+
+def drawn_label(note: str, class_name: str, uid: int) -> str:
+    """A drawn ROI's name: its label, else its class or ``drawn`` with its uid, which a deleted neighbour never changes."""
+    return note or f"{class_name or 'drawn'} {int(uid)}"
 
 
 def load_rows(
@@ -437,6 +537,7 @@ def load_rows(
         trimmed_window,
     )
     from mbo_utilities.arrays import with_registration
+    from mbo_utilities.arrays.mesc_geometry import frame_to_tissue, roi_outlines_um
     from mbo_utilities.lazy_array import base_array
     from mbo_utilities.masknmf.registration import registration_files
     from mbo_utilities.reader import imread
@@ -447,40 +548,43 @@ def load_rows(
 
     path = Path(path)
     arr = imread(path, unit=unit)
-    store, rois = _drawn_store(path, arr)
+    contents = drawn_rois(path, arr)
+    store = None if contents is None else contents.store
     files = registration_files(arr) if registered else []
     arr = with_registration(arr, files)
-    cache = _cache_path(path, unit, channel, rois, files)
+    cache = _cache_path(path, unit, channel, files)
+    cached = {}
     if cache.exists():
         with np.load(cache, allow_pickle=False) as data:
-            lines, drawn = data["lines"], data["drawn"]
-        logger.info(f"dashboard: {unit} traces from {cache}")
-    else:
-        started = time.perf_counter()
-        lines = unit_roi_means(arr, channel=channel, progress=progress)
-        drawn = np.zeros((0, lines.shape[1]), np.float32)
-        if store is not None and store.rois:
-            drawn = np.concatenate(
-                [
-                    measure_mean(
-                        as_movie(arr, z=store.roi_z(i), c=channel),
-                        [store.mask(i)],
-                        neuropil=False,
-                    )[0]
-                    for i in range(len(store.rois))
-                ]
-            )
-            conv = arr.metadata.get("mesc_channel_conversion") or []
-            if channel < len(conv):
-                drawn = drawn * float(conv[channel]["scale"]) + float(
-                    conv[channel]["offset"]
-                )
+            cached = {name: data[name] for name in data.files}
+    # a drawn ROI's trace is kept under its pixels, so a new ROI reads itself alone
+    records = [] if store is None else store.rois
+    pixels = [
+        "drawn_" + hashlib.sha1(np.r_[store.roi_z(i), r.pixels].astype(np.int64).tobytes()).hexdigest()[:16]
+        for i, r in enumerate(records)
+    ]
+    started, new = time.perf_counter(), {}
+    if "lines" not in cached:
+        new["lines"] = unit_roi_means(arr, channel=channel, progress=progress)
+    missing = [i for i, key in enumerate(pixels) if key not in cached]
+    conv = arr.metadata.get("mesc_channel_conversion") or []
+    for z in sorted({store.roi_z(i) for i in missing}):
+        here = [i for i in missing if store.roi_z(i) == z]
+        means = measure_mean(as_movie(arr, z=z, c=channel), [store.mask(i) for i in here], neuropil=False)[0]
+        if channel < len(conv):
+            means = means * float(conv[channel]["scale"]) + float(conv[channel]["offset"])
+        new.update({pixels[i]: np.asarray(mean, np.float32) for i, mean in zip(here, means)})
+    cached.update(new)
+    lines, drawn = cached["lines"], [cached[key] for key in pixels]
+    if new:
         cache.parent.mkdir(parents=True, exist_ok=True)
-        np.savez(cache, lines=lines, drawn=drawn)
+        np.savez(cache, **{k: v for k, v in cached.items() if k == "lines" or k in pixels})
         logger.info(
-            f"dashboard: read {unit} ({len(lines)} ROIs, {len(drawn)} drawn) in "
+            f"dashboard: read {unit} ({len(lines)} ROIs, {len(missing)} of {len(drawn)} drawn) in "
             f"{time.perf_counter() - started:.1f} s"
         )
+    else:
+        logger.info(f"dashboard: {unit} traces from {cache}")
     fs = float(arr.fs or 1.0)
     munit = unit.rsplit("/", 1)[-1]
     source = f"{munit} {'lines' if arr.metadata.get('mesc_layout') == 'packed' else 'patches'}"
@@ -529,18 +633,28 @@ def load_rows(
                     extra={"unit": "photons", "lines": rois},
                 )
             )
+    outlines = roi_outlines_um(path, unit) or []
+    extents = arr.metadata.get("mesc_roi_extents") or []
     for i, trace in enumerate(drawn):
-        record = store.rois[i]
+        record, z = store.rois[i], store.roi_z(i)
+        name = store.class_name(record)
+        extra = {"unit": "photons", "drawn_on": z, "class": name, "note": record.note}
+        if record.polygon is not None:
+            extra["polygon"] = np.asarray(record.polygon, float).tolist()
+        if z < len(outlines):
+            ny, nx = (extents[z]["height"], extents[z]["width"]) if z < len(extents) else (arr.ny, arr.nx)
+            row, col = np.divmod(record.pixels, store.nx)
+            extra["center_um"] = frame_to_tissue(outlines[z], [[col.mean(), row.mean()]], ny, nx)[0].tolist()
         rows.append(
             RoiTrace(
                 uid=int(record.uid),
-                z=store.roi_z(i),
+                z=z,
                 c=int(channel),
                 source="drawn",
-                label=record.note or f"ROI {i}",
+                label=drawn_label(record.note, name, record.uid),
                 fs=fs,
                 F=np.asarray(trace, np.float32),
-                extra={"unit": "photons"},
+                extra=extra,
             )
         )
     if trim_s is None:
@@ -915,11 +1029,13 @@ def compute_readouts(
     settings: ReadoutSettings,
     motion=None,
     motion_filter: FilterSettings | None = None,
+    rejected: np.ndarray | None = None,
 ) -> Readouts:
     """Measure ``(n_rows, n_samples)`` ``traces`` at ``t`` seconds over ``span``.
 
     ``motion`` (a ``MotionCorrection``) joins the correlation through
     ``motion_filter``, the filter the rows went through, so both are in one band.
+    ``rejected`` are the seconds of the trigger row's events left out of the average.
 
     Raises
     ------
@@ -944,6 +1060,7 @@ def compute_readouts(
         settings.gap_ms,
         settings.polarity,
     )
+    events, _ = split_rejected(events, times, rejected, settings.gap_ms / 1000)
     before = int(round(settings.before_ms * fs / 1000))
     after = int(round(settings.after_ms * fs / 1000))
     mean, sem, _ = triggered_average(shown, events, before, after)
@@ -970,6 +1087,40 @@ def compute_readouts(
     )
 
 
+def split_rejected(events: np.ndarray, times: np.ndarray, rejected, reach_s: float) -> tuple[np.ndarray, np.ndarray]:
+    """``events`` (samples of ``times``) without those rejected by hand, and
+    those. A rejected time takes the event nearest it within ``reach_s``, so a
+    change of filter that moves a peak a little keeps it rejected.
+    """
+    events = np.asarray(events, np.int64)
+    out = np.zeros(events.size, bool)
+    if events.size:
+        for t in () if rejected is None else rejected:
+            gaps = np.abs(times[events] - t)
+            if gaps.min() <= reach_s:
+                out[np.argmin(gaps)] = True
+    return events[~out], events[out]
+
+
+def pair_spines(spines, shafts, positions: np.ndarray, partners) -> list[tuple[int, int]]:
+    """``(spine, shaft)`` rows: the shaft in ``partners[spine]`` when that row
+    is a shaft, else the nearest one by ``positions`` (um), else the only one.
+    A spine with none of these is left out.
+    """
+    pairs = []
+    placed = [j for j in shafts if np.isfinite(positions[j]).all()]
+    for k in spines:
+        j = None if partners is None else partners[k]
+        if j is None or j not in shafts:
+            if placed and np.isfinite(positions[k]).all():
+                j = placed[int(np.argmin(np.linalg.norm(positions[placed] - positions[k], axis=1)))]
+            else:
+                j = shafts[0] if len(shafts) == 1 else None
+        if j is not None:
+            pairs.append((int(k), int(j)))
+    return pairs
+
+
 def compute_events(
     roles: list[str],
     t: np.ndarray,
@@ -980,6 +1131,9 @@ def compute_events(
     labels: list[str],
     positions: np.ndarray,
     distances: np.ndarray,
+    partners: list[int | None] | None = None,
+    rejected: list | None = None,
+    counted: np.ndarray | None = None,
 ) -> EventStats:
     """Find every row's events over ``span`` and call them by the spine and shaft rows they fall on.
 
@@ -993,6 +1147,13 @@ def compute_events(
         Each row's middle in um; NaN where it has none. Shape (n_rows, 3).
     distances : np.ndarray
         Each two rows' distance along the dendrite in um; NaN where unknown. Shape (n_rows, n_rows).
+    partners : list[int or None], optional
+        The shaft row picked for each row; None pairs a spine with the nearest shaft.
+    rejected : list[np.ndarray], optional
+        Each row's seconds of the events rejected by hand, which count nowhere.
+    counted : np.ndarray, optional
+        False for a row that says nothing on whether an event is local or global, as a patch holding
+        the spines plotted beside it. Shape (n_rows,).
 
     Raises
     ------
@@ -1008,15 +1169,21 @@ def compute_events(
     duration = float(times[-1] - times[0])
     before = int(round(s.before_ms * fs / 1000))
     after = int(round(s.after_ms * fs / 1000))
-    events = [detect_events(y, fs, s.threshold_sd, s.gap_ms, 1) for y in signed]
+    found = [detect_events(y, fs, s.threshold_sd, s.gap_ms, 1) for y in signed]
+    split = [
+        split_rejected(e, times, None if rejected is None else rejected[k], s.gap_ms / 1000)
+        for k, e in enumerate(found)
+    ]
+    events, taken_out = [e for e, _ in split], [times[e] for _, e in split]
     starts, member = coincident_groups(events, max(int(round(s.coincidence_ms * fs / 1000)), 1))
     on = np.zeros((len(starts), n_rows), bool)
     for k, groups in enumerate(member):
         on[groups, k] = True
     spine = np.array([r == "spine" for r in roles], bool)
     shaft = np.array([r == "shaft" for r in roles], bool)
-    is_global = on[:, shaft].any(axis=1) & (on.sum(axis=1) >= s.global_rows)
-    is_local = (on.sum(axis=1) == 1) & on[:, spine].any(axis=1)
+    n_on = (on if counted is None else on[:, counted]).sum(axis=1)
+    is_global = on[:, shaft].any(axis=1) & (n_on >= s.global_rows)
+    is_local = (n_on == 1) & on[:, spine].any(axis=1)
     called = np.where(is_global, "global", np.where(is_local, "local", "other"))
     kinds = [called[groups] for groups in member]
     amplitudes = [event_amplitudes(y, e, before) for y, e in zip(signed, events)]
@@ -1061,11 +1228,7 @@ def compute_events(
         "local": np.concatenate([np.diff(at[k][kinds[k] == "local"]) * 1000 for k in spines] + [np.zeros(0)]),
         ALL_EVENTS: np.concatenate([np.diff(at[k]) * 1000 for k in range(n_rows)] + [np.zeros(0)]),
     }
-    pairs = []
-    if shafts.size and np.isfinite(positions[spines]).all() and np.isfinite(positions[shafts]).all():
-        for k in spines:
-            gaps = np.linalg.norm(positions[shafts] - positions[k], axis=1)
-            pairs.append((int(k), int(shafts[np.argmin(gaps)])))
+    pairs = pair_spines(spines.tolist(), shafts.tolist(), positions, partners)
     ratios, ratio_bins, xcorr = {}, {}, {}
     xcorr_lags = np.arange(-before, before + 1)
     for kind in EVENT_KINDS:
@@ -1120,6 +1283,7 @@ def compute_events(
         bin_amplitude=bin_amplitude,
         iei_ms=iei_ms,
         pairs=pairs,
+        rejected=taken_out,
         ratios=ratios,
         ratio_bins=ratio_bins,
         xcorr_lags_ms=xcorr_lags * 1000 / fs,

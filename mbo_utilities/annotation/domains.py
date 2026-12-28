@@ -7,7 +7,8 @@ lines move up to 7.6 um between scans that share a table), so a layout lists its
 scans. Block starts (``first_env``) and labels are per scan and sit at the top,
 with the trim: the seconds every reader leaves off the start of a scan
 (``trim_s`` for the file, ``scan_trim`` for a scan with its own), and the role
-the dashboard gives each of a scan's rows (``roles``: spine or shaft).
+the dashboard gives each of a scan's rows (``roles``: spine or shaft), the shaft
+picked for a spine (``pairs``) and the events taken out by hand (``rejected``).
 
 The file is ``<stem>.domains.json`` in the recording's ROI folder
 (:func:`~mbo_utilities.annotation.paths.roi_folder`), beside the data unless the
@@ -42,6 +43,8 @@ __all__ = [
     "trim_seconds",
     "trimmed_window",
     "write_membership",
+    "write_pair",
+    "write_rejected",
     "write_role",
     "write_roi_name",
     "write_trim",
@@ -83,7 +86,9 @@ class DomainFile:
     experiment's label list (None when never set), what changed at each
     block start, the seconds left off the start of every scan
     (``trim_s``) or of one (``scan_trim``), and each scan's row roles
-    (``roles``: scan -> row -> spine or shaft).
+    (``roles``: scan -> row -> spine or shaft), the shaft picked for a spine
+    (``pairs``: scan -> spine row -> shaft row) and the recording frames of
+    the events taken out by hand (``rejected``: scan -> row -> frames).
     """
 
     layouts: list[Layout] = field(default_factory=list)
@@ -93,6 +98,8 @@ class DomainFile:
     trim_s: float = 0.0
     scan_trim: dict[str, float] = field(default_factory=dict)
     roles: dict[str, dict[str, str]] = field(default_factory=dict)
+    pairs: dict[str, dict[str, str]] = field(default_factory=dict)
+    rejected: dict[str, dict[str, list[int]]] = field(default_factory=dict)
 
     def trim_of(self, scan) -> float:
         """Seconds left off the start of ``scan``: its own, else the file's."""
@@ -209,6 +216,10 @@ class DomainFile:
             out["scan_trim"] = dict(self.scan_trim)
         if self.roles:
             out["roles"] = {s: dict(v) for s, v in self.roles.items()}
+        if self.pairs:
+            out["pairs"] = {s: dict(v) for s, v in self.pairs.items()}
+        if self.rejected:
+            out["rejected"] = {s: {k: list(v) for k, v in r.items()} for s, r in self.rejected.items()}
         return out
 
     @classmethod
@@ -235,6 +246,8 @@ class DomainFile:
             float(doc.get("trim_s") or 0.0),
             scan_trim,
             {str(s): {str(k): str(v) for k, v in r.items()} for s, r in (doc.get("roles") or {}).items()},
+            {str(s): {str(k): str(v) for k, v in r.items()} for s, r in (doc.get("pairs") or {}).items()},
+            {str(s): {str(k): [int(i) for i in v] for k, v in r.items()} for s, r in (doc.get("rejected") or {}).items()},
         )
 
     @classmethod
@@ -311,14 +324,31 @@ def write_trim(fpath, seconds: float | None, unit=None, root=None) -> Path:
 
 def write_role(fpath, unit, row: str, role: str, root=None) -> Path:
     """Store ``row``'s role in ``unit`` (spine or shaft; empty takes it off) in ``fpath``'s domain file."""
+    return _write_row(fpath, unit, "roles", row, str(role), root)
+
+
+def write_pair(fpath, unit, spine: str, shaft: str, root=None) -> Path:
+    """Store the shaft row the ``spine`` row of ``unit`` is paired with (empty: the nearest) in ``fpath``'s domain file."""
+    return _write_row(fpath, unit, "pairs", spine, str(shaft), root)
+
+
+def write_rejected(fpath, unit, row: str, frames, root=None) -> Path:
+    """Store the recording frames of ``row``'s rejected events in ``unit`` (none: every event counts) in ``fpath``'s domain file."""
+    return _write_row(fpath, unit, "rejected", row, sorted({int(i) for i in frames}), root)
+
+
+def _write_row(fpath, unit, table: str, row: str, value, root) -> Path:
+    """Set ``row``'s entry in the domain file's ``table`` of ``unit``; an empty ``value`` takes it out."""
     found = find_domains(fpath, root)
     book = DomainFile() if found is None else DomainFile.read(found)
-    roles = book.roles.setdefault(scan_of(unit), {})
-    if role:
-        roles[str(row)] = str(role)
+    entries = getattr(book, table)
+    rows = entries.setdefault(scan_of(unit), {})
+    if value:
+        rows[str(row)] = value
     else:
-        roles.pop(str(row), None)
-    book.roles = {s: r for s, r in book.roles.items() if r}
+        rows.pop(str(row), None)
+    if not rows:
+        del entries[scan_of(unit)]
     return book.write(domains_path(fpath, root))
 
 

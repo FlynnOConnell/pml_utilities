@@ -67,6 +67,7 @@ __all__ = [
     "voxels_to_um",
     "image_overlays",
     "line_positions",
+    "frame_to_tissue",
 ]
 
 
@@ -96,6 +97,42 @@ def _far_end(seg) -> int:
     end of a patch's first side (corner 1 of 4, a ribbon's first long side).
     """
     return seg.shape[1] // 2 - 1 if _is_patch(seg) else -1
+
+
+def frame_to_tissue(outline, points, ny: int, nx: int) -> np.ndarray:
+    """Where pixels of a scanned line or patch sit in the space its outline is given in.
+
+    Row 0 of a patch lies on the outline's first long side and column 0 at that
+    side's start (recorded patches correlate with their reference
+    pictures at up to r = 0.97 this way round); a line has no width, so a pixel's row changes nothing.
+
+    Parameters
+    ----------
+    outline : np.ndarray
+        :func:`roi_outlines_um`'s, or the same points on an image. Shape (n_dims, N).
+    points : np.ndarray
+        ``(x, y)`` pixels, whole numbers at pixel centers. Shape (n_points, 2).
+    ny, nx : int
+        The line's or patch's own height and width in pixels, without padding.
+
+    Returns
+    -------
+    np.ndarray
+        Shape (n_points, n_dims).
+    """
+    outline, points = np.asarray(outline, float), np.asarray(points, float)
+    along, across = (points[:, 0] + 0.5) / nx, (points[:, 1] + 0.5) / ny
+    if not _is_patch(outline):
+        return _along(outline, along)
+    half = outline.shape[1] // 2
+    near, far = _along(outline[:, :half], along), _along(outline[:, half : 2 * half][:, ::-1], along)
+    return near + across[:, None] * (far - near)
+
+
+def _along(side: np.ndarray, share: np.ndarray) -> np.ndarray:
+    """The points at ``share`` of the length of the polyline ``side`` ``(n_dims, N)``, as ``(n_points, n_dims)``."""
+    at = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(side, axis=1), axis=0))])
+    return np.stack([np.interp(share * at[-1], at, axis) for axis in side], axis=1)
 
 
 def _viewport_of(unit) -> dict | None:

@@ -29,6 +29,7 @@ from mbo_utilities.dashboard import (
     compute_readouts,
     export_readouts,
 )
+from mbo_utilities.annotation.domains import write_rejected
 from mbo_utilities.gui.imgui.lines import line, vec4, vlines
 
 __all__ = ["KIND_RGB", "PAGES", "ReadoutsMixin", "run_readouts", "write_readouts"]
@@ -36,6 +37,8 @@ __all__ = ["KIND_RGB", "PAGES", "ReadoutsMixin", "run_readouts", "write_readouts
 PAGES = ("Traces", "Spectrum", "Correlation", "Triggered average", "Events", "Spine / shaft")
 SCALE_WIDTH = 60
 EVENT_RGB = (0.95, 0.85, 0.35)
+REJECTED_RGB = (0.45, 0.45, 0.45)
+CURSOR_RGB = (1.0, 1.0, 1.0)
 KIND_RGB = {kind: matplotlib.colors.to_rgb(color) for kind, color in KIND_COLORS.items()}
 SEM_ALPHA = 0.15
 TABLE_SHARE = 0.35  ## of the Events page the per-ROI table may take
@@ -43,15 +46,15 @@ TICK_PX = 10.0
 
 
 def run_readouts(
-    labels, results, fs, trigger, span, settings, motion, motion_filter, roles, positions, distances
+    labels, results, fs, trigger, span, settings, motion, motion_filter, roles, positions, distances, partners, rejected, counted
 ) -> Readouts:
     """Stack the rows' samples on a worker thread and measure them."""
     traces = np.stack([r.shown for r in results])
     readouts = compute_readouts(
-        labels, results[0].t, traces, fs, trigger, span, settings, motion, motion_filter
+        labels, results[0].t, traces, fs, trigger, span, settings, motion, motion_filter, rejected[trigger]
     )
     readouts.events = compute_events(
-        roles, results[0].t, traces, fs, span, settings, labels, positions, distances
+        roles, results[0].t, traces, fs, span, settings, labels, positions, distances, partners, rejected, counted
     )
     return readouts
 
@@ -86,7 +89,10 @@ class ReadoutsMixin:
         picked = self._picked_rows()
         _, *span = self._readout_span()
         trigger = self._trigger_row(picked)
-        roles = [self._role(r) for r in picked]
+        roles, partners = [self._role(r) for r in picked], self.row_partners(picked)
+        fs = float(picked[0].fs or 1.0)
+        drawn_on = {r.extra["drawn_on"] for r in picked if r.source == "drawn"}
+        rejected = [np.array(self.rejected.get(self.row_id(r), ()), float) / fs for r in picked]
         key = (
             self._view_key,
             tuple(r.key for r in picked),
@@ -95,7 +101,11 @@ class ReadoutsMixin:
             repr(self.readout),
             self.motion is None,
             tuple(roles),
+            tuple(partners),
+            tuple(tuple(times) for times in rejected),
+            tuple(r.name for r in picked),
             self.soma_tree is None,
+            len(self.soma_um),
         )
         if key == self._readouts_key:
             return
@@ -105,7 +115,7 @@ class ReadoutsMixin:
             run_readouts,
             [r.name for r in picked],
             [self._results[r.key] for r in picked],
-            float(picked[0].fs or 1.0),
+            fs,
             picked.index(trigger),
             tuple(span),
             copy.deepcopy(self.readout),
@@ -116,6 +126,9 @@ class ReadoutsMixin:
             roles,
             self.row_positions(picked),
             self.row_distances(picked),
+            partners,
+            rejected,
+            np.array(["line" not in (r.extra or {}) or r.extra["line"] not in drawn_on for r in picked], bool),
         )
         self._reading_rows = picked
 
@@ -233,9 +246,113 @@ class ReadoutsMixin:
             "The trigger row's own average is picked on its noise, so it runs high."
         )
 
+    def _event_times(self, row) -> tuple[np.ndarray, np.ndarray]:
+        """``(times, rejected)`` of every event found on ``row``, in time order."""
+        rows = self.readout_rows or []
+        k = next((k for k, r in enumerate(rows) if r.key == row.key), None)
+        if self.readouts is None or k is None:
+            return np.zeros(0), np.zeros(0, bool)
+        e = self.readouts.events
+        times = np.concatenate([e.times[k], e.rejected[k]])
+        out = np.r_[np.zeros(len(e.times[k]), bool), np.ones(len(e.rejected[k]), bool)]
+        order = np.argsort(times)
+        return times[order], out[order]
+
+    def _reviewed_row(self):
+        """The row whose events are stepped through: the last one clicked, else the trigger row; None with nothing plotted."""
+        picked = self._picked_rows()
+        if not picked:
+            return None
+        return next((r for r in picked if r.key == self.event_row), self._trigger_row(picked))
+
+    def step_event(self, step: int) -> None:
+        """Put the cursor on the reviewed row's next (1) or previous (-1) event."""
+        row = self._reviewed_row()
+        times = np.zeros(0) if row is None else self._event_times(row)[0]
+        if not times.size:
+            return
+        half = 0.5 / float(row.fs or 1.0)
+        at = self.x_view[0] if self.cursor is None else self.cursor
+        i = np.searchsorted(times, at + half) if step > 0 else np.searchsorted(times, at - half) - 1
+        self.cursor = float(times[int(np.clip(i, 0, times.size - 1))])
+        self._show_time(self.cursor)
+
+    def _event_at_cursor(self, row) -> tuple[int, np.ndarray, np.ndarray]:
+        """``(index, times, rejected)`` of the reviewed row's event under the cursor; the index is -1 with none there."""
+        times, out = self._event_times(row)
+        if self.cursor is None or not times.size:
+            return -1, times, out
+        i = int(np.argmin(np.abs(times - self.cursor)))
+        return (i if abs(times[i] - self.cursor) <= 0.5 / float(row.fs or 1.0) else -1), times, out
+
+    def reject_event(self) -> None:
+        """Take the event under the cursor out of every count and average, or put it back, and save it in the domain file."""
+        row = self._reviewed_row()
+        i, times, out = (-1, None, None) if row is None else self._event_at_cursor(row)
+        if i < 0:
+            return
+        fs, name = float(row.fs or 1.0), self.row_id(row)
+        frames = self.rejected.get(name, [])
+        if out[i]:
+            frames = [f for f in frames if abs(f / fs - times[i]) > self.readout.gap_ms / 1000]
+        else:
+            frames = sorted({*frames, round(times[i] * fs)})
+        write_rejected(self.path, self.unit, name, frames)
+        self.rejected[name] = frames
+
+    def _event_keys(self) -> None:
+        for key, step in ((imgui.Key.n, 1), (imgui.Key.b, -1)):
+            if imgui.is_key_pressed(key):
+                self.show_events = True
+                self.step_event(step)
+        if imgui.is_key_pressed(imgui.Key.x, False):
+            self.write(self.reject_event)
+        if self.cursor is None or not self.rows:
+            return
+        frame = 1.0 / float(self.rows[0].fs or 1.0)
+        for key, step in ((imgui.Key.right_arrow, frame), (imgui.Key.left_arrow, -frame)):
+            if imgui.is_key_pressed(key):
+                self.cursor = min(max(self.cursor + step, self.duration[0]), self.duration[1])
+                self._show_time(self.cursor)
+
+    def _draw_event_review(self) -> None:
+        """Steps through the events of one row and rejects those that are not real."""
+        imgui.same_line()
+        _, self.show_events = imgui.checkbox("events", self.show_events)
+        imgui.set_item_tooltip("Mark each row's events, past the threshold in Read-outs.")
+        row = self._reviewed_row()
+        if not self.show_events or row is None:
+            return
+        i, times, out = self._event_at_cursor(row)
+        imgui.begin_disabled(not times.size)
+        for label, step, tip in (("<##event", -1, "Previous event (b)"), (">##event", 1, "Next event (n)")):
+            imgui.same_line()
+            if imgui.button(label):
+                self.step_event(step)
+            imgui.set_item_tooltip(tip)
+        imgui.end_disabled()
+        imgui.begin_disabled(i < 0)
+        imgui.same_line()
+        if imgui.button("Accept (x)" if i >= 0 and out[i] else "Reject (x)"):
+            self.write(self.reject_event)
+        imgui.end_disabled()
+        imgui.set_item_tooltip("A rejected event counts in no rate, average or pair. Saved with the recording.")
+        imgui.same_line()
+        where = f"{i + 1} of {times.size}" if i >= 0 else f"{times.size} events"
+        imgui.text_disabled(f"{row.name}: {where}" + (f", {out.sum()} rejected" if out.any() else ""))
+
+    def _draw_cursor(self, row) -> None:
+        """The cursor on one trace; a click there moves it, and picks the row whose events are stepped through."""
+        if implot.is_plot_hovered() and imgui.is_mouse_released(0) and not self._dragged():
+            t = implot.get_plot_mouse_pos().x
+            self.cursor = min(max(t, self.duration[0]), self.duration[1])
+            self.event_row = row.key
+        if self.cursor is not None:
+            vlines("##cursor", np.array([self.cursor]), CURSOR_RGB, legend=False)
+
     def _draw_event_marks(self, row, x0: float, x1: float) -> None:
-        """Events in the time on screen: each row's local and global ones once
-        any row has a role, else the trigger row's.
+        """Events in the time on screen, rejected ones in grey: each row's local
+        and global ones once any row has a role, else the reviewed row's.
         """
         r = self.readouts
         if not self.show_events or r is None or self.readout_rows is None:
@@ -247,10 +364,10 @@ class ReadoutsMixin:
             top = implot.get_plot_pos().y
             draw = implot.get_plot_draw_list()
             implot.push_plot_clip_rect()
-            for kind in EVENT_KINDS:
-                times = e.times[k][e.kinds[k] == kind]
+            marked = [(e.times[k][e.kinds[k] == kind], KIND_RGB[kind]) for kind in EVENT_KINDS]
+            for times, mark in (*marked, (e.rejected[k], REJECTED_RGB)):
                 first, last = np.searchsorted(times, (x0, x1))
-                color = imgui.get_color_u32(vec4(KIND_RGB[kind]))
+                color = imgui.get_color_u32(vec4(mark))
                 for t in times[first:last]:
                     x = implot.plot_to_pixels(float(t), 0.0).x
                     draw.add_line(imgui.ImVec2(x, top), imgui.ImVec2(x, top + TICK_PX), color, 1.5)
@@ -265,11 +382,14 @@ class ReadoutsMixin:
                 f"SNR {e.snr[k]:.1f}, SD {e.sigma[k]:.3g}",
             )
             return
-        if row.key != keys[r.trigger]:
+        reviewed = self._reviewed_row()
+        if reviewed is None or row.key != reviewed.key:
             return
-        first, last = np.searchsorted(r.event_times, (x0, x1))
-        if last > first:
-            vlines("##events", r.event_times[first:last], EVENT_RGB, legend=False)
+        times, out = self._event_times(row)
+        for name, shown, mark in (("##events", times[~out], EVENT_RGB), ("##rejected", times[out], REJECTED_RGB)):
+            first, last = np.searchsorted(shown, (x0, x1))
+            if last > first:
+                vlines(name, shown[first:last], mark, legend=False)
 
     def _event_rows(self, e: EventStats, kind: str) -> list[int]:
         """The rows with events of ``kind``, in plotting order."""
@@ -395,14 +515,15 @@ class ReadoutsMixin:
         imgui.text(fp)
 
     def _draw_spine_shaft(self, r: Readouts) -> None:
-        """Each spine and its nearest shaft: their height ratio by kind and over time, the share of each spine's events by kind, the two traces' correlation by lag, and the spines' synchrony against distance."""
+        """Each spine and its shaft: their height ratio by kind and over time, the share of each spine's events by kind, the two traces' correlation by lag, and the spines' synchrony against distance."""
         e = r.events
         if not e.pairs:
-            imgui.text_disabled("Give rows spine and shaft roles in the ROI table to pair each spine with its nearest shaft.")
+            imgui.text_disabled("Plot a spine and a shaft to pair them. 1 and 2 over an ROI, on a picture or in the table, make it one.")
             return
+        self._draw_pair_picker()
         avail = imgui.get_content_region_avail()
         spacing = imgui.get_style().item_spacing.x
-        height = (avail.y - imgui.get_text_line_height_with_spacing()) / 2
+        height = (avail.y - imgui.get_text_line_height_with_spacing()) / 2 - imgui.get_style().item_spacing.y
         width = (avail.x - spacing) / 2
         fit = implot.AxisFlags_.auto_fit
         names = [f"{e.labels[k]} / {e.labels[j]}" for k, j in e.pairs]
@@ -473,9 +594,28 @@ class ReadoutsMixin:
             implot.plot_scatter("##sync", distance, share, implot.Spec(marker_fill_color=vec4(KIND_RGB["local"])))
             implot.end_plot()
         imgui.text_disabled(
-            f"{len(e.pairs)} spines, each with its nearest shaft; ratio of mean heights; correlation within the "
+            f"{len(e.pairs)} spines, each with its shaft; ratio of mean heights; correlation within the "
             "average's window of each event; synchrony: share of two spines' events that are not global within the coincidence window"
         )
+
+    def _draw_pair_picker(self) -> None:
+        """A button over the plots that lists each plotted spine with the shaft it is measured against."""
+        if imgui.small_button("pairs"):
+            imgui.open_popup("##pairs")
+        imgui.set_item_tooltip("Pick the shaft each spine is measured against; the nearest one unless picked.")
+        if not imgui.begin_popup("##pairs"):
+            return
+        picked = self._picked_rows()
+        shafts = [r for r in picked if self._role(r) == "shaft"]
+        ids = [self.row_id(r) for r in shafts]
+        for spine in (r for r in picked if self._role(r) == "spine"):
+            now = self.pairs.get(self.row_id(spine), "")
+            changed, i = imgui.combo(
+                f"{spine.name}##{spine.key}", ids.index(now) + 1 if now in ids else 0, ["nearest", *(r.name for r in shafts)]
+            )
+            if changed:
+                self.write(self.set_pair, spine, shafts[i - 1] if i else None)
+        imgui.end_popup()
 
     def _draw_readout_settings(self) -> None:
         s = self.readout

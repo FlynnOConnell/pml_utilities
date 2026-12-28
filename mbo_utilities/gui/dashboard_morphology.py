@@ -27,7 +27,7 @@ from mbo_utilities.analysis.mesc_placement import StackPlacement
 from mbo_utilities.annotation.neurite_trace import TRACE_SUFFIX, read_trace
 from mbo_utilities.annotation.paths import ROIS_SUFFIX, labels_path, saved_file, unit_tag
 from mbo_utilities.arrays.mesc import MescArray
-from mbo_utilities.arrays.mesc_geometry import viewport_geometry, zstack_voxel_um
+from mbo_utilities.arrays.mesc_geometry import frame_to_tissue, viewport_geometry, zstack_voxel_um
 from mbo_utilities.dashboard import (
     DOMAIN_SOURCE,
     FigureOutline,
@@ -102,7 +102,7 @@ def trace_stack(image: ReferenceImage, channel: int):
     return neurite_tracing.trace_volume(volume=np.asarray(stack[0, channel], np.float32), voxel_um=voxel_um, channel=channel)
 
 
-def route_stack(image: ReferenceImage, channel: int, soma: tuple) -> dict:
+def route_stack(image: ReferenceImage, channel: int, soma: tuple, records: list) -> dict:
     """Route from the soma to each ROI through one channel of a placed Z-stack's ridge filter, on a thread."""
     from mbo_utilities.analysis import neurite_tracing
 
@@ -110,7 +110,7 @@ def route_stack(image: ReferenceImage, channel: int, soma: tuple) -> dict:
     voxel_um = zstack_voxel_um(stack.filenames[0], stack.unit_key, stack.shape[-3:])
     channel = min(channel, stack.shape[1] - 1)
     ridge = neurite_tracing.ridge_volume(volume=np.asarray(stack[0, channel], np.float32))
-    return soma_distance.ridge_routes(ridge=ridge, voxel_um=voxel_um, soma=soma, records=image.records)
+    return soma_distance.ridge_routes(ridge=ridge, voxel_um=voxel_um, soma=soma, records=records)
 
 
 def load_stacks(
@@ -271,6 +271,7 @@ class MorphologyMixin:
             [image.key for image in images],
             dict(self.morph_domains),
             self._soma_traced[0],
+            [r["roi"] for r in self._records(images[0])] if images else [],
         )
         if seen == self._soma_seen:
             return
@@ -300,12 +301,13 @@ class MorphologyMixin:
                 return
             trace = dataclasses.replace(trace, soma=soma)
             self.soma_note = "soma distances are of an automatic trace, not checked"
-        route_key = (image.key, self.channel, tuple(trace.soma))
+        records = self._records(image)
+        route_key = (image.key, self.channel, tuple(trace.soma), tuple(r["roi"] for r in records))
         if route_key != self._route_key:
             self._route_key, self.route_um = route_key, {}
-            self._route_job = (route_key, self._morpher.submit(route_stack, image, self.channel, trace.soma))
+            self._route_job = (route_key, self._morpher.submit(route_stack, image, self.channel, trace.soma, records))
         tree = soma_distance.soma_tree(trace=trace)
-        found = soma_distance.rois_on_cell(tree=tree, voxel_um=trace.voxel_um, records=image.records)
+        found = soma_distance.rois_on_cell(tree=tree, voxel_um=trace.voxel_um, records=records)
         ## (distance from the soma, gap to the tree, point of the tree)
         self.soma_um = {roi: (float(tree.along_um[row]), gap, row) for roi, (row, gap) in found.items()}
         self.soma_tree = tree
@@ -352,6 +354,30 @@ class MorphologyMixin:
             )
         return self._morph_textures[self._morph_on]
 
+    def _records(self, image: ReferenceImage) -> list[dict]:
+        """``image.records``, then the drawn ROIs on the lines and patches it holds, known by their row's key."""
+        if self._scan_arr is None:
+            return image.records
+        held = {r["roi"]: r for r in image.records}
+        extents = self._scan_arr.metadata.get("mesc_roi_extents") or []
+        out = list(image.records)
+        for row in self.rows:
+            on = held.get(row.extra["drawn_on"]) if row.source == "drawn" and "polygon" in row.extra else None
+            if on is None:
+                continue
+            z = row.extra["drawn_on"]
+            ny, nx = (extents[z]["height"], extents[z]["width"]) if z < len(extents) else self._scan_arr.shape[-2:]
+            ## NOTE: a patch's outline comes back to its first point
+            outline = np.asarray(on["pixels"], float)[: -1 if on["kind"] == "patch" else None].T
+            corners = [*row.extra["polygon"], row.extra["polygon"][0]]
+            out.append({"roi": row.key, "kind": "drawn", "pixels": frame_to_tissue(outline, corners, ny, nx), "color": None, "slice": on["slice"]})
+        return out
+
+    def _record_row(self, record: dict):
+        if record["kind"] == "drawn":
+            return next((r for r in self.rows if r.key == record["roi"]), None)
+        return self._roi_rows().get(record["roi"])
+
     def _roi_rows(self) -> dict:
         """``{line: row}`` of the unit's own lines or patches."""
         return {r.extra["line"]: r for r in self.rows if "line" in (r.extra or {})}
@@ -368,7 +394,7 @@ class MorphologyMixin:
         }
         return owners | {
             line: r for line, r in self._roi_rows().items() if r.key in self.picked
-        }
+        } | {r.key: r for r in self._picked_rows() if r.source == "drawn"}
 
     def _toggle_row(self, row) -> None:
         self.picked = (
@@ -378,11 +404,11 @@ class MorphologyMixin:
         )
 
     def _roi_at(self, image: ReferenceImage) -> dict | None:
-        """The record of the line or patch within ``PICK_PIXELS`` of the mouse."""
+        """The record of the line, patch or drawn ROI within ``PICK_PIXELS`` of the mouse."""
         mouse = imgui.get_mouse_pos()
         point = np.array([mouse.x, mouse.y])
         best, reach = None, PICK_PIXELS
-        for record in image.records:
+        for record in self._records(image):
             pixels = [
                 implot.plot_to_pixels(float(x), float(y)) for x, y in record["pixels"]
             ]
@@ -393,9 +419,9 @@ class MorphologyMixin:
 
     def _draw_outlines(self, image: ReferenceImage) -> None:
         """Unpicked ROIs in grey, then the picked ones and the picked domains' over them in their rows' colours."""
-        rows = self._line_owners()
+        rows, records = self._line_owners(), self._records(image)
         for picked in (False, True):
-            for record in image.records:
+            for record in records:
                 row = rows.get(record["roi"])
                 if (row is not None) != picked:
                     continue
@@ -404,14 +430,22 @@ class MorphologyMixin:
                     f"##roi{record['roi']}",
                     y,
                     x=col,
-                    color=self._row_rgb(row) if picked else UNPICKED_RGB,
+                    color=self._picture_rgb(record, row),
                     weight=PICKED_WEIGHT if picked else UNPICKED_WEIGHT,
                     legend=False,
                 )
-        for record in image.records:
+        for record in records:
             if record["roi"] in self.hovered_lines:
                 col, y = record["pixels"].T
                 line(f"##hover{record['roi']}", y, x=col, color=BAR_RGB, weight=PICKED_WEIGHT, legend=False)
+
+    def _picture_rgb(self, record: dict, owner) -> tuple:
+        """An outline's colour: its role's when it has one and roles are shown, else its picked row's, else grey."""
+        row = self._record_row(record)
+        role_row = row if row is not None and self._role(row) else owner
+        if self.color_by_role and role_row is not None and self._role(role_row):
+            return self._outline_rgb(role_row)
+        return UNPICKED_RGB if owner is None else self._row_rgb(owner)
 
     def _draw_scale_bar(self, scale: float) -> None:
         limits = implot.get_plot_limits()
@@ -435,7 +469,9 @@ class MorphologyMixin:
         implot.pop_style_color()
 
     def _hover_text(self, record: dict) -> str:
-        row = self._roi_rows().get(record["roi"])
+        row = self._record_row(record)
+        if record["kind"] == "drawn":
+            return self._row_text(row)
         parts = [row.name if row is not None else f"ROI {record['roi']}"]
         groups = [g.name for g in self._groups() if record["roi"] in g.extra["lines"]]
         if groups:
@@ -447,6 +483,8 @@ class MorphologyMixin:
         extra = {} if row is None else row.extra or {}
         if "length_um" in extra:
             parts.append(f"{extra['length_um']:.1f} um")
+        if row is not None and self._role(row):
+            parts.append(self._role(row))
         return ", ".join(parts)
 
     def _morph_caption(self, image: ReferenceImage) -> str:
@@ -540,9 +578,11 @@ class MorphologyMixin:
                     if record is not None:
                         self._hovering.add(record["roi"])
                         imgui.set_tooltip(self._hover_text(record))
-                        row = self._roi_rows().get(record["roi"])
-                        if imgui.is_mouse_clicked(0) and row is not None:
-                            self._toggle_row(row)
+                        row = self._record_row(record)
+                        if row is not None:
+                            self._hovered_next = row.key
+                            if imgui.is_mouse_clicked(0):
+                                self._toggle_row(row)
                 limits = implot.get_plot_limits()
                 self.morph_view = (
                     limits.x.min,
@@ -561,7 +601,7 @@ class MorphologyMixin:
         image = self.morph_images[self.morph_key]
         rows = self._line_owners()
         outlines, owners, named = [], [], set()
-        for r in image.records:
+        for r in self._records(image):
             if r["roi"] not in colors or r["roi"] not in rows:
                 continue
             row = rows[r["roi"]]
