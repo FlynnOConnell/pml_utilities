@@ -73,6 +73,7 @@ class ScanMixin:
         self._menu_row = None
         self._menu_name = ""
         self.scan_note = ""
+        self.scan_rect = (0.0, 0.0, 0.0, 0.0)  ## x, y, width and height of the panel's plot in the window
         if self.path is not None and self.unit is not None:
             self._scan_job = ("arr", self._viewer.submit(open_scan, self.path, self.unit, self.registered))
 
@@ -216,14 +217,20 @@ class ScanMixin:
             flags |= implot.Flags_.equal
         hovered = None
         with plot_style():
+            ## NOTE: while drawing, a drag places corners and a quick second click must not fit the axes
+            buttons = implot.get_input_map()
+            pan, fit = buttons.pan, buttons.fit
+            if self.scan_points is not None:
+                buttons.pan = buttons.fit = imgui.MouseButton_.middle.value
             if implot.begin_plot("##scan", size, flags):
                 axis = implot.AxisFlags_.no_decorations
-                if self.scan_points is not None and not self._scan_fit:
-                    ## NOTE: a drag places corners and a quick second click would fit the axes
-                    axis |= implot.AxisFlags_.lock
                 implot.setup_axes("", "", axis, axis)
                 if self._scan_fit:
-                    implot.setup_axes_limits(0, width, 0, height, implot.Cond_.always)
+                    ## NOTE: with equal axes implot would cut the longer side to the panel's shape
+                    room = imgui.get_content_region_avail().x / max(size.y, 1.0)
+                    pad_x = max(height * room - width, 0) / 2 if height >= MIN_EQUAL_ROWS else 0
+                    pad_y = max(width / room - height, 0) / 2 if height >= MIN_EQUAL_ROWS else 0
+                    implot.setup_axes_limits(-pad_x, width + pad_x, -pad_y, height + pad_y, implot.Cond_.always)
                     self._scan_fit = False
                 ## NOTE: uv (0, 0) lands on the plot's top left; rows grow with +y as on the Image panel
                 implot.plot_image(
@@ -243,7 +250,9 @@ class ScanMixin:
                         hovered = self._drawn_at(mouse.x, mouse.y)
                 self._draw_drawn(hovered)
                 self._draw_corners()
+                self.scan_rect = (*implot.get_plot_pos(), *implot.get_plot_size())
                 implot.end_plot()
+            buttons.pan, buttons.fit = pan, fit
         if hovered is not None:
             self._hovering.add(hovered.key)
             self._hovered_next = hovered.key
@@ -259,7 +268,7 @@ class ScanMixin:
         if self.scan_note:
             return self.scan_note
         if self.scan_points is not None:
-            return "click corners or trace; enter or the first corner closes, backspace removes one"
+            return "enter or the first corner closes it"
         n = len(self._drawn_here())
         text = f"{n} drawn"
         if self._scan_shown[0] == "movie":

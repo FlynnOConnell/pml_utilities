@@ -274,6 +274,7 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin, ScanMixin):
         self._hovered_next: tuple | None = None
         self.color_by_role = True
         self.show_scan = False
+        self._pictures_shown = False  ## the served window's right column was there last frame
         self.scan_movie = False
         self.scan_average_ms = 50.0
         self.scan_role = ROLES[0]
@@ -2001,10 +2002,13 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin, ScanMixin):
             if shown and self.rows
         ]
         room = imgui.get_content_region_avail()
-        if pictures:
-            imgui.begin_child("plots", imgui.ImVec2(room.x * (1 - PICTURES_RATIO), 0), imgui.ChildFlags_.resize_x)
-        else:
-            imgui.begin_child("plots_alone")
+        ## NOTE: one child whether or not there are pictures: implot keeps a plot's time axis under its window
+        width = room.x * (1 - PICTURES_RATIO) if pictures else room.x
+        if bool(pictures) != self._pictures_shown:
+            ## NOTE: a child that can be resized otherwise keeps the size it had
+            self._pictures_shown = bool(pictures)
+            imgui.set_next_window_size(imgui.ImVec2(width, room.y))
+        imgui.begin_child("plots", imgui.ImVec2(width, 0), imgui.ChildFlags_.resize_x if pictures else imgui.ChildFlags_.none)
         self._draw_center()
         imgui.end_child()
         for i, (label, draw) in enumerate(pictures):

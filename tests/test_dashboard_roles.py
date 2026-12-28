@@ -147,6 +147,8 @@ def test_the_window_draws_marks_pairs_and_rejects(patches):
     for role, x in (("spine", 0), ("shaft", 4)):
         app.start_drawing()
         app.scan_role = role
+        settle(app, canvas)
+        assert app.scan_rect[0] + app.scan_rect[2] <= 1200 and app.scan_rect[2] > 200
         app.write(app.add_roi, square(x, 1, 3))
         settle(app, canvas)
         assert not app.error
