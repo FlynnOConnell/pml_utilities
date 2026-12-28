@@ -81,7 +81,7 @@ def test_find_domains_prefers_the_roi_folder_file(tmp_path):
     assert find_domains(mesc) == mesc.parent / "x_processed" / "x.domains.json"
     root = tmp_path / "rois"
     assert domains_path(mesc, root).parent.parent == root
-    assert find_domains(mesc, root) == mesc.parent / "domains.json"
+    assert find_domains(mesc, root) == mesc.parent / "x_processed" / "x.domains.json"
 
 
 def test_domain_means_weigh_lines_by_their_pixels():

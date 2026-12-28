@@ -989,15 +989,15 @@ def results_dir_of(path) -> Path | None:
 
 def vnoiser_run_for_mesc(mesc_path) -> Path | None:
     """The vnoiser pipeline's latest output for a line scan: the newest results
-    file made from it in its output folder's ``vnoiser``, else beside it, else a ``PF`` folder of pickles
+    file made from it in its output folder's ``vnoiser`` (the picked one, then the one beside it), else beside it, else a ``PF`` folder of pickles
     beside it or one folder up (the ``<expt>/<expt>/<expt>.mesc`` layout keeps
     ``<expt>/PF``); None when there is none. Another recording's run in the
     same folder is never this one's.
     """
-    from mbo_utilities.annotation.paths import roi_folder
+    from mbo_utilities.annotation.paths import folder_beside, roi_folder
 
     mesc_path = Path(mesc_path)
-    for folder in (roi_folder(mesc_path) / "vnoiser", mesc_path.parent):
+    for folder in (roi_folder(mesc_path) / "vnoiser", folder_beside(mesc_path) / "vnoiser", mesc_path.parent):
         found = newest_results(folder, "vnoiser", source=mesc_path)
         if found is not None:
             return found
