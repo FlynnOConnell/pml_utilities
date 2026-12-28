@@ -198,6 +198,8 @@ def test_measure_mean_factorized_single_read():
     if not (_importable("masknmf") and _importable("torch")):
         pytest.skip("masknmf/torch not importable")
     pmd = _toy_pmd()
+    if not hasattr(pmd, "getitem_tensor"):
+        pytest.skip("this masknmf's CompressionArray has no getitem_tensor")
     assert _factorized(pmd) and not _factorized(pmd[:])
     mask = _disc(6, 5, 3, shape=pmd.shape[1:])
     np.testing.assert_allclose(
