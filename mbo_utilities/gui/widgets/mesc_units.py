@@ -45,6 +45,7 @@ from mbo_utilities.annotation.domains import (
 )
 from mbo_utilities.arrays.mesc import MescArray
 from mbo_utilities.gui._availability import HAS_MASKNMF, HAS_SKAN, HAS_VNOISER
+from mbo_utilities.gui._files import SERVED
 from mbo_utilities.gui._imgui_helpers import (
     button_width,
     same_line_if_fits,
@@ -680,27 +681,28 @@ class MescTabWidget(Widget):
                 if imgui.button("Registration##mesc_registration") and not split:
                     open_registration(self.parent)
                 set_tooltip(f"Register {unit_name} with masknmf (rigid shifts).", show_mark=False)
-            same_line_if_fits(button_width("Dashboard"))
-            if imgui.button("Dashboard##mesc_dashboard"):
-                from mbo_utilities.gui.dashboard_app import launch_dashboard
+            if not SERVED:
+                same_line_if_fits(button_width("Dashboard"))
+                if imgui.button("Dashboard##mesc_dashboard"):
+                    from mbo_utilities.gui.dashboard_app import launch_dashboard
 
-                # the dashboard reads drawn ROIs from the rois zarr, so the ones on screen are saved first
-                drawn = getattr(self.parent, "manual_roi", None)
-                if drawn is not None and drawn.n_rois:
-                    drawn.save()
-                # its module brings hello_imgui; the window is its own process
-                launch_dashboard(
-                    mesc.filenames[0],
-                    owner or mesc.unit_key,
-                    registered=getattr(self.parent, "registered", False),
+                    # the dashboard reads drawn ROIs from the rois zarr, so the ones on screen are saved first
+                    drawn = getattr(self.parent, "manual_roi", None)
+                    if drawn is not None and drawn.n_rois:
+                        drawn.save()
+                    # its module brings hello_imgui; the window is its own process
+                    launch_dashboard(
+                        mesc.filenames[0],
+                        owner or mesc.unit_key,
+                        registered=getattr(self.parent, "registered", False),
+                    )
+                set_tooltip(
+                    f"Open {unit_name}'s ROI traces in the dashboard window (`mbo dashboard`).",
+                    show_mark=False,
                 )
-            set_tooltip(
-                f"Open {unit_name}'s ROI traces in the dashboard window (`mbo dashboard`).",
-                show_mark=False,
-            )
             if self._curation is None or self._curation[0] != str(path):
                 self._curation = (str(path), vnoiser_run_for_mesc(path))
-            if HAS_VNOISER and self._curation[1] is not None:
+            if HAS_VNOISER and not SERVED and self._curation[1] is not None:
                 same_line_if_fits(button_width("Curation"))
                 if imgui.button("Curation##mesc_curate"):
                     from mbo_utilities.gui.curation_viewer import launch_curation_window
@@ -711,7 +713,7 @@ class MescTabWidget(Widget):
                     f"Open {self._curation[1].name} in the curation window (`mbo curate`).",
                     show_mark=False,
                 )
-            if self._curation[1] is not None:
+            if not SERVED and self._curation[1] is not None:
                 same_line_if_fits(button_width("Spike average"))
                 if imgui.button("Spike average##mesc_spike_average"):
                     self._spike_average(self._curation[1], mesc)
@@ -724,7 +726,7 @@ class MescTabWidget(Widget):
             if self._stacks is None or self._stacks[0] != (str(path), *added):
                 self._stacks = ((str(path), *added), stack_units(path, added))
             stacks = self._stacks[1]
-            if HAS_SKAN and stacks:
+            if HAS_SKAN and not SERVED and stacks:
                 on_screen = by_key[mesc.unit_key].get("kind") == "zstack"
                 # the scan whose lines or patches the annotator draws on the stack
                 scan = owner or mesc.unit_key

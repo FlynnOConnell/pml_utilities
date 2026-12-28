@@ -318,7 +318,7 @@ def test_run_submits_the_scan_roi_and_channel_on_screen(uneven_mesc, monkeypatch
     assert (
         args["settings"]["traces"]["invert"] is False and not args["invert_deflection"]
     )
-    assert args["output_dir"] == str(uneven_mesc.parent)
+    assert args["output_dir"] == str(uneven_mesc.parent / f"{uneven_mesc.stem}_processed" / "vnoiser")
     assert widget._last_status.startswith("Started (PID 4242)")
 
 
@@ -391,4 +391,4 @@ def test_the_mesc_tab_offers_the_button(roi_mesc):
     finally:
         imgui.button = REAL_BUTTON
         arr.close()
-    assert "vnoiser on MUnit_5" in BUTTONS
+    assert "vnoiser" in BUTTONS

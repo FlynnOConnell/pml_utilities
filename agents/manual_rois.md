@@ -314,8 +314,9 @@ re-exported from `gui/manual_roi` and listed in its `__all__`.
   file at the top (the domain file, `vnoiser/`), what belongs to one recording of a file
   holding several in `<tag>/` (`unit_tag`: its rois zarr, registration files, dashboard
   `figures/`, and a pipeline's default folder `<pipeline>/`, `pipelines._base.default_output_dir`).
-  A reader also finds a file written beside the data before this (`saved_file`); nothing is
-  written there. No caller passes the folder preference down: `roi_folder` reads it.
+  With a folder picked, a reader still finds files in `<stem>_processed/` and older ones flat
+  beside the data (`saved_file`); nothing is written there. No caller passes the folder
+  preference down: `roi_folder` reads it.
   Both options live in `preferences`, set from the ROIs tab's OVERLAY > on disk row. Tints live for the session. Ctrl+z is a stack
   of store snapshots (`_push_undo` before every add, delete, mark and deselect;
   `undo` restores the store in place, `RoiLabelStore.restore`, one `restore` event).

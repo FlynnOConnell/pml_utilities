@@ -229,13 +229,13 @@ class SpikeSource:
         movies = {"movie": movie}
         if isinstance(base, MasknmfRunArray):
             movies = {"registered": movie}
-            results = run_results(base.run_folder)
-            with h5py.File(results, "r") as f:
+            path_results = run_results(base.run_folder)
+            with h5py.File(path_results, "r") as f:
                 compressed = "CompressionArray" in f
             if compressed:
                 import masknmf
 
-                movies["compressed"] = masknmf.CompressionArray.from_hdf5(results)
+                movies["compressed"] = masknmf.CompressionArray.from_hdf5(path_results)
 
         spikes = {}
         if len(found.events.get(roi, ())):

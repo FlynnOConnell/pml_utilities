@@ -137,9 +137,9 @@ class ProcessInfo:
                         f"PID {self.pid} is_alive check failed. OpenProcess err={err}"
                     )
                 return False
-            os.kill(self.pid, 0)
-            return True
-        except (OSError, ProcessLookupError):
+            # a worker that ended stays a zombie until this process reaps it
+            return psutil.Process(self.pid).status() != psutil.STATUS_ZOMBIE
+        except (OSError, psutil.NoSuchProcess):
             return False
 
     def kill(self) -> bool:

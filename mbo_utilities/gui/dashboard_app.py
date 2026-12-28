@@ -32,6 +32,7 @@ import sys
 import time
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import asdict, dataclass, replace
+from functools import partial
 from pathlib import Path
 
 import matplotlib.colors
@@ -92,6 +93,7 @@ from mbo_utilities.gui.imgui.lines import (
     subplots,
     vec4,
 )
+from mbo_utilities.gui.imgui.rgba_texture import RgbaTexture
 from mbo_utilities.gui.launch import launch_window
 from mbo_utilities.analysis.soma_distance import MAX_GAP_UM, along_between
 from mbo_utilities.annotation.paths import roi_folder, unit_tag
@@ -217,6 +219,10 @@ def write_exports(jobs: list[tuple]) -> str:
 class DashboardApp(MorphologyMixin, ReadoutsMixin):
     """One window's state: the file, the unit and its rows, how they are
     shown, the windows and the export settings.
+
+    ``served`` draws it with :meth:`draw_page` on a canvas a browser shows:
+    fixed panels in place of docks, and nothing that opens on this machine's
+    own screen (file dialogs, the export folder).
     """
 
     def __init__(
@@ -226,8 +232,13 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         channel: int = 0,
         registered: bool = False,
         summary: bool = False,
+        served: bool = False,
     ):
         _setup.setup_imgui()
+        self.served = bool(served)
+        self._side = True  ## the served window's left column
+        self._preview_texture = None
+        self.make_texture = hello_imgui.create_texture_gpu_from_rgba_data
         self.path: Path | None = None
         self.units: list[dict] = []
         self.unit = unit
@@ -437,6 +448,14 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
             )
         )
         self.block = self._block_line()
+
+    def write(self, function, *args, **kwargs) -> None:
+        """Call ``function``, which saves to the unit's ROI folder; the status line shows a refused save."""
+        self.error = ""
+        try:
+            function(*args, **kwargs)
+        except OSError as error:
+            self.error = f"save failed: {error}"
 
     def set_trim(self, seconds: float, every_unit: bool = False) -> None:
         """Store the seconds left off the start of this unit, or of every unit
@@ -658,6 +677,8 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         return bool(shown)
 
     def side_shown(self) -> bool:
+        if self.served:
+            return self._side
         docking = hello_imgui.get_runner_params().docking_params
         return any(docking.dockable_window_of_name(p).is_visible for p in SIDE_PANELS)
 
@@ -665,6 +686,9 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         """Collapse the ROIs and Settings panels so the plots take the whole
         window, or bring them back to where they were docked.
         """
+        if self.served:
+            self._side = shown
+            return
         docking = hello_imgui.get_runner_params().docking_params
         for label in SIDE_PANELS:
             docking.dockable_window_of_name(label).is_visible = shown
@@ -672,12 +696,15 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
     def _draw_view_menu(self) -> None:
         if not imgui.begin_menu("View"):
             return
+        _, self.show_image = imgui.menu_item(PANEL_IMAGE, "m", self.show_image)
+        _, self.show_preview = imgui.menu_item(PANEL_PREVIEW, "", self.show_preview)
+        if self.served:
+            imgui.end_menu()
+            return
         docking = hello_imgui.get_runner_params().docking_params
         for label in DOCKED_PANELS:
             window = docking.dockable_window_of_name(label)
             _, window.is_visible = imgui.menu_item(label, "", window.is_visible)
-        _, self.show_image = imgui.menu_item(PANEL_IMAGE, "m", self.show_image)
-        _, self.show_preview = imgui.menu_item(PANEL_PREVIEW, "", self.show_preview)
         imgui.separator()
         if imgui.menu_item("Restore default layout", "", False)[0]:
             docking.layout_reset = True
@@ -803,7 +830,6 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
 
     def _draw_settings(self) -> None:
         if not self.rows:
-            imgui.text_disabled("no unit open")
             return
         if not imgui.begin_tab_bar("##settings"):
             return
@@ -877,6 +903,7 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
                         self._role(row),
                     ]
                 )
+        self.status = f"wrote {path}"
         return path
 
     def _draw_rois(self) -> None:
@@ -896,7 +923,7 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         )
         if self.soma_um or self.route_um:
             if imgui.small_button("save distances"):
-                self.status = f"wrote {self.save_distances()}"
+                self.write(self.save_distances)
             imgui.set_item_tooltip("soma (um) and route (um) of every group and line, as CSV in the unit's ROI folder")
             imgui.same_line()
         if self.soma_stack is not None:
@@ -1025,7 +1052,7 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         imgui.set_next_item_width(hello_imgui.em_size(4.5))
         changed, i = imgui.combo(f"##role{scope}{row.key}", options.index(role), list(options))
         if changed:
-            self.set_role(row, options[i])
+            self.write(self.set_role, row, options[i])
         imgui.set_item_tooltip("Spine or shaft: the Events and Spine / shaft pages call events by it.")
         imgui.table_next_column()
         if "denoised_lines" in (row.extra or {}):
@@ -1041,20 +1068,19 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         for group in self._groups():
             inside = line in group.extra["lines"]
             if imgui.menu_item(group.name, "", inside)[0]:
-                self.set_group(group.name, line, not inside)
+                self.write(self.set_group, group.name, line, not inside)
         imgui.separator()
         imgui.set_next_item_width(hello_imgui.em_size(9))
         entered, self._new_group = imgui.input_text_with_hint(
             "##new_group", "new group", self._new_group, imgui.InputTextFlags_.enter_returns_true
         )
         if entered and self._new_group.strip():
-            self.set_group(self._new_group.strip(), line, True)
+            self.write(self.set_group, self._new_group.strip(), line, True)
             self._new_group = ""
             imgui.close_current_popup()
 
     def _draw_image(self) -> None:
         if self.path is None or self.unit is None:
-            imgui.text_disabled("no unit open")
             return
         self._draw_morphology()
 
@@ -1272,12 +1298,12 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         _, value = imgui.input_float("trim start (s)", self.trim_s, 0.0, 0.0, "%g")
         self.trim_s = max(value, 0.0)
         if imgui.is_item_deactivated_after_edit():
-            self.set_trim(self.trim_s)
+            self.write(self.set_trim, self.trim_s)
         imgui.set_item_tooltip(
             "Seconds left off the start of this unit, here and in vnoiser."
         )
         if imgui.small_button("trim every unit"):
-            self.set_trim(self.trim_s, every_unit=True)
+            self.write(self.set_trim, self.trim_s, every_unit=True)
         imgui.set_item_tooltip("Use this trim for every unit of the file.")
         imgui.separator()
         # a denoised kind only while a row on screen carries it
@@ -1511,6 +1537,8 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
             self._exporting = self._worker.submit(write_summary, *self.summary_job())
         imgui.end_disabled()
         imgui.set_item_tooltip("Save the read-out rows' events and spine / shaft pairs on one page (PDF, SVG, PNG).")
+        if self.served:
+            return
         imgui.same_line()
         if imgui.small_button("Open folder"):
             self.open_folder()
@@ -1677,6 +1705,15 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
             return
         h, w = self._preview.shape[:2]
         scale = min(imgui.get_content_region_avail().x / w, 1.0)
+        if self.served:
+            texture = self._preview_texture
+            if texture is None or texture.shape != self._preview.shape:
+                self._preview_texture = texture = self.make_texture(self._preview)
+            elif self._preview_new:
+                texture.write(self._preview)
+            self._preview_new = False
+            imgui.image(imgui.ImTextureRef(texture.texture_id()), imgui.ImVec2(w * scale, h * scale))
+            return
         immvision.image_display(
             "##preview",
             self._preview,
@@ -1684,6 +1721,46 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
             refresh_image=self._preview_new,
         )
         self._preview_new = False
+
+    def attach(self, backend) -> None:
+        """Take the wgpu imgui backend of the canvas a served window is drawn on."""
+        self.make_texture = partial(RgbaTexture, backend)
+        # apply_theme needs hello_imgui's own window
+        theme = hello_imgui.theme_to_style(hello_imgui.ImGuiTheme_.darcula_darker)
+        style = imgui.get_style()
+        for color in range(imgui.Col_.count):
+            style.set_color_(color, theme.color_(color))
+
+    def draw_page(self) -> None:
+        """One frame with no hello_imgui runner (a served canvas): the menu bar, ROIs over
+        Settings in a left column, the plots in the rest and the status line.
+        """
+        self.update()
+        size = imgui.ImVec2(0, -imgui.get_frame_height_with_spacing())
+        imgui.begin_child("page", size, window_flags=imgui.WindowFlags_.menu_bar)
+        if imgui.begin_menu_bar():
+            self._draw_menu_bar()
+            imgui.end_menu_bar()
+        width, height = imgui.get_content_region_avail()
+        if self._side:
+            imgui.begin_child("left", imgui.ImVec2(width * LEFT_RATIO, 0), imgui.ChildFlags_.resize_x)
+            imgui.begin_child("rois", imgui.ImVec2(0, height * (1 - SETTINGS_RATIO)), imgui.ChildFlags_.resize_y)
+            self._draw_rois()
+            imgui.end_child()
+            imgui.begin_child("settings")
+            self._draw_settings()
+            imgui.end_child()
+            imgui.end_child()
+            imgui.same_line()
+        imgui.begin_child("plots")
+        self._draw_center()
+        imgui.end_child()
+        imgui.end_child()
+        self._draw_status()
+
+    def close(self) -> None:
+        for executor in (self._loader, self._worker, self._morpher):
+            executor.shutdown(wait=False, cancel_futures=True)
 
     def docking_params(self) -> hello_imgui.DockingParams:
         """ROIs over Settings in a left column, the plots in the rest."""
@@ -1761,9 +1838,7 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
                     np.asarray(hello_imgui.final_app_window_screenshot()),
                 )
         finally:
-            self._loader.shutdown(wait=False, cancel_futures=True)
-            self._worker.shutdown(wait=False, cancel_futures=True)
-            self._morpher.shutdown(wait=False, cancel_futures=True)
+            self.close()
 
 
 def open_dashboard(

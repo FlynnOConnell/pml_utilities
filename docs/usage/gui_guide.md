@@ -284,7 +284,7 @@ The z-stats panel adapts to the data:
 (gui-save)=
 ## Saving Data
 
-Open via **File > Save As** or press `s`.
+Open via **File > Save As** or press `s`. The folder starts at the recording's output folder, `<stem>_processed`.
 
 ```{figure} /_images/gui/readme/04_save_as_dialog.png
 :width: 80%
@@ -330,7 +330,7 @@ General write options (`.tiff` shown). Format-specific sections appear below as 
 | Option | Description |
 |--------|-------------|
 | Run in Background | save without blocking the GUI |
-| Overwrite | replace existing output files |
+| Overwrite | replace existing output files; off, a file that exists is left as it is |
 | Fix Scan Phase | apply phase correction on write |
 | Subpixel Correction | FFT-based phase correction on write |
 | Frame Average | average every N frames into one on write; defaults to the viewer's "Apply to dataset" factor |
@@ -347,8 +347,7 @@ General write options (`.tiff` shown). Format-specific sections appear below as 
 | Option | Description |
 |--------|-------------|
 | Sharding | enable zarr sharding for faster access |
-| OME-Zarr | write OME-Zarr compliant metadata |
-| Compression Level | zstd compression level (0 = none) |
+| Compression Level | gzip level 0 to 9; 0, the default, writes uncompressed |
 | Pyramid | generate multi-resolution pyramid |
 | Pyramid Layers | max number of downsampled levels |
 

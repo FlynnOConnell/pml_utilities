@@ -421,7 +421,11 @@ def show_crosshair(state: StackAnnotator, visible: bool) -> None:
 
 
 def build(
-    filepath_stack: str, unit: Optional[str] = None, voxel_um: Optional[tuple] = None, scan: Optional[tuple] = None
+    filepath_stack: str,
+    unit: Optional[str] = None,
+    voxel_um: Optional[tuple] = None,
+    scan: Optional[tuple] = None,
+    canvas=None,
 ) -> StackAnnotator:
     """
     Open the window on a stack.
@@ -436,6 +440,8 @@ def build(
         ``(dz, dy, dx)`` in microns, overriding the file's.
     scan : tuple, optional
         ``(file, unit)`` of a MESc scan to place on the stack and draw in it.
+    canvas : optional
+        The rendercanvas to draw on; a window of its own otherwise.
 
     Returns
     -------
@@ -464,6 +470,7 @@ def build(
         cmap="gray",
         figure_kwargs={
             "size": WINDOW_SIZE,
+            "canvas": canvas,
             "cameras": ["2d", "2d", "2d", "3d"],
             "controller_types": ["panzoom", "panzoom", "panzoom", "orbit"],
             "controller_ids": None,
@@ -614,9 +621,14 @@ def filepath_trace(state: StackAnnotator) -> str:
 
 
 def save_trace(state: StackAnnotator) -> None:
-    """Write the trace on screen to its trace zarr."""
+    """Write the trace on screen to its trace zarr; the Trace section shows a refused save."""
     filepath = filepath_trace(state=state)
-    write_trace(state.trace.trace, filepath, shape=state.stack.shape[1:], source=state.widget._source_block())
+    try:
+        write_trace(state.trace.trace, filepath, shape=state.stack.shape[1:], source=state.widget._source_block())
+    except OSError as error:
+        state.widget._save_error = f"save failed: {error}; pick another folder"
+        return
+    state.widget._save_error = None
     state.trace.unsaved = False
     state.widget.status = f"saved {Path(filepath).name}"
 
@@ -1651,6 +1663,8 @@ def draw_trace_controls(state: StackAnnotator) -> None:
         f"channel {trace.channel + 1}: {len(trace.paths)} paths, {len(trace.links)} links;"
         f" picked {len(layer.picked_paths)} paths, {len(layer.picked_links)} links{'   unsaved' if layer.unsaved else ''}"
     )
+    if state.widget._save_error is not None:
+        imgui.text_wrapped(state.widget._save_error)
 
 
 class StackRoiWidget(ManualRoiWidget):

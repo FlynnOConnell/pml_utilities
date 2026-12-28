@@ -55,6 +55,7 @@ from mbo_utilities.annotation.domains import (
 )
 from mbo_utilities.arrays.features._dim_labels import slider_roles
 from mbo_utilities.gui._availability import HAS_VNOISER
+from mbo_utilities.gui._files import SERVED, browse_button
 from mbo_utilities.gui._imgui_helpers import (
     button_width,
     draw_boxed_label,
@@ -829,7 +830,7 @@ class VnoiserPipelineWidget(PipelineWidget):
                     else f"{self._outdir}\nThe PF folder the curation window opens."
                 )
             imgui.same_line()
-            if imgui.button("Browse##vnoiser_outdir_btn"):
+            if browse_button("Browse##vnoiser_outdir_btn"):
                 start = str(get_last_dir("vnoiser_outdir") or Path.home())
                 self._outdir_dialog = pfd.select_folder("Select output folder", start)
 
@@ -2379,23 +2380,24 @@ class VnoiserPipelineWidget(PipelineWidget):
                 imgui.set_tooltip(
                     "Load the run's domain and line traces into the Traces panel."
                 )
-            imgui.same_line()
-            if imgui.button(
-                "Spike average##vnoiser_sta",
-                imgui.ImVec2(hello_imgui.em_size(11), 0),
-            ):
-                self._spike_average(results)
-            if imgui.is_item_hovered():
-                imgui.set_tooltip(
-                    "Open the spike-triggered average of the ROI on screen in a new window."
-                )
+            if not SERVED:
+                imgui.same_line()
+                if imgui.button(
+                    "Spike average##vnoiser_sta",
+                    imgui.ImVec2(hello_imgui.em_size(11), 0),
+                ):
+                    self._spike_average(results)
+                if imgui.is_item_hovered():
+                    imgui.set_tooltip(
+                        "Open the spike-triggered average of the ROI on screen in a new window."
+                    )
         for window in list(self._windows):
             state = window.poll()
             if state is not None:
                 self._windows.remove(window)
                 if state:
                     self._set_status(state, error=True)
-        if mesc is None:
+        if mesc is None or SERVED:
             return
         # curation opens the run once written, else the file itself with every line raw
         written = pf_done or results is not None

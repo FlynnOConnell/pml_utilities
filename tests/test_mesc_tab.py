@@ -592,6 +592,12 @@ def test_one_folder_holds_what_a_recording_makes(tmp_path, monkeypatch):
 
     monkeypatch.setattr(preferences, "get_roi_folder", lambda: str(tmp_path / "picked"))
     assert roi_folder(mesc, tag=tag).parent.parent == tmp_path / "picked"
+    # work saved beside the data is found until the picked folder has its own
+    picked = registration_path(mesc, tag)
+    assert picked.is_relative_to(tmp_path / "picked") and saved_file(picked, mesc) == new
+    picked.parent.mkdir(parents=True)
+    picked.touch()
+    assert saved_file(picked, mesc) == picked
 
 
 def test_switching_units_keeps_rois_and_traces_per_unit(mesc_path, options):

@@ -18,6 +18,7 @@ from typing import Any
 from imgui_bundle import imgui
 from imgui_bundle import portable_file_dialogs as pfd
 
+from mbo_utilities.gui._files import SERVED, browse_button
 from mbo_utilities.gui._imgui_helpers import set_tooltip
 from mbo_utilities.gui._selection_ui import (
     draw_frame_average_input,
@@ -300,7 +301,7 @@ class MaskNMFPipelineWidget(PipelineWidget):
             self._outdir_dialog = None
 
         # an untouched folder follows the recording on screen; a chosen one stays
-        default = default_output_dir(self._array(), self.task_type)
+        default = default_output_dir(self._array(), "masknmf")
         if self._outdir in ("", self._outdir_default):
             self._outdir = default
         self._outdir_default = default
@@ -314,7 +315,7 @@ class MaskNMFPipelineWidget(PipelineWidget):
             show_mark=False,
         )
         imgui.same_line()
-        if imgui.button("Browse##masknmf_outdir_btn", imgui.ImVec2(_BTN_W, 0)):
+        if browse_button("Browse##masknmf_outdir_btn", (_BTN_W, 0)):
             start = str(get_last_dir("masknmf_outdir") or Path.home())
             self._outdir_dialog = pfd.select_folder("Select output folder", start)
 
@@ -420,6 +421,8 @@ class MaskNMFPipelineWidget(PipelineWidget):
         if clicked and ready:
             self._submit(planes)
 
+        if SERVED:
+            return
         if not self._outdir:
             imgui.begin_disabled()
         view = imgui.button("View results##masknmf_view", imgui.ImVec2(_BTN_W * 1.5, 0))
@@ -539,7 +542,7 @@ class MaskNMFPipelineWidget(PipelineWidget):
                 continue
             self._spawned.discard(info.pid)
             if info.status == "completed":
-                self._last_status = f"{info.description} finished. View results opens it."
+                self._last_status = f"{info.description} finished." + ("" if SERVED else " View results opens it.")
             else:
                 self._last_status = f"{info.description} failed: {info.status_message or info.status}"
 

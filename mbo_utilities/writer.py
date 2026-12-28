@@ -337,7 +337,8 @@ def imwrite(
         planes = [planes[i] for i in order]
 
     existing_meta = getattr(lazy_array, "metadata", None)
-    file_metadata = dict(existing_meta or {})
+    existing_meta = dict(existing_meta or {})
+    file_metadata = dict(existing_meta)
 
     if metadata:
         if not isinstance(metadata, dict):
@@ -427,8 +428,12 @@ def imwrite(
             write_kwargs["num_frames"] = num_frames
         if dataset_name is not None:
             write_kwargs["dataset_name"] = dataset_name
-        # the caller's array keeps its own metadata; the write reads this copy
-        write_kwargs["metadata_overrides"] = file_metadata
+        # only the entries set here: a split write reads each ROI's own metadata under them
+        write_kwargs["metadata_overrides"] = {
+            key: value
+            for key, value in file_metadata.items()
+            if key not in existing_meta or value is not existing_meta[key]
+        }
 
         result = lazy_array._imwrite(
             outpath,

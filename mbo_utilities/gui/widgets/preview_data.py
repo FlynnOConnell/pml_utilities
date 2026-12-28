@@ -87,14 +87,6 @@ def _first_existing(fpath) -> Path | None:
     return Path(fpath)
 
 
-def _outdir_from_fpath(fpath) -> str | None:
-    """The Run tab's default output dir: the folder ``fpath`` is, or the one its file is in."""
-    p = _first_existing(fpath)
-    if p is None:
-        return None
-    return str(p if p.is_dir() else p.parent)
-
-
 def _derive_suite2p_output_dir(fpath) -> str | None:
     """The suite2p root above ``fpath``, the parent of its ``plane*/`` dirs, or None when it is not inside one."""
     p = _first_existing(fpath)
@@ -593,8 +585,7 @@ class PreviewDataWidget(EdgeWindow):
         self._saveas_chunk_mb = 100
 
         self._zarr_sharded = True
-        self._zarr_ome = True
-        self._zarr_compression_level = 1
+        self._zarr_compression_level = 0  # gzip-1 costs ~5 ms per frame when scrubbing
         self._zarr_pyramid = False
         self._zarr_pyramid_max_layers = 4
         self._zarr_pyramid_method = "median"
@@ -617,13 +608,8 @@ class PreviewDataWidget(EdgeWindow):
 
         save_as_dir = get_last_dir("save_as")
         self._saveas_outdir = str(save_as_dir) if save_as_dir else ""
-        s2p_output_dir = get_last_dir("suite2p_output")
-        # a re-run lands beside the source, or back in the suite2p root the data was opened from
-        self._s2p_outdir = (
-            _derive_suite2p_output_dir(self.fpath)
-            or _outdir_from_fpath(self.fpath)
-            or (str(s2p_output_dir) if s2p_output_dir else "")
-        )
+        # a re-run lands in the suite2p root the data was opened from; empty is the recording's output folder
+        self._s2p_outdir = _derive_suite2p_output_dir(self.fpath) or ""
         from mbo_utilities.gui._dialogs import _try_hydrate_s2p_from_binary
 
         # File > Open hydrates in load_new_data; this covers `mbo path/to/data.bin`

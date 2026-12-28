@@ -949,12 +949,12 @@ def _first_linescan_unit(path) -> str | None:
     A vnoiser run beside the file wins: the viewer opens on a processed scan.
     """
     from mbo_utilities.arrays.mesc import ROI_LAYOUTS, list_mesc_units
-    from mbo_utilities.annotation.paths import roi_folder
+    from mbo_utilities.annotation.paths import folder_beside, roi_folder
     from mbo_utilities.results import ResultsArray, newest_results, results_dir_of
 
     units = [u for u in list_mesc_units(path) if u.get("kind") in ROI_LAYOUTS]
     path = Path(path)
-    for parent in (roi_folder(path) / "vnoiser", path.parent.parent, path.parent):
+    for parent in (roi_folder(path) / "vnoiser", folder_beside(path) / "vnoiser", path.parent.parent, path.parent):
         found = newest_results(parent, "vnoiser", source=path) or results_dir_of(
             parent / "PF"
         )

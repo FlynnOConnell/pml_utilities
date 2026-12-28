@@ -116,6 +116,9 @@ def task_save_as(args: dict, logger: logging.Logger) -> None:
         arr,
         fix_phase=args.get("fix_phase", True),
         use_fft=args.get("use_fft", True),
+        border=args.get("border"),
+        max_offset=args.get("max_offset"),
+        mean_subtraction=args.get("mean_subtraction"),
         frame_average=args.get("frame_average", None),
     )
 
@@ -138,7 +141,9 @@ def task_save_as(args: dict, logger: logging.Logger) -> None:
             max_frames=int(args.get("max_frames", 200)),
             chunk_frames=int(args.get("chunk_frames", 10)),
             max_reg_xy=int(args.get("max_reg_xy", 30)),
-            overwrite=True,
+            overwrite=bool(args.get("overwrite", False)),
+            target_chunk_mb=int(args.get("target_chunk_mb", 100)),
+            debug=bool(args.get("debug", False)),
             metadata=args.get("metadata", {}),
             progress_callback=functools.partial(_save_progress, monitor),
             **args.get("kwargs", {}),
