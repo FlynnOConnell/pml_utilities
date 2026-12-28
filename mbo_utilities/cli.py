@@ -1717,7 +1717,7 @@ def dashboard(path, unit, channel, registered, summary):
 @main.command("intan")
 @click.argument("path", type=click.Path(exists=True), required=False)
 def intan(path):
-    r"""An Intan recording's channels on one time axis, with the pulses on
+    """An Intan recording's channels on one time axis, with the pulses on
     its digital inputs counted: a .rhd file, a folder of them, or the
     session folder or scan file they sit near.
 
@@ -1737,7 +1737,7 @@ def intan(path):
 @click.option("--eeg", nargs=2, default=None, help="EEG channel and the one subtracted; default the Intan window's EEG row.")
 @click.option("--emg", nargs=2, default=None, help="EMG channel and the one subtracted; default the Intan window's EMG row.")
 def realtime(url, intan, eeg, emg):
-    r"""MESc through its FemtoAPI server, and sleep stages of an Intan
+    """MESc through its FemtoAPI server, and sleep stages of an Intan
     recording while RHX writes it.
 
     MESc: state, file tree, a command console and a channel read; every
