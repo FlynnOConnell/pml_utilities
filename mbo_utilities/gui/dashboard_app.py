@@ -830,7 +830,6 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
 
     def _draw_settings(self) -> None:
         if not self.rows:
-            imgui.text_disabled("no unit open")
             return
         if not imgui.begin_tab_bar("##settings"):
             return
@@ -1082,7 +1081,6 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
 
     def _draw_image(self) -> None:
         if self.path is None or self.unit is None:
-            imgui.text_disabled("no unit open")
             return
         self._draw_morphology()
 
