@@ -704,9 +704,10 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin, ScanMixin):
             self.show_image = self._draw_floating(
                 PANEL_IMAGE, self.show_image, IMAGE_SIZE, self._draw_image
             )
-            self.show_scan = self._draw_floating(
-                PANEL_SCAN, self.show_scan and bool(self.rows), SCAN_SIZE, self._draw_scan, low=True
-            )
+            if self.rows:
+                self.show_scan = self._draw_floating(
+                    PANEL_SCAN, self.show_scan, SCAN_SIZE, self._draw_scan, low=True
+                )
         self.show_preview = self._draw_floating(
             PANEL_PREVIEW, self.show_preview, PREVIEW_SIZE, self._draw_preview
         )
