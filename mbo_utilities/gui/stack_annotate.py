@@ -621,9 +621,14 @@ def filepath_trace(state: StackAnnotator) -> str:
 
 
 def save_trace(state: StackAnnotator) -> None:
-    """Write the trace on screen to its trace zarr."""
+    """Write the trace on screen to its trace zarr; a folder that refuses it is told as the ROIs' save tells it."""
     filepath = filepath_trace(state=state)
-    write_trace(state.trace.trace, filepath, shape=state.stack.shape[1:], source=state.widget._source_block())
+    try:
+        write_trace(state.trace.trace, filepath, shape=state.stack.shape[1:], source=state.widget._source_block())
+    except OSError as error:
+        state.widget._save_error = f"save failed: {error}; pick another folder"
+        return
+    state.widget._save_error = None
     state.trace.unsaved = False
     state.widget.status = f"saved {Path(filepath).name}"
 
@@ -1658,6 +1663,8 @@ def draw_trace_controls(state: StackAnnotator) -> None:
         f"channel {trace.channel + 1}: {len(trace.paths)} paths, {len(trace.links)} links;"
         f" picked {len(layer.picked_paths)} paths, {len(layer.picked_links)} links{'   unsaved' if layer.unsaved else ''}"
     )
+    if state.widget._save_error is not None:
+        imgui.text_wrapped(state.widget._save_error)
 
 
 class StackRoiWidget(ManualRoiWidget):

@@ -449,6 +449,14 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         )
         self.block = self._block_line()
 
+    def write(self, function, *args, **kwargs) -> None:
+        """Call one of the methods below that save to the unit's ROI folder; a refused write goes to the status line."""
+        self.error = ""
+        try:
+            function(*args, **kwargs)
+        except OSError as error:
+            self.error = f"save failed: {error}"
+
     def set_trim(self, seconds: float, every_unit: bool = False) -> None:
         """Store the seconds left off the start of this unit, or of every unit
         of the file without a trim of its own, and reload the rows; the picked
@@ -896,6 +904,7 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
                         self._role(row),
                     ]
                 )
+        self.status = f"wrote {path}"
         return path
 
     def _draw_rois(self) -> None:
@@ -915,7 +924,7 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         )
         if self.soma_um or self.route_um:
             if imgui.small_button("save distances"):
-                self.status = f"wrote {self.save_distances()}"
+                self.write(self.save_distances)
             imgui.set_item_tooltip("soma (um) and route (um) of every group and line, as CSV in the unit's ROI folder")
             imgui.same_line()
         if self.soma_stack is not None:
@@ -1044,7 +1053,7 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         imgui.set_next_item_width(hello_imgui.em_size(4.5))
         changed, i = imgui.combo(f"##role{scope}{row.key}", options.index(role), list(options))
         if changed:
-            self.set_role(row, options[i])
+            self.write(self.set_role, row, options[i])
         imgui.set_item_tooltip("Spine or shaft: the Events and Spine / shaft pages call events by it.")
         imgui.table_next_column()
         if "denoised_lines" in (row.extra or {}):
@@ -1060,14 +1069,14 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         for group in self._groups():
             inside = line in group.extra["lines"]
             if imgui.menu_item(group.name, "", inside)[0]:
-                self.set_group(group.name, line, not inside)
+                self.write(self.set_group, group.name, line, not inside)
         imgui.separator()
         imgui.set_next_item_width(hello_imgui.em_size(9))
         entered, self._new_group = imgui.input_text_with_hint(
             "##new_group", "new group", self._new_group, imgui.InputTextFlags_.enter_returns_true
         )
         if entered and self._new_group.strip():
-            self.set_group(self._new_group.strip(), line, True)
+            self.write(self.set_group, self._new_group.strip(), line, True)
             self._new_group = ""
             imgui.close_current_popup()
 
@@ -1291,12 +1300,12 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         _, value = imgui.input_float("trim start (s)", self.trim_s, 0.0, 0.0, "%g")
         self.trim_s = max(value, 0.0)
         if imgui.is_item_deactivated_after_edit():
-            self.set_trim(self.trim_s)
+            self.write(self.set_trim, self.trim_s)
         imgui.set_item_tooltip(
             "Seconds left off the start of this unit, here and in vnoiser."
         )
         if imgui.small_button("trim every unit"):
-            self.set_trim(self.trim_s, every_unit=True)
+            self.write(self.set_trim, self.trim_s, every_unit=True)
         imgui.set_item_tooltip("Use this trim for every unit of the file.")
         imgui.separator()
         # a denoised kind only while a row on screen carries it

@@ -288,6 +288,18 @@ def test_one_undo_history_covers_rois_and_trace_edits(state):
     assert len(store.rois) == 0
 
 
+def test_a_folder_that_refuses_the_trace_is_told_in_the_panel(state):
+    folder = Path(state.widget._save_target()).parent
+    folder.parent.mkdir(parents=True, exist_ok=True)
+    folder.write_text("")
+    stack_annotate.save_trace(state=state)
+    assert state.widget._save_error.startswith("save failed: ")
+    render(state)
+    folder.unlink()
+    stack_annotate.save_trace(state=state)
+    assert state.widget._save_error is None
+
+
 def test_a_saved_trace_sits_beside_the_rois_zarr_and_opens_with_the_stack(state):
     stack_annotate.start_trace(state=state)
     state.trace_job.result()
