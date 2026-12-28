@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+
 from imgui_bundle import imgui
 from masknmf.visualization.imgui import (
     draw_keybinds_popup,
@@ -109,6 +111,9 @@ class KeysMixin:
         self._poll_jobs()
         self._poll_region()
         self._poll_folder_dialog()
+        if time.monotonic() - self._disk_looked > 1.0:
+            self._disk_looked = time.monotonic()
+            self.take_disk_changes()
         self.handle_keys()
         self.keybinds_open = draw_keybinds_popup(
             ROI_KEYS, self.keybinds_open, "ROI keybinds"
