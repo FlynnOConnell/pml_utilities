@@ -3286,8 +3286,6 @@ def run_process(self):
                     description = f"Suite2p: {len(plane_list)} plane(s)"
                 if multi_channel or has_channels:
                     description += f" ch{channel}"
-                if roi:
-                    description += f" ROI {roi}"
 
                 pid = pm.spawn(
                     task_type="suite2p",

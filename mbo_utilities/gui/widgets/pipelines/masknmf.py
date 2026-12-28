@@ -300,7 +300,7 @@ class MaskNMFPipelineWidget(PipelineWidget):
             self._outdir_dialog = None
 
         # an untouched folder follows the recording on screen; a chosen one stays
-        default = default_output_dir(self._array(), self.task_type)
+        default = default_output_dir(self._array(), "masknmf")
         if self._outdir in ("", self._outdir_default):
             self._outdir = default
         self._outdir_default = default
