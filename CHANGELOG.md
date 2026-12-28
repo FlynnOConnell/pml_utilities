@@ -75,3 +75,14 @@ smaller internal tweaks are left out.
 
 - `scripts/install.sh` and `scripts/install.ps1` run the pml_envs installer, which installs pml_utilities with the Studio, masknmf and vnoiser at the versions the lab locks. They installed MBO's `mbo_utilities` before.
 - A git install of pml_utilities made since 2026-12-01 reports 4.1.0, the same as PyPI, so `uv pip install -U pml_utilities` kept it; it now upgrades to 4.1.1.
+
+## v4.1.2 — 2026-12-28
+
+- PML Studio on the Lab4 website opens `mbo dashboard` and `mbo stack-annotate` in browser tabs. A viewer in a browser has no file dialogs and hides the buttons that open another window.
+- Mean subtraction and frame averaging update the viewer again: pml_utilities now requires fastplotlib 0.7.1, the first release that works with rendercanvas 3.
+- PrairieView raw files with `bitDepth` 16 (PrairieView 6) are read as stored; every value lost 8192 before. `bitDepth` 13 reads as before, and any other layout raises an error.
+- Fixed errors in the MaskNMF tab, suite2p's Run button and the spike average of a masknmf run.
+- Save As no longer replaces files with Overwrite off, applies chunk size, phase border, mean subtraction and zarr compression, and starts in the recording's output folder. A refused save shows in the window.
+- Files split by ROI list only their own ROI's geometry.
+- suite2p runs default to `<stem>_processed`, like the other pipelines. With a save folder picked, ROIs, traces and runs in `<stem>_processed/` are still found.
+- Finished jobs no longer show as running on Linux.
