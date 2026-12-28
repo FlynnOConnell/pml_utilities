@@ -35,7 +35,7 @@ __all__ = ["MboNDViewer", "MboNDImageSlicer", "_sample_array", "sliders_height"]
 
 def sliders_height(n_sliders: int) -> int:
     """Height of the slider window for ``n_sliders`` sliders."""
-    return 57 + 50 * n_sliders
+    return 20 + 25 * n_sliders
 
 
 # positional names for slider axes 0, 1, 2, accepted wherever a dim name is
@@ -318,8 +318,24 @@ class _MboSlidersUI:
                 self._ndui._loop[d] = self._loop_all
 
 
+# wide enough for "100"
+FPS_WIDTH = 34
+
+
+def _slider_start(names: list[str]) -> float:
+    """The x every slider starts at: past the buttons, the frame rate and the longest of ``names``."""
+    style = imgui.get_style()
+    icons = (fa.ICON_FA_PAUSE, fa.ICON_FA_BACKWARD_STEP, fa.ICON_FA_FORWARD_STEP, fa.ICON_FA_STOP)
+    x = sum(imgui.calc_text_size(icon).x + 2 * style.frame_padding.x for icon in icons)
+    x += imgui.get_frame_height() + imgui.calc_text_size(fa.ICON_FA_ROTATE).x
+    x += FPS_WIDTH + imgui.calc_text_size("fps").x + 2 * style.item_inner_spacing.x
+    x += max((imgui.calc_text_size(name).x for name in names), default=0.0)
+    # 7 gaps between items and the window's 6 px indent
+    return x + 8 * style.item_spacing.x + 6
+
+
 class _MboNDWidgetUI(NDWidgetUI):
-    """``NDWidgetUI`` with integer sliders for integer ranges."""
+    """``NDWidgetUI`` with integer sliders for integer ranges and one row per slider."""
 
     def update(self):
         if len(self._ndwidget.indices) < 1 and len(self._update_calls) < 2:
@@ -329,6 +345,7 @@ class _MboNDWidgetUI(NDWidgetUI):
             return
 
         now = perf_counter()
+        sliders_x = _slider_start([str(dim) for dim, _ in self._ndwidget.indices])
 
         for dim, current_index in self._ndwidget.indices:
             imgui.push_id(f"{self._id_counter}_{dim}")
@@ -367,11 +384,9 @@ class _MboNDWidgetUI(NDWidgetUI):
                 imgui.set_tooltip("loop playback")
 
             imgui.same_line()
-            imgui.text("framerate :")
-            imgui.same_line()
-            imgui.set_next_item_width(100)
+            imgui.set_next_item_width(FPS_WIDTH)
             fps_changed, value = imgui.input_int(
-                label="fps", v=self._fps[dim], step_fast=5
+                label="fps", v=self._fps[dim], step=0, step_fast=0
             )
             if imgui.is_item_hovered(0):
                 imgui.set_tooltip(
@@ -382,9 +397,11 @@ class _MboNDWidgetUI(NDWidgetUI):
                 self._fps[dim] = value
                 self._frame_time[dim] = 1 / value
 
-            imgui.text(str(dim))
             imgui.same_line()
-            imgui.set_next_item_width(self.width * 0.85)
+            imgui.text(str(dim))
+            # the names differ in length; the sliders start under each other
+            imgui.same_line(sliders_x)
+            imgui.set_next_item_width(-1)
 
             if isinstance(rr, RangeContinuous):
                 if all(float(v).is_integer() for v in (rr.start, rr.stop, rr.step)):
@@ -508,7 +525,6 @@ class MboNDViewer:
             ui,
             location="bottom",
             size=sliders_height(len(self._ndw.indices)),
-            title="NDWidget controls",
         )
         self._ndw._sliders_ui = ui
 
