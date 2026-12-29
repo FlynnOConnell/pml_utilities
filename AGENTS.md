@@ -211,7 +211,8 @@ Full text: `agents/logging.md`. Read it before touching `log.py`, `gui/_worker.p
 ## 12. Tests
 
 ```bash
-uv run pytest tests/ -v                  # everything that runs on synthetic data
+uv run pytest tests/ -v                  # what runs on synthetic data, without the slow tests
+uv run pytest tests/ --slow             # also the slow ones: over a second, or a real pipeline run
 KEEP_TEST_OUTPUT=1 uv run pytest tests/  # keep outputs
 MBO_PIPELINE_TIFF=/path/to/raw uv run pytest tests/local/ -v   # needs real ScanImage data
 ```

@@ -13,14 +13,14 @@ uv sync --all-extras
 Tests use synthetic data by default.
 
 ```bash
-# run all tests
+# run the tests, without the slow ones (over a second, or a real pipeline run)
 uv run pytest tests/ -v
+
+# run every test, the slow ones too; CI does this on main
+uv run pytest tests/ --slow
 
 # run specific test file
 uv run pytest tests/test_arrays.py -v
-
-# for CI: run only synthetic data tests
-uv run pytest tests/test_arrays.py tests/test_to_video.py -v -k "synthetic or Synthetic"
 
 # keep output files
 KEEP_TEST_OUTPUT=1 uv run pytest tests/

@@ -819,6 +819,7 @@ class TestPersistence:
         assert [p.name for p in tmp_path.rglob("*.rois.zarr")] == ["movie.rois.zarr"]
         assert [p.name for p in tmp_path.iterdir()] == ["movie_processed"]
 
+    @pytest.mark.slow
     def test_rois_another_window_saves_are_taken_in_and_never_overwritten(self, tmp_path, options):
         from mbo_utilities.annotation.ngff import RoiFile
         from mbo_utilities.gui._ndviewer import MboNDViewer
@@ -1864,6 +1865,7 @@ class TestPipelineTraceExtraction:
         assert set(extractors) <= set(get_available_pipelines())
         assert all(p.extracts_traces for p in extractors)
 
+    @pytest.mark.slow
     def test_suite2p_extracts_cell_and_neuropil(self):
         pytest.importorskip("suite2p")
         from mbo_utilities.gui.widgets.pipelines.suite2p import (
@@ -2301,6 +2303,7 @@ class TestWidgetAttach:
         finally:
             iw.close()
 
+    @pytest.mark.slow
     def test_saved_annotations_turn_the_widget_on(self, tmp_path):
         from mbo_utilities.annotation import RoiFile, RoiLabelStore
         from mbo_utilities.arrays.numpy import NumpyArray

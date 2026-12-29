@@ -34,6 +34,7 @@ def data_root(tmp_path):
     return _write_spatial_recording(tmp_path)
 
 
+@pytest.mark.slow
 def test_page_and_client_resources_are_served(data_root):
     from mbo_utilities.gui.curation_server import CurationServer
 
@@ -60,6 +61,7 @@ def test_page_and_client_resources_are_served(data_root):
         server.close()
 
 
+@pytest.mark.slow
 def test_a_browser_gets_frames_and_its_input_reaches_the_dashboard(data_root):
     from mbo_utilities.gui.curation_server import CurationServer
     from mbo_utilities.gui.curation_viewer import FIGURE_MARGIN

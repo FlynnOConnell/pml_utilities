@@ -256,6 +256,7 @@ def test_lines_land_on_the_slice_the_tissue_is_on(scan_path):
     assert [r["slice"] for r in records] == [PICTURE_AT[2]] * N_LINES
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("tissue_on", [0, 1])
 def test_the_channel_the_recording_fits_wins(tmp_path, tissue_on):
     """Scan, picture and stack hold the tissue on one channel and noise on the

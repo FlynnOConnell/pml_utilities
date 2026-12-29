@@ -93,6 +93,7 @@ async def _stream(server):
     await lifespan.stop()
 
 
+@pytest.mark.slow
 def test_a_session_streams_at_its_size_behind_its_key_and_only_when_it_changes(movie):
     from mbo_utilities.gui.studio_server import StudioServer
 

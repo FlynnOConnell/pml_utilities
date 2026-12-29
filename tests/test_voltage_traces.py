@@ -267,6 +267,7 @@ def test_background_reference_conversion_and_inversion(patch):
     assert inv.F[0][1500] > np.median(inv.F[0])
 
 
+@pytest.mark.slow
 def test_every_baseline_method(patch):
     from vnoiser.preprocess import domain_zscore
 
@@ -363,6 +364,7 @@ def test_domains_file_takes_pixel_rules_and_masks(tmp_path):
         read_domains(path)
 
 
+@pytest.mark.slow
 def test_a_single_patch_runs_with_a_mask_a_background_and_no_denoising(patch):
     """The run the Run tab makes for a one-patch chessboard: the cell's correlated pixels, the
     rest of the patch as background, inverted by pml_utilities, stopped after the z-score.
@@ -415,6 +417,7 @@ def test_a_single_patch_runs_with_a_mask_a_background_and_no_denoising(patch):
         run_vnoiser_pipeline(path, domains={"patch": [0]}, settings=settings)
 
 
+@pytest.mark.slow
 def test_a_single_patch_denoises_and_finds_its_spikes(patch):
     from mbo_utilities.results import Results
     from mbo_utilities.vnoiser.params import VnoiserSettings
@@ -439,6 +442,7 @@ def test_a_single_patch_denoises_and_finds_its_spikes(patch):
     assert np.median(scan.traces["raw"][0]) == pytest.approx(1800 + OFFSET, rel=0.05)
 
 
+@pytest.mark.slow
 def test_cli_runs_a_single_patch_without_a_domains_file(patch):
     """`mbo vnoiser` on a file with no domains.json: one domain per ROI, the trace and dF/F
     options from the command line, the run recorded with them.
@@ -521,6 +525,7 @@ def _host(path, unit="MSession_0/MUnit_4", **extra):
     return SimpleNamespace(fpath=path, image_widget=iw, **extra)
 
 
+@pytest.mark.slow
 def test_the_run_tab_previews_the_domain_on_screen(patch):
     """A single-patch file in the Run tab: the scan is listed, one domain of the patch, and the
     preview reads the selected domain with the tab's settings and draws its pixels and traces.

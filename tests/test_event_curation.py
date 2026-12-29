@@ -140,6 +140,7 @@ class TestSession:
         session.set_label("unlabeled")
         assert session.counts() == (0, 0, 3)
 
+    @pytest.mark.slow
     def test_dprime_is_of_the_runs_dff_not_the_denoised_trace(self, data_root):
         """d' of the trace counts every candidate, d' of the spikes those not
         called no; a run with no dF/F or raw trace has neither.
@@ -163,6 +164,7 @@ class TestSession:
         assert trace_dprime(session) == (d, n)
         assert kept_dprime(session)[1] == 2
 
+    @pytest.mark.slow
     def test_confidence_counts_the_threshold_on_the_trace_and_on_its_noise(
         self, data_root
     ):
@@ -354,6 +356,7 @@ class TestSession:
             "scan=10/domain=soma": hi
         }
 
+    @pytest.mark.slow
     def test_a1_a2_controls_do_what_the_notebook_sliders_do(self, data_root):
         """The imgui A1 / A2 controls call the session; the notebook moves
         ipywidgets sliders. Driving both on the same recording must leave
@@ -467,6 +470,7 @@ class TestSession:
             if session.peak_values[i] >= mid
         )
 
+    @pytest.mark.slow
     def test_a3_a4_controls_do_what_the_notebook_sliders_do(self, data_root):
         """The PC1 line (A3) and the cosine threshold (A4) drive vnoiser's
         own sliders; the session's setters must leave the same calls and
@@ -735,6 +739,7 @@ class TestWidget:
         curation.step_recording(1)
         assert "scan=10" in curation.current
 
+    @pytest.mark.slow
     def test_flipping_through_recordings_updates_everything(self, curation, data_root):
         _add_scan(data_root / PF)
         seen = []
@@ -821,6 +826,7 @@ class TestWidget:
         _each_panel(curation)
         assert session.counts() == (1, 0, 2)
 
+    @pytest.mark.slow
     def test_a3_a4_card_and_pc1_line_draw(self, curation, data_root):
         """The A3 / A4 card and the PC1 line on the PCA draw in a seeded
         mode; a release of the dragged line applies through the session.
@@ -1238,6 +1244,7 @@ class TestPfForMesc:
         assert vnoiser_run_for_mesc(lone) is None
         assert vnoiser_unit_for_mesc(lone, "MUnit_10") is None
 
+    @pytest.mark.slow
     def test_domain_trace_loads_by_its_recording_id(self, tmp_path):
         from mbo_utilities.vnoiser import CurationSession, vnoiser_unit_for_mesc
 

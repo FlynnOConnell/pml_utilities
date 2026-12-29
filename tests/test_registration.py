@@ -232,6 +232,7 @@ def test_the_running_mean_is_uniform_filter1d_read_in_pieces():
         assert np.allclose(mean[59], whole[59], atol=1e-3)
 
 
+@pytest.mark.slow
 def test_a_running_mean_estimate_never_reads_the_whole_plane(tmp_path):
     from mbo_utilities.arrays import with_registration
     from mbo_utilities.masknmf import register_plane
@@ -639,6 +640,7 @@ def test_a_killed_registration_frees_the_run_button(registered, viewer, monkeypa
     assert not widget.running(arr) and widget.note == "Registration stopped."
 
 
+@pytest.mark.slow
 def test_a_results_file_whose_registration_file_is_gone_shows_the_recording_as_recorded(own_mesc):
     pytest.importorskip("vnoiser")
     from mbo_utilities import imread
@@ -656,6 +658,7 @@ def test_a_results_file_whose_registration_file_is_gone_shows_the_recording_as_r
     assert np.array_equal(np.asarray(shown[7, 0, 0]), np.asarray(arr[7, 0, 0]))
 
 
+@pytest.mark.slow
 def test_a_registered_vnoiser_run_names_its_files_and_its_means_fit_only_that_read(own_mesc):
     pytest.importorskip("vnoiser")
     from mbo_utilities import imread

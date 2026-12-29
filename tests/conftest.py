@@ -4,7 +4,8 @@ Shared pytest fixtures for mbo_utilities tests.
 Test data location: ~/.mbo/tests/lbm/mbo_utilities/
 
 Usage:
-    pytest tests/ -v                    # Run all tests
+    pytest tests/ -v                    # Run the tests, without the slow ones
+    pytest tests/ --slow                # Run every test
     pytest tests/test_roundtrip.py -v   # Run specific test file
     KEEP_TEST_OUTPUT=1 pytest tests/    # Keep output files for inspection
 """
@@ -30,8 +31,25 @@ TEST_INPUT_TIFF = TEST_DATA_ROOT / "test_input.tif"
 OUTPUT_DIR = TEST_DATA_ROOT / "test_outputs"
 
 
+def pytest_addoption(parser):
+    parser.addoption(
+        "--slow", action="store_true", help="also run the tests marked slow"
+    )
+
+
 def pytest_configure(config):
-    config.addinivalue_line("markers", "slow: slow tests (real suite2p runs)")
+    config.addinivalue_line(
+        "markers", "slow: over a second, or a real pipeline run; runs with --slow"
+    )
+
+
+def pytest_collection_modifyitems(config, items):
+    if config.getoption("--slow"):
+        return
+    skip = pytest.mark.skip(reason="slow: runs with --slow")
+    for item in items:
+        if "slow" in item.keywords:
+            item.add_marker(skip)
 
 
 @pytest.fixture(autouse=True)

@@ -381,6 +381,7 @@ def test_lines_with_geometry_carry_their_position(tmp_path):
     assert line_positions(path, "MSession_0/MUnit_99") is None
 
 
+@pytest.mark.slow
 def test_a_vnoiser_run_of_the_unit_is_a_panel_of_its_own(run_viewer):
     """Opening a scan that vnoiser ran on loads the run's domains without a
     click, one row per domain carrying every kind the run wrote. The ROI

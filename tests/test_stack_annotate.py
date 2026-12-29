@@ -131,6 +131,7 @@ def test_a_click_on_a_side_view_goes_to_the_plane_drawn_there(state):
     assert state.crosshair[1] == 30
 
 
+@pytest.mark.slow
 def test_a_scan_is_drawn_on_the_stack_where_it_was_placed(state_scan):
     layer = state_scan.scan
     column, row, plane = PICTURE_AT
@@ -145,6 +146,7 @@ def test_a_scan_is_drawn_on_the_stack_where_it_was_placed(state_scan):
     assert render(state_scan).std() > 0
 
 
+@pytest.mark.slow
 def test_a_scan_roi_shows_on_its_slice_and_where_the_side_views_cut_it(state_scan):
     layer = state_scan.scan
     depth = PICTURE_AT[2] * state_scan.z_scale
@@ -164,6 +166,7 @@ def test_a_scan_roi_shows_on_its_slice_and_where_the_side_views_cut_it(state_sca
     assert not any(layer.lines["3d"].visibles)
 
 
+@pytest.mark.slow
 def test_a_scan_is_not_traced_unasked_and_its_rois_are_routed_from_the_soma(state_scan):
     assert state_scan.trace_job is None and len(state_scan.trace.trace.paths) == 0
     assert state_scan.route_job is None and not state_scan.routes
@@ -202,6 +205,7 @@ def test_the_3d_slices_start_hidden_and_the_3d_colorbar_follows_the_channel(stat
     assert state.nd_images["volume"].graphic.vmax == pytest.approx(vmax / 2)
 
 
+@pytest.mark.slow
 def test_the_3d_mask_shows_the_bright_pieces_and_keeps_the_one_at_the_crosshair(state):
     mask = state.mask
     mask.on, mask.dirty, mask.min_piece_voxels, mask.range_percentile = True, True, 20, (98.5, 100.0)
@@ -269,6 +273,7 @@ def test_fill_between_adds_one_roi_per_plane_between_two_in_the_first_ones_class
     render(state)
 
 
+@pytest.mark.slow
 def test_one_undo_history_covers_rois_and_trace_edits(state):
     widget, store = state.widget, state.widget.store
     stack_annotate.start_trace(state=state)
@@ -300,6 +305,7 @@ def test_a_folder_that_refuses_the_trace_is_told_in_the_panel(state):
     assert state.widget._save_error is None
 
 
+@pytest.mark.slow
 def test_a_saved_trace_sits_beside_the_rois_zarr_and_opens_with_the_stack(state):
     stack_annotate.start_trace(state=state)
     state.trace_job.result()
@@ -342,6 +348,7 @@ def test_the_cli_hands_the_scan_and_the_file_that_holds_it_to_the_window(two_sta
         assert built["scan"] == (str(held_by), "MUnit_1") and built["unit"] == "MUnit_0"
 
 
+@pytest.mark.slow
 def test_rois_drawn_here_are_the_studios_rois_for_that_unit_and_back(two_stacks_mesc):
     state = stack_annotate.build(filepath_stack=str(two_stacks_mesc), unit="MUnit_2", voxel_um=VOXEL_UM)
     store = state.widget.store
