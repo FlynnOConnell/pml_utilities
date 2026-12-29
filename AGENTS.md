@@ -34,7 +34,7 @@ pml_utilities/
 │   ├── masknmf/              # plane_view + run_planes: masknmf's own pipelines per plane, then the results zarr; registration.py: one rigid shifts file per z-plane
 │   ├── vnoiser/              # pipeline package: params / runner / outputs
 │   ├── annotation/           # drawn ROIs: store, OME-NGFF rois zarr, paths, mean traces (measure.py)
-│   ├── dashboard.py          # a .mesc unit's line and drawn-ROI traces (cached), processed, as stacked figures with scale bars; gui/dashboard_app.py is its hello_imgui window (`mbo dashboard`)
+│   ├── dashboard.py          # a .mesc unit's line and drawn-ROI traces (cached), processed, as stacked figures with scale bars; gui/dashboard_app.py is its hello_imgui window (`mbo dashboard`), gui/dashboard_scan.py its Scan panel: the unit's own pixels as a mean or a movie, and the spines and shafts drawn on them
 │   ├── dashboard_sheet.py    # the spine / shaft summary sheet: one page of the dashboard's rows, their local and global events and spine / shaft pairs
 │   ├── hpc/                  # submitit/SLURM runner for the suite2p pipeline (`mbo hpc`)
 │   ├── gui/                  # The Studio (imgui + fastplotlib)

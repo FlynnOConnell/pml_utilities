@@ -46,7 +46,6 @@ POSITION_KEYS = (
     "sample_um",
 )
 
-MIN_ROI_PIXELS = 9
 PIXEL_RADIUS = 2  # masknmf's 5x5 pixel average
 DEFAULT_LABEL_NAMES: tuple[str, ...] = ()
 RUN_WHERE = ("drawn", "screen")

@@ -461,7 +461,7 @@ def summary_sheet(sheet: SummarySheet) -> Figure:
                 _note(ax, "no pairs" if sheet.image is not None else "no reference image")
             else:
                 _outlined(ax, sheet, sheet.view, pairs)
-            fig.text(0.725, 0.278, "spine vs its nearest shaft", size=4.5, color=GREY, ha="center", va="top")
+            fig.text(0.725, 0.278, "spine vs its shaft", size=4.5, color=GREY, ha="center", va="top")
             ax = fig.add_axes((0.8, 0.285, 0.06, 0.09))
             fig.text(0.83, 0.385, "ratio per pair: local vs global", size=5, ha="center")
             twin = ax.twinx()

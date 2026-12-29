@@ -819,6 +819,37 @@ class TestPersistence:
         assert [p.name for p in tmp_path.rglob("*.rois.zarr")] == ["movie.rois.zarr"]
         assert [p.name for p in tmp_path.iterdir()] == ["movie_processed"]
 
+    def test_rois_another_window_saves_are_taken_in_and_never_overwritten(self, tmp_path, options):
+        from mbo_utilities.annotation.ngff import RoiFile
+        from mbo_utilities.gui._ndviewer import MboNDViewer
+        from mbo_utilities.gui.manual_roi import ManualRoiWidget
+
+        iw = MboNDViewer(data=np.zeros((4, 64, 64), np.float32), figure_kwargs={"size": FIGURE_SIZE})
+        iw.show()
+        try:
+            w = ManualRoiWidget(iw, fpath=tmp_path / "movie.tif", auto_trace=False)
+            w.add_roi(square(5, 5, 9))
+            w.add_roi(square(20, 5, 9))
+            w.save()
+            first, second = (r.uid for r in w.store.rois)
+            # the other window: labels the first, deletes the second, draws a third
+            other = RoiFile.load(w._save_target()).store
+            other.set_class(0, other.add_label_name("spine"))
+            other.delete_roi(1)
+            third = other.rois[other.add_roi(0, np.pad(np.ones((9, 9), bool), ((40, 15), (40, 15))))].uid
+            RoiFile(w._save_target()).save(other)
+            # and this one has an ROI it has not saved, which took the same uid
+            w.add_roi(square(5, 40, 9))
+            assert w.store.rois[-1].uid == third
+            w.save()
+        finally:
+            iw.close()
+        for store in (w.store, RoiFile.load(w._save_target()).store):
+            uids = [r.uid for r in store.rois]
+            assert second not in uids and len(set(uids)) == 3 and {first, third} < set(uids)
+            assert store.class_name(store.rois[store.uid_index(first)]) == "spine"
+            assert sorted(int(r.pixels[0]) for r in store.rois) == [5 * 64 + 5, 40 * 64 + 5, 40 * 64 + 40]
+
     def test_a_chosen_folder_holds_the_rois(self, tmp_path, options):
         from mbo_utilities.gui._ndviewer import MboNDViewer
         from mbo_utilities.gui.manual_roi import ManualRoiWidget

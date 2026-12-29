@@ -37,6 +37,7 @@ from mbo_utilities.annotation.events import Observable
 from mbo_utilities.arrays.features._dim_labels import find_slider_name
 
 __all__ = [
+    "MIN_ROI_PIXELS",
     "UNLABELED",
     "CLASS_COLORS",
     "ROI_COLORS",
@@ -46,6 +47,8 @@ __all__ = [
 ]
 
 UNLABELED = -1
+# the smallest ROI the drawing tools keep
+MIN_ROI_PIXELS = 9
 
 # tab10, as masknmf's classification gui colors the same label set
 CLASS_COLORS: tuple[tuple[float, float, float], ...] = (
@@ -358,6 +361,45 @@ class RoiLabelStore(Observable):
         self.next_uid = max(snapshot.next_uid, self.next_uid)
         self._label_images.clear()
         self._emit("rois", action="restore")
+
+    def take_changes(self, before: RoiLabelStore, after: RoiLabelStore) -> bool:
+        """Bring in what another window changed between ``before`` and
+        ``after``, two readings of the saved ROIs: ROIs it added or deleted,
+        and labels and names it gave that this store has not changed itself.
+        An added ROI whose uid is taken here gets a new one. Returns whether
+        anything changed, with one ``restore`` event when it did.
+        """
+        old, own = {r.uid: r for r in before.rois}, {r.uid: r for r in self.rois}
+        new = {r.uid for r in after.rois}
+        blocked, changed = self.events_blocked, False
+        self.block_events(True)
+        self.next_uid = max(self.next_uid, after.next_uid)
+        for record in after.rois:
+            mine, was = own.get(record.uid), old.get(record.uid)
+            now = (after.class_name(record), record.note)
+            if was is None:
+                added = record.copy()
+                if mine is not None:
+                    added.uid, self.next_uid = self.next_uid, self.next_uid + 1
+                added.class_index = self.add_label_name(now[0]) if now[0] else UNLABELED
+                self.rois.append(added)
+                changed = True
+            elif mine is not None and now != (then := (before.class_name(was), was.note)) and (self.class_name(mine), mine.note) == then:
+                mine.class_index = self.add_label_name(now[0]) if now[0] else UNLABELED
+                mine.note = now[1]
+                changed = True
+        kept = [r for r in self.rois if r.uid in new or r.uid not in old]
+        changed = changed or len(kept) != len(self.rois)
+        self.rois = kept
+        self.block_events(blocked)
+        if changed:
+            self._label_images.clear()
+            self._emit("rois", action="restore")
+        return changed
+
+    def class_name(self, record: RoiRecord) -> str:
+        """``record``'s class label, empty without one."""
+        return self.label_names[record.class_index] if record.class_index >= 0 else ""
 
     def add_label_name(self, name: str) -> int:
         """Add a class name to the label set; returns its index (existing

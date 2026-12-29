@@ -51,6 +51,8 @@ from mbo_utilities.annotation.domains import (
     scan_of,
     trim_seconds,
     write_membership,
+    write_pair,
+    write_rejected,
     write_role,
     write_trim,
 )
@@ -75,6 +77,10 @@ from mbo_utilities.dashboard import (
     row_times,
     trace_figure,
     trace_units,
+    drawn_label,
+    edit_drawn,
+    pair_spines,
+    vnoiser_domains,
 )
 from mbo_utilities.dashboard_sheet import ROLE_COLORS, SummarySheet, export_summary_sheet
 from mbo_utilities.gui import _setup
@@ -93,8 +99,10 @@ from mbo_utilities.gui.imgui.lines import (
     subplots,
     vec4,
 )
+from mbo_utilities.gui.dashboard_scan import ScanMixin
 from mbo_utilities.gui.imgui.rgba_texture import RgbaTexture
 from mbo_utilities.gui.launch import launch_window
+from mbo_utilities.gui._availability import HAS_VNOISER
 from mbo_utilities.analysis.soma_distance import MAX_GAP_UM, along_between
 from mbo_utilities.annotation.paths import roi_folder, unit_tag
 
@@ -108,12 +116,17 @@ PANEL_ROIS = "ROIs"
 PANEL_SETTINGS = "Settings"
 PANEL_PLOTS = "Plots"
 PANEL_IMAGE = "Image"
+PANEL_SCAN = "Scan"
 PANEL_PREVIEW = "Figure preview"
 DOCKED_PANELS = (PANEL_ROIS, PANEL_SETTINGS, PANEL_PLOTS)
 SIDE_PANELS = (PANEL_ROIS, PANEL_SETTINGS)
 LEFT_RATIO = 0.23
 SETTINGS_RATIO = 0.55
+PICTURES_RATIO = 0.4  ## of what the left column leaves, the served window's scan and picture
+SCAN_RATIO = 0.5
 IMAGE_SIZE = (PANEL_WIDTH, PANEL_WIDTH + 100)
+SCAN_SIZE = (760, 420)
+CLICK_PX = 4.0  ## a press that moves less is a click, not a drag
 PREVIEW_SIZE = (900, 600)
 FLOAT_MARGIN = 40
 LABEL_EM = 8.0
@@ -185,8 +198,10 @@ def row_source(row) -> str:
 
 
 def role_key(row) -> str:
-    """The name a row's role is saved under: ``roi<k>`` for a line or patch, as the domain file names it, else its name."""
+    """The name a row's role, pair and rejected events are saved under: ``roi<k>`` for a line or patch, as the domain file names it, ``uid<uid>`` for a drawn ROI, as vnoiser runs it, else its name."""
     extra = row.extra or {}
+    if row.source == "drawn":
+        return f"uid{row.uid}"
     return f"roi{extra['line']}" if "line" in extra else row.name
 
 
@@ -216,7 +231,7 @@ def write_exports(jobs: list[tuple]) -> str:
     return f"wrote {len(written)} files to {folder}"
 
 
-class DashboardApp(MorphologyMixin, ReadoutsMixin):
+class DashboardApp(MorphologyMixin, ReadoutsMixin, ScanMixin):
     """One window's state: the file, the unit and its rows, how they are
     shown, the windows and the export settings.
 
@@ -251,6 +266,22 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         self.rows: list = []
         self.picked: set[tuple] = set()
         self.roles: dict[str, str] = {}
+        self.pairs: dict[str, str] = {}  ## spine row id: the shaft picked for it
+        self.rejected: dict[str, list[int]] = {}  ## row id: recording frames of its rejected events
+        self.cursor: float | None = None  ## s, on every trace and in the movie
+        self.event_row: tuple | None = None  ## the row whose events are stepped through
+        self.hovered_row: tuple | None = None
+        self._hovered_next: tuple | None = None
+        self.color_by_role = True
+        self.show_scan = False
+        self._pictures_shown = False  ## the served window's right column was there last frame
+        self.scan_movie = False
+        self.scan_average_ms = 50.0
+        self.scan_role = ROLES[0]
+        self._menu_open = False
+        self._pick_uids: set[int] = set()  ## ROIs just drawn, plotted once their rows are read
+        self._vnoiser_pid: int | None = None
+        self._vnoiser_polled = 0.0
         self.view = TraceView()
         self.show_under = True
         self.figure = FigureSettings()
@@ -272,6 +303,7 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         self.duration = (0.0, 1.0)
         self.trim_s = 0.0
         self._kept: tuple | None = None
+        self._kept_view: tuple[float, float] | None = None
         self._set_x: tuple[float, float] | None = None
         self._rows_drawn = 0
         self.playing = False
@@ -319,11 +351,13 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         self._morpher = ThreadPoolExecutor(
             max_workers=1, thread_name_prefix="dashboard-morphology"
         )
+        self._viewer = ThreadPoolExecutor(max_workers=1, thread_name_prefix="dashboard-scan")
         self._morph_on: tuple | None = None
         self._morph_scale = 1.0
         self._morph_textures: dict = {}
         self._stack_dialog = None
         self._reset_morphology()
+        self._reset_scan()
         if path is not None:
             self.open(path)
 
@@ -342,12 +376,23 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         self.rows, self._results, self._pending = [], {}, {}
         self.readouts, self._readouts_key, self._reading = None, None, None
         self._reset_morphology()
+        self._reset_scan()
+        self.cursor = self.event_row = None
         self.progress = (0, 0)
         self.status = f"loading {unit.rsplit('/', 1)[-1]}"
+        self._read_rows()
+
+    def reload(self) -> None:
+        """Read the rows again after an ROI was drawn or a run finished; the plots, the picture and the time in view stay until they land."""
+        self._kept = (self.picked, self.windows, self.active)
+        self._kept_view = self.x_view
+        self._read_rows()
+
+    def _read_rows(self) -> None:
         self._loading = self._loader.submit(
             load_rows,
             self.path,
-            unit,
+            self.unit,
             self.channel,
             self._on_progress,
             registered=self.registered,
@@ -410,9 +455,13 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
                 self._preview, self._preview_new = previewing.result(), True
         self._poll_morphology()
         self._poll_readouts()
+        self._poll_scan()
+        self._poll_vnoiser()
 
     def _loaded(self, rows) -> None:
         self.rows = rows
+        self._results, self._pending = {}, {}
+        self._pending_outline = None
         self.error = ""
         n = max((r.n_frames for r in rows), default=0)
         fs = float(rows[0].fs or 1.0) if rows else 1.0
@@ -420,15 +469,19 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         self.duration = (first / fs, (first + max(n - 1, 1)) / fs)
         self.trim_s = trim_seconds(self.path, self.unit)
         found = find_domains(self.path)
-        self.roles = {} if found is None else dict(DomainFile.read(found).roles.get(scan_of(self.unit), {}))
-        self.x_view = self.duration
-        self._set_x = self.duration
+        book, scan = DomainFile() if found is None else DomainFile.read(found), scan_of(self.unit)
+        self.roles, self.pairs = dict(book.roles.get(scan, {})), dict(book.pairs.get(scan, {}))
+        self.rejected = {row: list(frames) for row, frames in book.rejected.get(scan, {}).items()}
+        self.x_view = self._set_x = self._kept_view or self.duration
+        self._kept_view = None
         if self._kept is None:
             self.picked = {r.key for r in rows[:4]}
             self.windows, self.active = [], -1
         else:
             self.picked, self.windows, self.active = self._kept
             self._kept = None
+        self.picked |= {r.key for r in rows if r.source == "drawn" and r.uid in self._pick_uids}
+        self._pick_uids.clear()
         self.folder = str(roi_folder(self.path, tag=unit_tag(self.unit)) / "figures")
         if self.summary:
             self._summary_rows()
@@ -454,7 +507,7 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         self.error = ""
         try:
             function(*args, **kwargs)
-        except OSError as error:
+        except (OSError, ValueError) as error:
             self.error = f"save failed: {error}"
 
     def set_trim(self, seconds: float, every_unit: bool = False) -> None:
@@ -478,18 +531,64 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         self.choose(self.unit)
 
     def set_role(self, row, role: str) -> None:
-        """Give ``row`` the role spine or shaft (empty: none) and save it in the domain file."""
+        """Give ``row`` the role spine or shaft (empty: none) and save it: a drawn ROI's as its class in the rois zarr, any other's in the domain file."""
+        if row.source == "drawn":
+            edit_drawn(self.path, self._scan_arr, row.uid, role=role)
+            row.extra["class"] = role
+            row.label = drawn_label(row.extra["note"], role, row.uid)
+            if self.roles.pop(row.extra["note"], None):
+                write_role(self.path, self.unit, row.extra["note"], "")
+            return
         write_role(self.path, self.unit, role_key(row), role)
         if role:
             self.roles[role_key(row)] = role
         else:
             self.roles.pop(role_key(row), None)
 
+    def set_pair(self, spine, shaft) -> None:
+        """Pair the ``spine`` row with the ``shaft`` row (None: with the nearest) and save it in the domain file."""
+        shaft_id = "" if shaft is None else role_key(shaft)
+        write_pair(self.path, self.unit, role_key(spine), shaft_id)
+        if shaft_id:
+            self.pairs[role_key(spine)] = shaft_id
+        else:
+            self.pairs.pop(role_key(spine), None)
+
+    def row_id(self, row) -> str:
+        return role_key(row)
+
+    def row_partners(self, rows) -> list[int | None]:
+        """For each of ``rows``, the place among them of the shaft picked for it."""
+        places = {role_key(r): i for i, r in enumerate(rows)}
+        return [places.get(self.pairs.get(role_key(r), "")) for r in rows]
+
+    def role_pairs(self) -> list[tuple]:
+        """Every ``(spine row, shaft row)`` of the unit, plotted or not, paired as the Spine / shaft page pairs them."""
+        roles = [self._role(r) for r in self.rows]
+        spines, shafts = ([i for i, r in enumerate(roles) if r == role] for role in ROLES)
+        pairs = pair_spines(spines, shafts, self.row_positions(self.rows), self.row_partners(self.rows))
+        return [(self.rows[k], self.rows[j]) for k, j in pairs]
+
+    def _forget_row(self, row) -> None:
+        """Take a deleted drawn ROI out of the window and the domain file."""
+        name = role_key(row)
+        if name in self.pairs:
+            self.set_pair(row, None)
+        for spine in [r for r in self.rows if self.pairs.get(role_key(r)) == name]:
+            self.set_pair(spine, None)
+        if self.rejected.pop(name, None):
+            write_rejected(self.path, self.unit, name, [])
+        self.rows = [r for r in self.rows if r is not row]
+        self.picked = self.picked - {row.key}
+
     def row_positions(self, rows) -> np.ndarray:
-        """Each row's middle in um, ``(n_rows, 3)``: a line's, a group's mean over its lines; NaN for a row with no position."""
+        """Each row's middle in um, ``(n_rows, 3)``: a line's or a drawn ROI's, a group's mean over its lines; NaN for a row with no position."""
         lines = self._roi_rows()
         out = np.full((len(rows), 3), np.nan)
         for i, row in enumerate(rows):
+            if "center_um" in (row.extra or {}):
+                out[i] = row.extra["center_um"]
+                continue
             ends = [lines[k].extra for k in self._row_lines(row) if "start_um" in (lines[k].extra or {})]
             if ends:
                 out[i] = np.mean([(np.asarray(e["start_um"]) + np.asarray(e["end_um"])) / 2 for e in ends], axis=0)
@@ -501,7 +600,7 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         if self.soma_tree is None:
             return out
         points = [
-            [self.soma_um[k][2] for k in self._row_lines(row) if k in self.soma_um and self.soma_um[k][1] <= MAX_GAP_UM]
+            [self.soma_um[k][2] for k in self._outline_keys(row) if k in self.soma_um and self.soma_um[k][1] <= MAX_GAP_UM]
             for row in rows
         ]
         for i in range(len(rows)):
@@ -520,6 +619,10 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         if row.source == DOMAIN_SOURCE:
             return list(extra["lines"])
         return [extra["line"]] if "line" in extra else []
+
+    def _outline_keys(self, row) -> list:
+        """What the row's outlines are known by on the pictures: its lines, a drawn ROI's own row key."""
+        return [row.key] if row.source == "drawn" else self._row_lines(row)
 
     def _block_line(self) -> str:
         """The unit's block in the domain file: its start and what changed there."""
@@ -569,15 +672,23 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         if self.max_frames is not None and self.frames >= self.max_frames:
             hello_imgui.get_runner_params().app_shall_exit = True
         self.hovered_lines, self._hovering = frozenset(self._hovering), set()
+        self.hovered_row, self._hovered_next = self._hovered_next, None
         self._poll()
         if self.playing:
             now = time.perf_counter()
             step = (now - self._played_at) * self.play_speed
             self._played_at = now
             x0, x1 = self.x_view
-            if x1 + step >= self.duration[1]:
+            if self._movie_on():
+                self.cursor += step
+                if self.cursor >= self.duration[1]:
+                    self.cursor, self.playing = self.duration[1], False
+                self._show_time(self.cursor)
+                step = 0.0
+            elif x1 + step >= self.duration[1]:
                 step, self.playing = self.duration[1] - x1, False
-            self._set_x = (x0 + step, x1 + step)
+            if step:
+                self._set_x = (x0 + step, x1 + step)
         if self._dialog is not None and self._dialog.ready():
             picked = self._dialog.result()
             self._dialog = None
@@ -590,9 +701,14 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
             self._keys()
         if self.summary:
             self._step_summary()
-        self.show_image = self._draw_floating(
-            PANEL_IMAGE, self.show_image, IMAGE_SIZE, self._draw_image
-        )
+        if not self.served:
+            self.show_image = self._draw_floating(
+                PANEL_IMAGE, self.show_image, IMAGE_SIZE, self._draw_image
+            )
+            if self.rows:
+                self.show_scan = self._draw_floating(
+                    PANEL_SCAN, self.show_scan, SCAN_SIZE, self._draw_scan, low=True
+                )
         self.show_preview = self._draw_floating(
             PANEL_PREVIEW, self.show_preview, PREVIEW_SIZE, self._draw_preview
         )
@@ -655,21 +771,47 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         self.view.kind = SUMMARY_KIND if all(SUMMARY_KIND in r.kinds for r in picked) else TraceView().kind
         self.show_events = self.show_image = True
 
-    def _draw_floating(self, label: str, shown: bool, size, draw) -> bool:
-        """A window that opens floating and docks where it is dragged;
-        returns whether it is still open.
+    def _movie_on(self) -> bool:
+        return self.show_scan and self.scan_movie and self.cursor is not None
+
+    def _show_time(self, t: float) -> None:
+        """Move the time in view, as wide as it is, only when ``t`` is outside it: a page on when it left at the end, else around it."""
+        x0, x1 = self.x_view if self._set_x is None else self._set_x
+        if x0 <= t <= x1:
+            return
+        width = x1 - x0
+        start = t if x1 < t < x1 + width else t - width / 2
+        start = min(max(start, self.duration[0]), max(self.duration[1] - width, self.duration[0]))
+        self._set_x = (start, start + width)
+
+    def toggle_play(self) -> None:
+        """Play the movie at the cursor while it is on, else scroll the traces; from the start once at the end."""
+        self.playing, self._played_at = not self.playing, time.perf_counter()
+        if not self.playing:
+            return
+        x0, x1 = self.x_view
+        if self._movie_on():
+            if self.cursor >= self.duration[1]:
+                self.cursor = self.duration[0]
+        elif x1 >= self.duration[1]:
+            self._set_x = (self.duration[0], self.duration[0] + x1 - x0)
+
+    def _draw_floating(self, label: str, shown: bool, size, draw, low: bool = False) -> bool:
+        """A window that opens floating, at the top right or (``low``) the
+        bottom right, and docks where it is dragged; returns whether it is still open.
         """
         if not shown:
             return False
         work = imgui.get_main_viewport()
         corner = imgui.ImVec2(
             work.work_pos.x + work.work_size.x - FLOAT_MARGIN,
-            work.work_pos.y + FLOAT_MARGIN,
+            work.work_pos.y + (work.work_size.y - FLOAT_MARGIN if low else FLOAT_MARGIN),
         )
         imgui.set_next_window_pos(
-            corner, imgui.Cond_.first_use_ever, imgui.ImVec2(1.0, 0.0)
+            corner, imgui.Cond_.first_use_ever, imgui.ImVec2(1.0, 1.0 if low else 0.0)
         )
         imgui.set_next_window_size(imgui.ImVec2(*size), imgui.Cond_.first_use_ever)
+        imgui.set_next_window_bg_alpha(1.0)
         expanded, shown = imgui.begin(label, True)
         if expanded:
             draw()
@@ -697,6 +839,7 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         if not imgui.begin_menu("View"):
             return
         _, self.show_image = imgui.menu_item(PANEL_IMAGE, "m", self.show_image)
+        _, self.show_scan = imgui.menu_item(PANEL_SCAN, "p", self.show_scan)
         _, self.show_preview = imgui.menu_item(PANEL_PREVIEW, "", self.show_preview)
         if self.served:
             imgui.end_menu()
@@ -827,6 +970,17 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
             self.show_side(not self.side_shown())
         if imgui.is_key_pressed(imgui.Key.m, False):
             self.show_image = not self.show_image
+        if imgui.is_key_pressed(imgui.Key.p, False):
+            self.show_scan = not self.show_scan
+        if self.scan_points is not None:
+            self._scan_keys()
+        if imgui.is_key_pressed(imgui.Key.d, False):
+            self.start_drawing()
+        row = next((r for r in self.rows if r.key == self.hovered_row), None)
+        for key, role in ((imgui.Key._1, "spine"), (imgui.Key._2, "shaft"), (imgui.Key._0, "")):
+            if row is not None and imgui.is_key_pressed(key, False):
+                self.write(self.set_role, row, role)
+        self._event_keys()
 
     def _draw_settings(self) -> None:
         if not self.rows:
@@ -860,7 +1014,7 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         """Distance from the soma along the trace: a line's own, a group's mean over its lines on the cell, None without one."""
         on_cell = [
             self.soma_um[k][0]
-            for k in self._row_lines(row)
+            for k in self._outline_keys(row)
             if k in self.soma_um and self.soma_um[k][1] <= MAX_GAP_UM
         ]
         return float(np.mean(on_cell)) if on_cell else None
@@ -871,7 +1025,7 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
 
     def _route_distance(self, row) -> float | None:
         """Length of the ridge route from the soma: a line's own, a group's mean over its lines, None without one."""
-        routes = [self.route_um[k] for k in self._row_lines(row) if k in self.route_um]
+        routes = [self.route_um[k] for k in self._outline_keys(row) if k in self.route_um]
         return float(np.mean(routes)) if routes else None
 
     def _route_sort_key(self, row) -> float:
@@ -879,7 +1033,21 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         return np.inf if distance is None else distance
 
     def _role(self, row) -> str:
+        """A drawn ROI's class when it is spine or shaft, else the role in the domain file (4.1 kept a drawn ROI's there, under its name)."""
+        if row.source == "drawn":
+            return row.extra["class"] if row.extra["class"] in ROLES else self.roles.get(row.extra["note"], "")
         return self.roles.get(role_key(row), "")
+
+    def _outline_rgb(self, row) -> tuple[float, float, float]:
+        """The color a row's outline is drawn in: its role's, or its trace's."""
+        return rgb(ROLE_COLORS[self._role(row)]) if self.color_by_role else self._row_rgb(row)
+
+    def _row_text(self, row) -> str:
+        """What a hovered drawn ROI's tooltip says."""
+        partner = next((shaft.name for spine, shaft in self.role_pairs() if spine is row), None)
+        role = self._role(row)
+        parts = [row.name, "" if role in row.name else role, f"paired with {partner}" if partner else ""]
+        return ", ".join(p for p in parts if p)
 
     def save_distances(self) -> Path:
         """Write the ROI table's soma distances, a row per group and per line,
@@ -892,12 +1060,12 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         with open(path, "w", newline="") as f:
             out = csv.writer(f)
             out.writerow(["roi", "kind", "lines", "length_um", "soma_um", "route_um", "role"])
-            for row in [*self._groups(), *self._roi_rows().values()]:
+            for row in [*self._groups(), *self._roi_rows().values(), *(r for r in self.rows if r.source == "drawn")]:
                 values = ((row.extra or {}).get("length_um"), self._soma_distance(row), self._route_distance(row))
                 out.writerow(
                     [
                         row.name,
-                        "group" if row.source == DOMAIN_SOURCE else "line",
+                        {DOMAIN_SOURCE: "group", "drawn": "drawn"}.get(row.source, "line"),
                         " ".join(str(k) for k in self._row_lines(row)),
                         *("" if v is None or not np.isfinite(v) else f"{v:.1f}" for v in values),
                         self._role(row),
@@ -911,6 +1079,10 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
             imgui.text_disabled("no unit open")
             return
         shown = self._shown_rows()
+        if imgui.small_button("draw"):
+            self.start_drawing()
+        imgui.set_item_tooltip("Outline spines and shafts on the scan's own pixels (d).")
+        imgui.same_line()
         if imgui.small_button("all"):
             self.picked |= {r.key for r in shown}
         imgui.same_line()
@@ -951,8 +1123,10 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         imgui.table_setup_scroll_freeze(0, 1)
         imgui.table_setup_column("ROI", imgui.TableColumnFlags_.width_stretch)
         imgui.table_setup_column("um", imgui.TableColumnFlags_.width_fixed)
-        imgui.table_setup_column("soma (um)", imgui.TableColumnFlags_.width_fixed)
-        imgui.table_setup_column("route (um)", imgui.TableColumnFlags_.width_fixed)
+        # the names need the room until there is a distance to show
+        for name, found in (("soma (um)", self.soma_um), ("route (um)", self.route_um)):
+            hidden = 0 if found else imgui.TableColumnFlags_.disabled
+            imgui.table_setup_column(name, imgui.TableColumnFlags_.width_fixed | hidden)
         imgui.table_setup_column("role", imgui.TableColumnFlags_.width_fixed)
         imgui.table_setup_column("source", imgui.TableColumnFlags_.width_fixed)
         imgui.table_headers_row()
@@ -995,7 +1169,7 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
     def _draw_roi_row(self, row, scope: str, parent: bool = False) -> bool:
         """One row of the ROI table; ``scope`` tells a line listed under several groups apart. A ``parent`` row opens a tree node and returns whether it is open."""
         imgui.table_next_row()
-        lines = self._row_lines(row)
+        lines = self._outline_keys(row)
         if self.hovered_lines.intersection(lines):
             imgui.table_set_bg_color(imgui.TableBgTarget_.row_bg0, imgui.get_color_u32(imgui.Col_.header_hovered))
         imgui.table_next_column()
@@ -1017,16 +1191,24 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
             self.picked = (self.picked | {row.key}) if on else (self.picked - {row.key})
         if imgui.is_item_hovered():
             self._hovering.update(lines)
+            self._hovered_next = row.key
+        if row.source == "drawn" and imgui.begin_popup_context_item(f"##role{scope}{row.key}"):
+            if imgui.is_window_appearing():
+                self._menu_name = row.extra["note"]
+            self._draw_role_menu(row)
+            imgui.end_popup()
         if imgui.is_item_hovered() and "length_um" in (row.extra or {}):
             e = row.extra
             imgui.set_tooltip(
                 f"{e.get('length_um', 0):.1f} um long, a sample every "
-                f"{e.get('sample_um', 0):.2f} um; right-click for its groups"
+                f"{e.get('sample_um', 0):.2f} um; right-click for its role and groups"
             )
         if imgui.is_item_hovered() and row.source == DOMAIN_SOURCE:
             members = ", ".join(f"ROI {k}" for k in row.extra["lines"])
             imgui.set_tooltip(f"mean of every pixel of {members}")
         if "line" in (row.extra or {}) and imgui.begin_popup_context_item(f"##groups{scope}{row.key}"):
+            self._draw_role_menu(row)
+            imgui.separator()
             self._draw_group_menu(row.extra["line"])
             imgui.end_popup()
         imgui.table_next_column()
@@ -1048,12 +1230,12 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
             imgui.set_item_tooltip("cheapest route from the soma through the Z-stack's ridge filter, as SNT traces")
         imgui.table_next_column()
         options = ("", *ROLES)
-        role = self.roles.get(role_key(row), "")
+        role = self._role(row)
         imgui.set_next_item_width(hello_imgui.em_size(4.5))
         changed, i = imgui.combo(f"##role{scope}{row.key}", options.index(role), list(options))
         if changed:
             self.write(self.set_role, row, options[i])
-        imgui.set_item_tooltip("Spine or shaft: the Events and Spine / shaft pages call events by it.")
+        imgui.set_item_tooltip("Spine or shaft: the Events and Spine / shaft pages call events by it. 1 and 2 over a row or an outline set it, 0 clears it.")
         imgui.table_next_column()
         if "denoised_lines" in (row.extra or {}):
             imgui.text_colored(ERROR, "rerun")
@@ -1114,11 +1296,8 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
     def _draw_traces(self) -> None:
         picked = self._picked_rows()
         if imgui.button("Pause" if self.playing else "Play"):
-            self.playing, self._played_at = not self.playing, time.perf_counter()
-            x0, x1 = self.x_view
-            if self.playing and x1 >= self.duration[1]:
-                self._set_x = (self.duration[0], self.duration[0] + x1 - x0)
-        imgui.set_item_tooltip("Scroll the traces through the recording at the speed beside it.")
+            self.toggle_play()
+        imgui.set_item_tooltip("Scroll the traces through the recording at the speed beside it, or play the Scan panel's movie while it is on.")
         imgui.same_line()
         imgui.set_next_item_width(hello_imgui.em_size(5))
         _, speed = imgui.input_float("s / s", self.play_speed, 0.0, 0.0, "%g")
@@ -1129,6 +1308,7 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         if changed:
             self._held.clear()
         imgui.set_item_tooltip("Fix each row's y range to its whole recording instead of fitting it to the time in view.")
+        self._draw_event_review()
         with plot_style(grid=True):
             self._draw_overview(picked[0])
             height = max(
@@ -1266,6 +1446,7 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
             x, y = result.pyramid.view(x0, x1, columns)
             line(f"{row.name}", y, x=x, color=rgb(self._color(row)), legend=False)
             self._draw_event_marks(row, x0, x1)
+            self._draw_cursor(row)
             if result.view != self._view_key:
                 implot.annotation(
                     x0,
@@ -1317,6 +1498,7 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         )
         if changed:
             v.kind = kinds[i]
+        self._draw_vnoiser()
         if v.kind != "raw":
             methods = list(DFF_METHODS)
             changed, i = imgui.combo("baseline", methods.index(d.method), methods)
@@ -1447,6 +1629,67 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
         if remove is not None:
             del self.windows[remove]
             self.active = min(self.active, len(self.windows) - 1)
+
+    def _draw_vnoiser(self) -> None:
+        """Run vnoiser on this unit's channel; its denoised traces become a kind of their own once it is done."""
+        if not HAS_VNOISER:
+            return
+        running = self._vnoiser_pid is not None
+        imgui.begin_disabled(running or self._scan_arr is None)
+        if imgui.small_button("vnoiser running..." if running else "run vnoiser"):
+            self.write(self.run_vnoiser)
+        imgui.end_disabled()
+        imgui.set_item_tooltip("Denoise every group, line and drawn ROI of this unit on this channel, with vnoiser's default settings. Tick invert first for an indicator that dims (ASAP, JEDI).")
+
+    def run_vnoiser(self) -> None:
+        """Start the vnoiser worker on this unit, with its results in the recording's ROI folder."""
+        from mbo_utilities.gui.widgets.process_manager import get_process_manager
+        from mbo_utilities.vnoiser.params import VnoiserSettings
+
+        munit = self.unit.rsplit("/", 1)[-1]
+        domains = vnoiser_domains(self.path, self._scan_arr)
+        folder = roi_folder(self.path) / "vnoiser"
+        settings = VnoiserSettings()
+        ## NOTE: vnoiser flips the sign by default, for voltage indicators that dim; one that brightens must stay up
+        settings.polarity = "flip_z" if self.view.invert else "none"
+        self._vnoiser_pid = get_process_manager().spawn(
+            task_type="vnoiser",
+            args={
+                "input_path": str(self.path),
+                "reader_kwargs": {"unit": self.unit},
+                "output_dir": str(folder),
+                "units": [self.unit],
+                "first_env": [scan_of(self.unit)],
+                "domains": domains,
+                "channel": self.channel,
+                "registered": self.registered,
+                "settings": settings.to_dict(),
+            },
+            description=f"vnoiser: {munit}, {len(domains)} domain(s)",
+            output_path=str(folder),
+        )
+        if self._vnoiser_pid is None:
+            self.error = "could not start vnoiser"
+        else:
+            self.status = f"vnoiser is running on {munit}"
+
+    def _poll_vnoiser(self) -> None:
+        """Once a second, read the rows again when the run this window started has finished."""
+        if self._vnoiser_pid is None or time.monotonic() - self._vnoiser_polled < 1.0:
+            return
+        self._vnoiser_polled = time.monotonic()
+        from mbo_utilities.gui.widgets.process_manager import get_process_manager
+
+        manager = get_process_manager()
+        manager.cleanup_finished()
+        info = next((p for p in manager.get_running() if p.pid == self._vnoiser_pid), None)
+        if info is not None and info.is_alive() and info.status == "running":
+            return
+        self._vnoiser_pid = None
+        if info is None or info.status != "completed":
+            self.error = f"vnoiser failed: {'' if info is None else info.status_message or info.status}"
+        elif self.unit in (info.args or {}).get("units", ()):
+            self.reload()
 
     def _draw_export(self) -> None:
         s = self.figure
@@ -1733,7 +1976,8 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
 
     def draw_page(self) -> None:
         """One frame with no hello_imgui runner (a served canvas): the menu bar, ROIs over
-        Settings in a left column, the plots in the rest and the status line.
+        Settings in a left column, the plots, the scan over the picture in a right column
+        while either is shown, and the status line.
         """
         self.update()
         size = imgui.ImVec2(0, -imgui.get_frame_height_with_spacing())
@@ -1752,14 +1996,38 @@ class DashboardApp(MorphologyMixin, ReadoutsMixin):
             imgui.end_child()
             imgui.end_child()
             imgui.same_line()
-        imgui.begin_child("plots")
+        pictures = [
+            (label, draw)
+            for label, shown, draw in ((PANEL_SCAN, self.show_scan, self._draw_scan), (PANEL_IMAGE, self.show_image, self._draw_image))
+            if shown and self.rows
+        ]
+        room = imgui.get_content_region_avail()
+        ## NOTE: one child whether or not there are pictures: implot keeps a plot's time axis under its window
+        width = room.x * (1 - PICTURES_RATIO) if pictures else room.x
+        if bool(pictures) != self._pictures_shown:
+            ## NOTE: a child that can be resized otherwise keeps the size it had
+            self._pictures_shown = bool(pictures)
+            imgui.set_next_window_size(imgui.ImVec2(width, room.y))
+        imgui.begin_child("plots", imgui.ImVec2(width, 0), imgui.ChildFlags_.resize_x if pictures else imgui.ChildFlags_.none)
         self._draw_center()
         imgui.end_child()
+        for i, (label, draw) in enumerate(pictures):
+            if i == 0:
+                imgui.same_line()
+                imgui.begin_group()
+            last = i == len(pictures) - 1
+            size = imgui.ImVec2(0, 0 if last else room.y * SCAN_RATIO)
+            imgui.begin_child(label, size, imgui.ChildFlags_.none if last else imgui.ChildFlags_.resize_y)
+            imgui.separator_text(label)
+            draw()
+            imgui.end_child()
+            if last:
+                imgui.end_group()
         imgui.end_child()
         self._draw_status()
 
     def close(self) -> None:
-        for executor in (self._loader, self._worker, self._morpher):
+        for executor in (self._loader, self._worker, self._morpher, self._viewer):
             executor.shutdown(wait=False, cancel_futures=True)
 
     def docking_params(self) -> hello_imgui.DockingParams:

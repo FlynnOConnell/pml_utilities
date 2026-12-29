@@ -17,7 +17,6 @@ from collections import OrderedDict
 from pathlib import Path
 from typing import Any
 
-import cv2
 import numpy as np
 from masknmf.visualization.imgui import (
     RoiOrder,
@@ -47,6 +46,8 @@ from mbo_utilities.gui.imgui import (
 from mbo_utilities.gui.imgui.behavior import BehaviorPlot
 from mbo_utilities.gui.imgui.motion import MotionPlot
 from mbo_utilities.gui.playhead import Playhead, TimeAxis
+from mbo_utilities.annotation.store import MIN_ROI_PIXELS
+from mbo_utilities.gui.imgui.polygon import fill_polygon
 from mbo_utilities.gui.roi._shared import (
     BEHAVIOR_PLOT_HEIGHT,
     COLOR_BY,
@@ -54,7 +55,6 @@ from mbo_utilities.gui.roi._shared import (
     CONTOUR_SHAPES,
     DEFAULT_LABEL_NAMES,
     KEYBINDS,
-    MIN_ROI_PIXELS,
     MOTION_PANEL_HEIGHT,
     PANEL_HEIGHT,
     POSITION_KEYS,
@@ -362,6 +362,10 @@ class ManualRoiWidget(
         self.strip.register(self._traces_panel)
 
         self._closed = False
+        # the rois zarr as last read or written here, and its time stamp: another window may write it too
+        self._disk_store: RoiLabelStore | None = None
+        self._disk_stamp: int | None = None
+        self._disk_looked = 0.0
         self._restore()
         self._restore_runs(runs)
         self.model.add_event_handler(self._on_rois, "rois")
@@ -724,13 +728,8 @@ class ManualRoiWidget(
             self.status = "a region needs three points"
             return
         drawn = np.asarray(points, np.float32)
-        points = np.round(drawn).astype(np.int32)
-        points[:, 0] = points[:, 0].clip(0, self.nx - 1)
-        points[:, 1] = points[:, 1].clip(0, self.ny - 1)
-        filled = np.zeros((self.ny, self.nx), np.uint8)
-        cv2.fillPoly(filled, [points], 1)
         self._push_undo()
-        index = self.store.add_roi(self.z, filled.astype(bool), polygon=drawn)
+        index = self.store.add_roi(self.z, fill_polygon(drawn, self.ny, self.nx), polygon=drawn)
         if index is None:
             self._undo.pop()
             self.status = f"under {MIN_ROI_PIXELS} px, not added"
@@ -1326,6 +1325,7 @@ class ManualRoiWidget(
                 row, col = trace.extra["pixel"]
                 self.pixels[(store.plane_of(pos), int(row), int(col))] = trace.key
         self._saved_runs = list(contents.runs)
+        self._note_disk()
         self.status = f"restored {len(store.rois)} ROIs from {found.name}"
         self.refresh_overlay()
 
@@ -1448,6 +1448,7 @@ class ManualRoiWidget(
         """Write the store, the quick traces and the run list to the rois zarr; ``OSError`` when the folder cannot be written."""
         arr = base_array(self.iw.data[0]) if self.iw.data else None
         target = self._save_target()
+        self.take_disk_changes()
         RoiFile(target).save(
             self.store,
             self.traces.rows,
@@ -1455,7 +1456,38 @@ class ManualRoiWidget(
             runs=self._run_entries(),
             scale=tuple(getattr(arr, name, None) for name in ("dz", "dy", "dx")),
         )
+        self._note_disk()
         return target
+
+    def _saved_stamp(self) -> int | None:
+        """When the rois zarr this data saves to was last written; None when there is none."""
+        try:
+            return (self._save_target() / "zarr.json").stat().st_mtime_ns
+        except FileNotFoundError:
+            return None
+
+    def _note_disk(self) -> None:
+        self._disk_store, self._disk_stamp = self.store.snapshot(), self._saved_stamp()
+
+    def take_disk_changes(self) -> None:
+        """Take in what another window (the dashboard) saved to this data's rois zarr since it was last read or written here."""
+        stamp = None if self.fpath is None else self._saved_stamp()
+        if stamp is None or stamp == self._disk_stamp:
+            return
+        try:
+            saved = RoiFile.load(self._save_target()).store
+        except (OSError, ValueError, KeyError) as e:
+            # caught between the other window's two renames; the next look reads it whole
+            self.logger.debug(f"could not read {self._save_target()}: {e}")
+            return
+        if saved.shape != self.store.shape:
+            return
+        before = self._disk_store or RoiLabelStore(*saved.shape)
+        self._disk_store, self._disk_stamp = saved, stamp
+        restoring, self._restoring = self._restoring, True
+        if self.store.take_changes(before, saved):
+            self.status = "took in ROIs another window saved"
+        self._restoring = restoring
 
     def _autosave(self):
         if not self.autosave or self.fpath is None or self._restoring:
