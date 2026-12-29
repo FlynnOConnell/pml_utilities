@@ -840,8 +840,8 @@ def _run_gui_impl(
                 or importlib.util.find_spec("torch") is None
             ):
                 raise click.ClickException(
-                    f"{Path(data_in).name} is a masknmf result and opens in masknmf's "
-                    f"viewers, but masknmf (with torch) is not installed here: {MASKNMF_HINT}"
+                    f"{Path(data_in).name} is a masknmf result and opens in fastophys's "
+                    f"viewers, but fastophys (with torch) is not installed here: {MASKNMF_HINT}"
                 )
             from mbo_utilities.gui.masknmf_vis import MasknmfViewers
 

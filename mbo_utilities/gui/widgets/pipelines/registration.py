@@ -247,7 +247,7 @@ class RegistrationPipelineWidget(PipelineWidget):
 
 
 def can_register(parent: Any) -> bool:
-    """True when masknmf is installed and the recording on screen can be registered."""
+    """True when fastophys is installed and the recording on screen can be registered."""
     iw = parent.image_widget
     return HAS_MASKNMF and bool(iw is not None and iw.data) and RegistrationPipelineWidget.applies_to(iw.data[0])
 
