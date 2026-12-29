@@ -188,11 +188,34 @@ def test_viewers_need_masknmf(run_dir):
         viewers.open("compression")
 
 
+def test_classification_opens_through_fastophys(run_dir, monkeypatch):
+    try:
+        from fastophys.visualization import ClassificationVis
+    except Exception as e:
+        pytest.skip(f"fastophys not importable: {e}")
+    from mbo_utilities.gui.masknmf_vis import MasknmfViewers
+
+    opened = []
+
+    class Shown:
+        def show(self):
+            return "shown"
+
+    monkeypatch.setattr(
+        ClassificationVis,
+        "from_fastophys",
+        classmethod(lambda cls, paths: opened.append(paths) or Shown()),
+    )
+    path = run_dir / "calcium_spine_demixing.hdf5"
+    assert MasknmfViewers(path, device="cpu").open("classification") == "shown"
+    assert opened == [[str(path)]]
+
+
 def test_frames_are_rebuilt_with_numpy_without_torch(run_dir, monkeypatch):
-    # MBO_GPU=0 forces the cpu path, which must never import torch or masknmf
+    # MBO_GPU=0 forces the cpu path, which must never import torch or fastophys
     monkeypatch.setenv("MBO_GPU", "0")
     monkeypatch.setitem(sys.modules, "torch", None)
-    monkeypatch.setitem(sys.modules, "masknmf", None)
+    monkeypatch.setitem(sys.modules, "fastophys", None)
     from mbo_utilities.arrays.demixing import DemixingArray
 
     path = run_dir / "calcium_spine_demixing.hdf5"
