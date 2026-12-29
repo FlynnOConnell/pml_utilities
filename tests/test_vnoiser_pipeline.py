@@ -232,6 +232,7 @@ def _chessboard_mesc(path, *, n_frames=1200, step_ms=5.0, extra_unit=False):
     return page
 
 
+@pytest.mark.slow
 def test_chessboard_patches_run_as_scans(tmp_path):
     """A chessboard unit's patches are ROIs like a line scan's lines: read, grouped one per domain,
     denoised with the settings scaled to its frame rate, written as a PF folder.
@@ -317,6 +318,7 @@ def test_chessboard_patches_run_as_scans(tmp_path):
     assert len(files.peaks["1"]["roi1"]) <= 5
 
 
+@pytest.mark.slow
 def test_the_viewer_opens_a_mesc_on_a_scan_its_pf_folder_holds(tmp_path):
     """`mbo scan.mesc` lands on the first unit the pipeline processed, not the file's first ROI unit."""
     from mbo_utilities.gui.run_gui import _first_linescan_unit
@@ -335,6 +337,7 @@ def test_the_viewer_opens_a_mesc_on_a_scan_its_pf_folder_holds(tmp_path):
     assert _first_linescan_unit(mesc) == "MSession_0/MUnit_2"
 
 
+@pytest.mark.slow
 def test_planes_pick_the_rois_and_cut_the_domains(tmp_path):
     """The input contract's 1-based ``planes`` are ROIs on an AOD unit (its Z axis): only they are
     read, every domain is cut down to them, an emptied domain is dropped.
@@ -399,6 +402,7 @@ def test_planes_pick_the_rois_and_cut_the_domains(tmp_path):
     assert "traces/scan1_denoised.npy" in paths
 
 
+@pytest.mark.slow
 def test_one_roi_of_one_channel_runs_and_belongs_to_its_file(tmp_path):
     """What the MESc tab's button submits: one scan, one ROI (``planes``), one channel. The run reads
     that channel, records the domain table it was given, and belongs to its own file: another
@@ -458,6 +462,7 @@ def test_one_roi_of_one_channel_runs_and_belongs_to_its_file(tmp_path):
     ]
 
 
+@pytest.mark.slow
 def test_zarr_is_the_default_output_and_holds_the_whole_run(tmp_path):
     """The default ``output_format="zarr"`` writes one
     ``<input>.<stamp>.vnoiser.zarr`` beside the input, no pickles and no PF
@@ -580,6 +585,7 @@ def test_zarr_is_the_default_output_and_holds_the_whole_run(tmp_path):
     ) == ["scan1"]
 
 
+@pytest.mark.slow
 def test_every_step_is_timed_and_logged(tmp_path):
     """Each ROI read, each scan's dF/F, each domain's denoising and each write is logged with its
     time and memory; the same record lands in pipeline.json (``timing``, ``processing_history``),
@@ -1109,6 +1115,7 @@ def test_preview_names_the_domain_it_read(tmp_path):
     assert found["name"] == "soma" and found["rois"] == [0, 2]
 
 
+@pytest.mark.slow
 def test_a_trimmed_scan_is_read_from_its_trim_and_says_so(tmp_path, monkeypatch):
     """The domain file's trim starts the preview and the run there, on the
     recording's clock, and the run records each scan's window.

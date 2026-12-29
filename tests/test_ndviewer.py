@@ -565,6 +565,7 @@ class TestSameDimsSwap:
 
 
 class TestDimsChangingSwap:
+    @pytest.mark.slow
     def test_5d_to_4d_and_back(self):
         base5 = make_base_5d((20, 2, 3, 32, 32), seed=5)
         arr5 = LazyStandIn(base5)
@@ -692,6 +693,7 @@ class TestTeardownFetchRace:
         finally:
             iw.close()
 
+    @pytest.mark.slow
     def test_dead_fetch_keys_do_not_grow_over_swap_cycles(self):
         base = np.zeros((30, 16, 16), dtype=np.float32)
         iw = _make_viewer(LazyStandIn(base), slider_dim_names=("Timepoint",))

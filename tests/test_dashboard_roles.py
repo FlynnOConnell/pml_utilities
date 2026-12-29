@@ -79,6 +79,7 @@ def test_a_drawn_roi_is_saved_for_the_studio_and_read_alone(patches, monkeypatch
     assert [r.uid for r in again if r.source == "drawn"] == [first, second]
 
 
+@pytest.mark.slow
 def test_a_role_stays_with_its_roi_when_one_before_it_is_deleted(patches):
     arr = imread(patches, unit=UNIT)
     uids = [draw(patches, arr, square(k, 1, 3)) for k in (0, 2, 4)]
@@ -133,6 +134,7 @@ def test_rejected_events_count_nowhere():
     assert (kept.tolist(), out.tolist()) == ([200], [500])
 
 
+@pytest.mark.slow
 def test_the_window_draws_marks_pairs_and_rejects(patches):
     app = DashboardApp(patches, unit="MUnit_1", served=True)
     canvas = RenderCanvas(size=(1200, 800))

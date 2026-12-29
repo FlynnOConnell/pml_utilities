@@ -47,13 +47,16 @@ pages:
     paths:
       - public
 
-# the test suite on every merge request into main and every push to main. The
-# viewer tests draw offscreen on lavapipe, Mesa's CPU Vulkan driver.
+# the test suite on every merge request into main, and with the slow tests on
+# every push to main. The viewer tests draw offscreen on lavapipe, Mesa's CPU
+# Vulkan driver.
 test:
   image: ghcr.io/astral-sh/uv:python3.12-bookworm
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "main"
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      variables:
+        PYTEST_ARGS: --slow
   variables:
     UV_CACHE_DIR: $CI_PROJECT_DIR/.uv-cache
     UV_LINK_MODE: copy
@@ -67,4 +70,4 @@ test:
     - apt-get update -qq
     - apt-get install -y -qq --no-install-recommends mesa-vulkan-drivers libegl1 libgl1 libglib2.0-0 ffmpeg git > /dev/null
     - uv sync --locked --all-extras
-    - .venv/bin/python -m pytest -q -p no:cacheprovider --durations=15
+    - .venv/bin/python -m pytest -q -p no:cacheprovider --durations=15 $PYTEST_ARGS

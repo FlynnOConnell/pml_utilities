@@ -127,6 +127,7 @@ class TestToVideoSynthetic:
         bar_top_y = bar_bottom_y - bar_h
         return bar_top_y, bar_bottom_y, pad_x, pad_x + bar_px, label_baseline_y
 
+    @pytest.mark.slow
     def test_scalebar_writes_white_pixels(self, tmp_path):
         """Scalebar must leave white pixels in the exact bar rectangle."""
         import imageio.v3 as iio
@@ -174,6 +175,7 @@ class TestToVideoSynthetic:
         )
         assert result.exists()
 
+    @pytest.mark.slow
     def test_scalebar_reads_metadata_pixel_resolution(self, tmp_path):
         """Regression: ScanImage-style arrays expose pixel size via
         metadata['pixel_resolution'] = (dx, dy), not an arr.dx attribute.
@@ -245,6 +247,7 @@ class TestToVideoSynthetic:
         assert result.exists()
         assert result.stat().st_size > 0
 
+    @pytest.mark.slow
     @pytest.mark.parametrize(
         "quality", ["preview", "high", "visually lossless", "lossless"]
     )
@@ -258,6 +261,7 @@ class TestToVideoSynthetic:
         assert result.exists()
         assert result.stat().st_size > 0, f"empty output for {quality} {ext}"
 
+    @pytest.mark.slow
     @pytest.mark.parametrize("quality", ["visually lossless", "lossless"])
     @pytest.mark.parametrize("ext", ["mp4", "mov"])
     def test_realistic_size_lossless(self, tmp_path, quality, ext):
