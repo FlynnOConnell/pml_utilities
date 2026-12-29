@@ -217,9 +217,11 @@ KEEP_TEST_OUTPUT=1 uv run pytest tests/  # keep outputs
 MBO_PIPELINE_TIFF=/path/to/raw uv run pytest tests/local/ -v   # needs real ScanImage data
 ```
 
-- CI (`.github/workflows/test_python.yml`) runs only `tests/test_arrays.py
-  tests/test_to_video.py -k synthetic`; everything else must still pass locally
-  before a PR.
+- Changes go to `dev` through merge requests. `main` takes `dev` when a release is
+  ready; pml_envs installs `main`.
+- CI (`.gitlab-ci.yml`) runs the tests without the slow ones on every merge request
+  into `dev` or `main`, and every test on each push to `main`; a merge request
+  merges only once its pipeline passes.
 - Tests use synthetic fixtures from `tests/conftest.py`; real data lives under
   `~/.mbo/tests/lbm/mbo_utilities/` and tests skip when it is absent.
   `RENDERCANVAS_FORCE_OFFSCREEN=1` is set by `conftest.py`; no test opens a window.
