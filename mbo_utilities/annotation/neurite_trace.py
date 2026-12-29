@@ -15,7 +15,7 @@ attrs: mbo_trace, source {path, reader_kwargs, unit}, shape [Z, Y, X],
        voxel_um [dz, dy, dx], channel (0-based)
 ```
 
-Reading it needs only zarr and numpy, so another package (masknmf-toolbox)
+Reading it needs only zarr and numpy, so another package (fastophys)
 reads it from this layout without importing mbo_utilities.
 """
 

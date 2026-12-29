@@ -3,7 +3,7 @@
 pml_utilities prepares the data and masknmf processes it: the Current-dataset
 block, the output folder and the Frames & Planes selection here pick what each
 plane's ``(T, Y, X)`` view holds, and masknmf's own Parameters popup
-(``masknmf.visualization.imgui.parameters.Parameters``) sets the pipeline and
+(``fastophys.visualization.imgui.parameters.Parameters``) sets the pipeline and
 its stages. Run spawns the "masknmf" worker task, which runs masknmf's pipeline
 per plane into masknmf's run folder plus a results zarr. View results opens
 the last run in masknmf's viewer, Spike average in the spike-triggered average
@@ -58,7 +58,7 @@ def _check_masknmf_available() -> bool:
     if _HAS_MASKNMF is None:
         import importlib.util
 
-        _HAS_MASKNMF = importlib.util.find_spec("masknmf") is not None
+        _HAS_MASKNMF = importlib.util.find_spec("fastophys") is not None
     return _HAS_MASKNMF
 
 
@@ -136,7 +136,7 @@ class MaskNMFPipelineWidget(PipelineWidget):
     def parameters(self):
         """masknmf's Parameters popup and its values, built on first use since masknmf imports torch."""
         if self._parameters is None:
-            from masknmf.visualization.imgui.parameters import Parameters
+            from fastophys.visualization.imgui.parameters import Parameters
 
             self._parameters = Parameters(PIPELINE_INITIAL)
         return self._parameters
@@ -220,7 +220,7 @@ class MaskNMFPipelineWidget(PipelineWidget):
 
     def _draw_pipeline_row(self) -> None:
         """The masknmf pipeline, and the button that opens its Parameters popup."""
-        from masknmf.pipelines import scraper
+        from fastophys.pipelines import scraper
 
         slugs = sorted(scraper.pipeline_registry())
         imgui.text_colored(_SUB_COLOR, "Pipeline")

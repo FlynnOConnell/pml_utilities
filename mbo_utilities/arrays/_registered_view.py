@@ -86,16 +86,16 @@ class RegisteredView(LazyArray):
         self._bind()
 
     def _bind(self) -> dict:
-        """``{(c, z): masknmf.RigidRegistrationArray}`` for the registered planes now on the source's Z axis, loaded again when a ROI selection moved them."""
+        """``{(c, z): fastophys.RigidRegistrationArray}`` for the registered planes now on the source's Z axis, loaded again when a ROI selection moved them."""
         planes = tuple(recording_planes(self._source))
         if self._bound is None or self._bound[0] != planes:
-            import masknmf
+            import fastophys
 
             nc = _validated_tczyx_shape(self._source)[1]
             self._bound = (
                 planes,
                 {
-                    (c, z): masknmf.RigidRegistrationArray.from_hdf5(
+                    (c, z): fastophys.RigidRegistrationArray.from_hdf5(
                         self._files[plane], input_movie=PlaneMovie(self._source, z=z, c=c), device=self._device
                     )
                     for z, plane in enumerate(planes)
@@ -115,7 +115,7 @@ class RegisteredView(LazyArray):
 
     @property
     def registration(self) -> dict:
-        """``{(c, z): masknmf.RigidRegistrationArray}`` for every channel of every registered plane on the Z axis, 0-based."""
+        """``{(c, z): fastophys.RigidRegistrationArray}`` for every channel of every registered plane on the Z axis, 0-based."""
         return self._bind()
 
     @property

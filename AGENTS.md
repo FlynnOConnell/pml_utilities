@@ -72,11 +72,10 @@ hint in its `ImportError`. Entry-point groups: `mbo_utilities.lazy_arrays` (read
   PyPI `mbo_utilities`, which `[tool.uv] override-dependencies` removes for a checkout;
   a consumer installs the `suite2p` extra (suite2p, rastermap) and then
   `uv pip install --no-deps lbm-suite2p-python`.
-- masknmf is not a dependency (it is not on PyPI); the user installs it. The `dev`
-  uv group, `MASKNMF_HINT` and the docs pin f11d491, the last commit before
-  masknmf-toolbox became `fastophys` (2026-12-17): the ROI tool draws with its imgui
+- fastophys (masknmf-toolbox until 2026-12-17) is not a dependency; the user installs it
+  from PyPI (`MASKNMF_HINT`, the `dev` uv group). The ROI tool draws with its imgui
   widgets (§7.6); the MaskNMF pipeline runs it. `import mbo_utilities` never imports it; only GUI
-  modules and runners do.
+  modules and runners do. Results, tasks and run folders still name the pipeline `masknmf`.
 
 ## 2. Layer responsibilities
 

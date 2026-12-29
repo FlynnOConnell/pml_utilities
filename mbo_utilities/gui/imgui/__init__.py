@@ -1,6 +1,6 @@
 """Shared imgui widgets for the ROI viewers.
 
-Ported from ``masknmf.visualization.imgui`` so the viewer keeps working
+Ported from ``fastophys.visualization.imgui`` so the viewer keeps working
 against any masknmf branch: the label set, the sortable ROI table, the
 label/progress panels and the summary image popup all live here now. Styling comes from ``mbo_utilities.gui._theme``.
 """

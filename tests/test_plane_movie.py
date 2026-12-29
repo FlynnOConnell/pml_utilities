@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
-
 import numpy as np
 import pytest
-from mbo_utilities.annotation.measure import _factorized, feather_mask, masks_label_image, measure_mean, plane_masks
-from mbo_utilities.arrays.plane import PlaneMovie, _shift, as_movie, movie_dims
+from mbo_utilities.annotation.measure import (
+    _factorized,
+    feather_mask,
+    masks_label_image,
+    measure_mean,
+    plane_masks,
+)
 from mbo_utilities.annotation.store import RoiLabelStore
+from mbo_utilities.arrays.plane import PlaneMovie, _shift, as_movie, movie_dims
 
 
 def _importable(name: str) -> bool:
@@ -179,8 +184,7 @@ def test_measure_mean_reads_only_the_bbox():
 # cpu, and no denoiser: its patch sampler finds nothing on a 48x40 field
 def _toy_pmd(t=24, h=14, w=12, rank=5, seed=0):
     import torch
-
-    from masknmf import CompressionArray
+    from fastophys import CompressionArray
 
     rng = np.random.default_rng(seed)
     u = rng.random((h * w, rank)).astype(np.float32)
@@ -195,11 +199,11 @@ def _toy_pmd(t=24, h=14, w=12, rank=5, seed=0):
 
 
 def test_measure_mean_factorized_single_read():
-    if not (_importable("masknmf") and _importable("torch")):
+    if not (_importable("fastophys") and _importable("torch")):
         pytest.skip("masknmf/torch not importable")
     pmd = _toy_pmd()
     if not hasattr(pmd, "getitem_tensor"):
-        pytest.skip("this masknmf's CompressionArray has no getitem_tensor")
+        pytest.skip("this fastophys CompressionArray has no getitem_tensor")
     assert _factorized(pmd) and not _factorized(pmd[:])
     mask = _disc(6, 5, 3, shape=pmd.shape[1:])
     np.testing.assert_allclose(

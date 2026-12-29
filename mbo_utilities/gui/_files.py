@@ -6,7 +6,7 @@ kdialog on PATH cannot draw one at all. Every path the user has to give goes
 through :func:`draw_path_prompt`: a typed field first, with the native dialog
 as a browse shortcut that is disabled when nothing can draw it.
 
-Mirrors ``masknmf.visualization.imgui.files`` so the two GUIs behave the
+Mirrors ``fastophys.visualization.imgui.files`` so the two GUIs behave the
 same way on the same machine.
 """
 

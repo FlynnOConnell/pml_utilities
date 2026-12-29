@@ -3,7 +3,7 @@
 pml_utilities prepares the data: the plane, channel and frames picked, the
 read features applied, squeezed to the ``(T, Y, X)`` view masknmf takes
 (``plane_view``). masknmf does the rest, configured by the json its Parameters
-popup writes (``masknmf.visualization.imgui.parameters.Parameters.config``).
+popup writes (``fastophys.visualization.imgui.parameters.Parameters.config``).
 Each plane gets masknmf's own run folder under ``<save_path>/zplaneNN/``, and
 a results zarr beside its ``results.hdf5`` for the viewers and ``mbo curate``.
 """
@@ -35,14 +35,14 @@ def pipeline_class(config: dict) -> type:
     Returns
     -------
     type
-        A ``masknmf.pipelines._base.BasePipeline`` subclass.
+        A ``fastophys.pipelines._base.BasePipeline`` subclass.
 
     Raises
     ------
     ValueError
         If no masknmf pipeline has that class name.
     """
-    from masknmf.pipelines import scraper
+    from fastophys.pipelines import scraper
 
     by_name = {cls.__name__: cls for cls in scraper.pipeline_registry().values()}
     if config.get("pipeline") not in by_name:
@@ -169,7 +169,7 @@ def run_planes(
     ValueError
         If the recording has no frame rate and ``run_args`` gives none.
     """
-    from masknmf.pipelines import scraper
+    from fastophys.pipelines import scraper
 
     from mbo_utilities import imread
     from mbo_utilities.masknmf.outputs import write_results

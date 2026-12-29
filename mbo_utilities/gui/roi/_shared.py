@@ -5,11 +5,11 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 import numpy as np
-from imgui_bundle import imgui
-from masknmf.visualization.imgui import (
+from fastophys.visualization.imgui import (
     RoiOrder,
 )
-from masknmf.visualization.imgui.keybinds import CLASSIFICATION, DEMIXING, Bind
+from fastophys.visualization.imgui.keybinds import CLASSIFICATION, DEMIXING, Bind
+from imgui_bundle import imgui
 
 from mbo_utilities.arrays.features._slicing import index_window
 from mbo_utilities.gui.imgui.table import FILTER_ALL

@@ -79,10 +79,10 @@ def test_a_file_without_the_group_is_not_claimed(tmp_path):
 
 
 def test_it_matches_masknmf_on_a_real_export(tmp_path):
-    masknmf = pytest.importorskip("masknmf")
+    fastophys = pytest.importorskip("fastophys")
     rng = np.random.default_rng(1)
     data = (100 + rng.normal(0, 5, (60, 24, 24))).astype(np.float32)
-    pmd = masknmf.CompressStrategy(block_sizes=(12, 12), device="cpu").compress(data)
+    pmd = fastophys.CompressStrategy(block_sizes=(12, 12), device="cpu").compress(data)
     path = tmp_path / "compression.hdf5"
     pmd.export(path)
     np.testing.assert_allclose(

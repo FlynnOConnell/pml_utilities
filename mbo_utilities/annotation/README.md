@@ -46,10 +46,10 @@ the imgui/pygfx shell; everything here imports numpy/zarr only.
   `paths/` holds the paths in the rois zarr's ragged encoding (`offsets`,
   `points` as z y x voxels), `links` the proposals across gaps, and
   `labels/paths` a derived NGFF label image (path k is k + 1). Written whole
-  like the rois zarr; reading needs only zarr and numpy, so masknmf-toolbox can
+  like the rois zarr; reading needs only zarr and numpy, so fastophys can
   read the layout without importing this package.
 
-## Abstraction seam with masknmf-toolbox
+## Abstraction seam with fastophys
 
 The shared imgui widgets that used to come from `masknmf.visualization.imgui`
 (label set, ROI table, stroke capture, panels, summary popup) now live in

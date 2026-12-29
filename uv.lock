@@ -1032,6 +1032,43 @@ wheels = [
 ]
 
 [[package]]
+name = "fastophys"
+version = "0.1.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "cvxpy" },
+    { name = "fastplotlib", extra = ["imgui", "notebook"] },
+    { name = "glfw" },
+    { name = "h5py" },
+    { name = "imgui-bundle" },
+    { name = "imgui-data-loader" },
+    { name = "jupyterlab" },
+    { name = "lazy-loader" },
+    { name = "matplotlib" },
+    { name = "networkx" },
+    { name = "numpy" },
+    { name = "oasis-deconv" },
+    { name = "opencv-contrib-python-headless" },
+    { name = "plotly" },
+    { name = "psutil" },
+    { name = "pyperclip" },
+    { name = "pytorch-lightning" },
+    { name = "roicat", extra = ["latest"] },
+    { name = "scikit-image" },
+    { name = "scipy" },
+    { name = "scipy-stubs" },
+    { name = "simplejpeg" },
+    { name = "tensorboard" },
+    { name = "torch", version = "2.11.0", source = { registry = "https://pypi.org/simple" }, marker = "platform_machine == 'x86_64' and sys_platform == 'linux'" },
+    { name = "torch", version = "2.14.0", source = { registry = "https://pypi.org/simple" }, marker = "platform_machine != 'x86_64' or sys_platform != 'linux'" },
+    { name = "tqdm" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/54/aa/245b9eab49be05377e8a7bf7ebb1b04468416076bcecb13d59bce5a79300/fastophys-0.1.0.tar.gz", hash = "sha256:573acd227403f69eed18cc48b66da0b8efb3bfe8d36b38a1d120757deae68c83", size = 541092, upload-time = "2026-12-17T07:31:51.402Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/c4/b5/c62fe820e9d5877ece80572c7cdce4aaa37c2034f41011ac397946f6ceca/fastophys-0.1.0-py3-none-any.whl", hash = "sha256:a42e776c9daa21210f802c4d7041f9965db6dcf11d76c3d8606a0168bef9d961", size = 613078, upload-time = "2026-12-17T07:31:50.176Z" },
+]
+
+[[package]]
 name = "fastplotlib"
 version = "0.7.1"
 source = { registry = "https://pypi.org/simple" }
@@ -2669,39 +2706,6 @@ wheels = [
 ]
 
 [[package]]
-name = "masknmf"
-version = "0.1.0"
-source = { git = "https://github.com/apasarkar/masknmf-toolbox?rev=f11d491ba8fe772c10b179b0ef760445ac3c504a#f11d491ba8fe772c10b179b0ef760445ac3c504a" }
-dependencies = [
-    { name = "cvxpy" },
-    { name = "fastplotlib", extra = ["imgui", "notebook"] },
-    { name = "glfw" },
-    { name = "h5py" },
-    { name = "imgui-bundle" },
-    { name = "imgui-data-loader" },
-    { name = "jupyterlab" },
-    { name = "lazy-loader" },
-    { name = "matplotlib" },
-    { name = "networkx" },
-    { name = "numpy" },
-    { name = "oasis-deconv" },
-    { name = "opencv-contrib-python-headless" },
-    { name = "plotly" },
-    { name = "psutil" },
-    { name = "pyperclip" },
-    { name = "pytorch-lightning" },
-    { name = "roicat", extra = ["latest"] },
-    { name = "scikit-image" },
-    { name = "scipy" },
-    { name = "scipy-stubs" },
-    { name = "simplejpeg" },
-    { name = "tensorboard" },
-    { name = "torch", version = "2.11.0", source = { registry = "https://pypi.org/simple" }, marker = "platform_machine == 'x86_64' and sys_platform == 'linux'" },
-    { name = "torch", version = "2.14.0", source = { registry = "https://pypi.org/simple" }, marker = "platform_machine != 'x86_64' or sys_platform != 'linux'" },
-    { name = "tqdm" },
-]
-
-[[package]]
 name = "mat73"
 version = "0.65"
 source = { registry = "https://pypi.org/simple" }
@@ -4275,8 +4279,8 @@ vnoiser = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "fastophys" },
     { name = "graphviz" },
-    { name = "masknmf" },
     { name = "pillow" },
     { name = "pytest" },
     { name = "vnoiser" },
@@ -4381,8 +4385,8 @@ provides-extras = ["gui", "qt", "video", "codecs", "pyramid", "dask", "hpc", "se
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "fastophys", specifier = ">=0.1.0" },
     { name = "graphviz", specifier = ">=0.21" },
-    { name = "masknmf", git = "https://github.com/apasarkar/masknmf-toolbox?rev=f11d491ba8fe772c10b179b0ef760445ac3c504a" },
     { name = "pillow", specifier = ">=12.1.0" },
     { name = "pytest", specifier = ">=8.4.2" },
     { name = "vnoiser", specifier = ">=0.2.0" },

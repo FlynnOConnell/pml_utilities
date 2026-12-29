@@ -136,9 +136,9 @@ def results_unit(results, pmd, plane: int, run: Path, fs: float | None, images: 
 
     Parameters
     ----------
-    results : masknmf.DemixingResults
+    results : fastophys.DemixingResults
         The plane's demixing.
-    pmd : masknmf.CompressionArray
+    pmd : fastophys.CompressionArray
         The compression it demixed; its standardisation images calibrate the traces.
     plane : int
         1-based z-plane.
@@ -210,16 +210,16 @@ def write_results(run: Path, movie, plane: int, record: dict, config: dict, devi
     Path or None
         The results zarr, or None when the run stopped before demixing.
     """
-    import masknmf
+    import fastophys
 
     from mbo_utilities.results import Results, results_name
 
     path_results = run_results(run)
-    groups = masknmf.io.stage_groups(str(path_results))
-    if masknmf.io.group_name_demixing() not in groups:
+    groups = fastophys.io.stage_groups(str(path_results))
+    if fastophys.io.group_name_demixing() not in groups:
         return None
-    results = masknmf.DemixingResults.from_hdf5(str(path_results), device=device)
-    pmd = masknmf.CompressionArray.from_hdf5(str(path_results))
+    results = fastophys.DemixingResults.from_hdf5(str(path_results), device=device)
+    pmd = fastophys.CompressionArray.from_hdf5(str(path_results))
     images = _movie_images(movie)
     correlation = _to_np(results.standard_correlation_images[:])
     images["corr"] = correlation.max(axis=0) if correlation.ndim == 3 else correlation

@@ -75,7 +75,7 @@ class StudioServer(CanvasServer):
         quality: int = 80,
         bitrate: float = 8.0,
     ):
-        from masknmf.visualization.imgui.options import OPTIONS
+        from fastophys.visualization.imgui.options import OPTIONS
 
         from mbo_utilities import __version__
         from mbo_utilities.gui.data_vis import DataVis

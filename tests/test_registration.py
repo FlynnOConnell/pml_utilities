@@ -14,7 +14,7 @@ import numpy as np
 import pytest
 from mbo_utilities.annotation.paths import roi_folder
 
-pytest.importorskip("masknmf")
+pytest.importorskip("fastophys")
 
 N_FRAMES = 300
 SHIFTS_X = np.round(3 * np.sin(np.arange(N_FRAMES) / 7)).astype(int)

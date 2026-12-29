@@ -12,8 +12,8 @@ from imgui_bundle import (
 )
 from imgui_bundle import imgui
 from imgui_bundle import portable_file_dialogs as pfd
-from masknmf.visualization.imgui import THEME as MTHEME
-from masknmf.visualization.imgui import (
+from fastophys.visualization.imgui import THEME as MTHEME
+from fastophys.visualization.imgui import (
     button_colors,
     draw_help_buttons,
     draw_range_filter,
@@ -27,7 +27,7 @@ from masknmf.visualization.imgui import (
     switch_width,
     tooltip,
 )
-from masknmf.visualization.rois import MARKED_COLOR
+from fastophys.visualization.rois import MARKED_COLOR
 
 from mbo_utilities.annotation import UNLABELED
 from mbo_utilities.annotation.traces import export_traces

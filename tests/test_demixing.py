@@ -172,7 +172,7 @@ def test_viewers_need_masknmf(run_dir):
     # masknmf's import fails with AttributeError on a mismatched fastplotlib
     # pin, which importorskip would report as a failure
     try:
-        import masknmf  # noqa: F401
+        import fastophys  # noqa: F401
     except Exception as e:
         pytest.skip(f"masknmf not importable: {e}")
     from mbo_utilities.gui.masknmf_vis import KINDS, MasknmfViewers
@@ -231,13 +231,13 @@ def test_numpy_frames_match_masknmf(run_dir):
     # masknmf's import fails with AttributeError on a mismatched fastplotlib
     # pin, which importorskip would report as a failure
     try:
-        import masknmf
+        import fastophys
     except Exception as e:
         pytest.skip(f"masknmf not importable: {e}")
     from mbo_utilities.arrays.demixing import DemixingArray
 
     arr = DemixingArray(run_dir / "calcium_spine_demixing.hdf5", device="cpu")
-    res = masknmf.DemixingResults.from_hdf5(
+    res = fastophys.DemixingResults.from_hdf5(
         run_dir / "calcium_spine_demixing.hdf5", device="cpu"
     )
     np.testing.assert_allclose(

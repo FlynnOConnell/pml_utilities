@@ -18,11 +18,11 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-from masknmf.visualization.imgui import (
+from fastophys.visualization.imgui import (
     RoiOrder,
     TracePlot,
 )
-from masknmf.visualization.rois import SELECTED_ALPHA
+from fastophys.visualization.rois import SELECTED_ALPHA
 
 from mbo_utilities import log
 from mbo_utilities.annotation import (

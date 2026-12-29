@@ -111,7 +111,7 @@ def test_plane_view_picks_the_plane_channel_and_frames():
 
 
 def test_pipeline_class_names_masknmf_pipelines():
-    pytest.importorskip("masknmf")
+    pytest.importorskip("fastophys")
     from mbo_utilities.masknmf.pipeline import pipeline_class
 
     assert pipeline_class({"pipeline": "TwoPhotonCalciumPipeline", "configs": {}}).__name__ == "TwoPhotonCalciumPipeline"
@@ -153,7 +153,7 @@ def _no_results_zarr(run, movie, plane, record, config, device="cpu"):
 
 
 def test_a_pipeline_of_two_movies_gets_the_plane_as_its_first_and_its_results_file_is_found(tmp_path, monkeypatch):
-    pytest.importorskip("masknmf")
+    pytest.importorskip("fastophys")
     from mbo_utilities.arrays.masknmf_run import is_masknmf_run, run_config, run_demixing, run_movie, run_results
     from mbo_utilities.arrays.numpy import NumpyArray
     from mbo_utilities.masknmf import pipeline
@@ -197,7 +197,7 @@ def test_a_runs_results_file_opens_in_masknmfs_viewer_at_whatever_stage_it_stopp
 
 @pytest.mark.slow
 def test_one_plane_through_masknmf_writes_its_run_folder_and_results_zarr(tmp_path, firing_tif):
-    pytest.importorskip("masknmf")
+    pytest.importorskip("fastophys")
     torch = pytest.importorskip("torch")
     if not torch.cuda.is_available():
         pytest.skip("masknmf's superpixel init needs CUDA")
@@ -216,7 +216,7 @@ def test_one_plane_through_masknmf_writes_its_run_folder_and_results_zarr(tmp_pa
     unit = next(iter(Results.open(zarrs[0]).units.values()))
     assert unit.n_rois >= 1
     assert unit.traces["dff"].shape == (unit.n_rois, 600)
-    from masknmf.visualization.imgui.parameters import Parameters
+    from fastophys.visualization.imgui.parameters import Parameters
 
     from mbo_utilities.gui.widgets.pipelines.masknmf import find_masknmf_run
 

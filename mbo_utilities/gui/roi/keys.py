@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import time
 
-from imgui_bundle import imgui
-from masknmf.visualization.imgui import (
+from fastophys.visualization.imgui import (
     draw_keybinds_popup,
 )
-from masknmf.visualization.imgui.keybinds import pressed
+from fastophys.visualization.imgui.keybinds import pressed
+from imgui_bundle import imgui
 
 from mbo_utilities.gui._keyboard import claim_keys
 from mbo_utilities.gui.roi._shared import (
