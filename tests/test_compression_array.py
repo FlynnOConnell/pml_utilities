@@ -82,9 +82,7 @@ def test_it_matches_masknmf_on_a_real_export(tmp_path):
     masknmf = pytest.importorskip("masknmf")
     rng = np.random.default_rng(1)
     data = (100 + rng.normal(0, 5, (60, 24, 24))).astype(np.float32)
-    pmd = masknmf.CompressStrategy(
-        block_sizes=(12, 12), frame_batch_size=60, device="cpu"
-    ).compress(data)
+    pmd = masknmf.CompressStrategy(block_sizes=(12, 12), device="cpu").compress(data)
     path = tmp_path / "compression.hdf5"
     pmd.export(path)
     np.testing.assert_allclose(
