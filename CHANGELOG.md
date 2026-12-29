@@ -86,3 +86,10 @@ smaller internal tweaks are left out.
 - Files split by ROI list only their own ROI's geometry.
 - suite2p runs default to `<stem>_processed`, like the other pipelines. With a save folder picked, ROIs, traces and runs in `<stem>_processed/` are still found.
 - Finished jobs no longer show as running on Linux.
+
+## v4.1.3 — 2026-12-29
+
+- MaskNMF runs on fastophys, masknmf-toolbox's new name, installed from PyPI with `uv pip install "fastophys>=0.1.0"`; `mbo --check-install` and the docs give that command. Runs, results and the MaskNMF tab keep their names, so existing runs open as before.
+- `mbo dashboard` draws spines and shafts: the Scan panel shows a patch's own pixels as a mean or a movie, and an outlined spine or shaft gets its trace. `1`, `2` and `0` over an ROI set its role, a spine's shaft can be picked instead of the nearest, and a role stays with its ROI when another is deleted.
+- The dashboard steps through events, rejects them, and runs vnoiser, following the invert box. The Studio takes in ROIs the dashboard saved instead of writing over them.
+- Viewers served to a browser fill the window: the last page used controls the viewer and sets its size, the sliders take one row each, and the stack annotator loses its empty top strip.
