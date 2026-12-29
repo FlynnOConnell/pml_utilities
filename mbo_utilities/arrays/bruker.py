@@ -200,6 +200,8 @@ PATTERN_RAW = "CYCLE_000001_RAWDATA_*"
 OFFSET_RAW = 2**13
 BIT_DEPTH_OFFSET = 13
 BIT_DEPTH_AS_STORED = 16
+# an XML without bitDepth is read the way lab4 and other PrairieView readers read every raw file: on the offset
+BIT_DEPTH_DEFAULT = BIT_DEPTH_OFFSET
 SEQUENCE_VOLTAGE = "TSeries Voltage Output Experiment"
 FRAMES_FLIP_CHECK = 20
 # below this adjacent-row correlation either way, the leading frames are too blank to call the flip
@@ -264,7 +266,7 @@ def _read_prairie_xml(path: Path) -> dict:
     for node in shard.findall("PVStateValue") if shard is not None else []:
         if node.attrib["key"] == "framePeriod":
             found["frame_period"] = float(node.attrib["value"])
-    missing = {"ny", "nx", "samples_per_pixel", "bit_depth"} - set(found)
+    missing = {"ny", "nx", "samples_per_pixel"} - set(found)
     if missing:
         raise ValueError(f"{path} does not give {', '.join(sorted(missing))}")
     return found
@@ -426,6 +428,14 @@ class BrukerRawArray(ReductionMixin, LazyArray):
         self.filenames = files
         self.path_xml = path_xml
         found = _read_prairie_xml(path_xml)
+        if "bit_depth" not in found:
+            logger.warning(
+                "%s gives no bitDepth; reading it as %d-bit, its samples offset by %d",
+                path_xml.name,
+                BIT_DEPTH_DEFAULT,
+                OFFSET_RAW,
+            )
+            found["bit_depth"] = BIT_DEPTH_DEFAULT
         self._stream = _PrairieRawStream(
             files,
             nt=found["nt"],
