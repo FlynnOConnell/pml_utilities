@@ -28,11 +28,16 @@ def write_xml(
             f'<Sequence type="TSeries ZSeries Element">{frame * nz}</Sequence>' * nt
         )
     voltage = '<Sequence type="TSeries Voltage Output Experiment"><Frame/></Sequence>'
+    state_bit_depth = (
+        ""
+        if bit_depth is None
+        else f'<PVStateValue key="bitDepth" value="{bit_depth}"/>'
+    )
     (folder / f"{folder.name}.xml").write_text(
         '<PVScan version="6.0"><PVStateShard>'
         f'<PVStateValue key="linesPerFrame" value="{ny}"/>'
         f'<PVStateValue key="pixelsPerLine" value="{nx}"/>'
-        f'<PVStateValue key="bitDepth" value="{bit_depth}"/>'
+        f"{state_bit_depth}"
         f'<PVStateValue key="samplesPerPixel" value="{samples_per_pixel}"/>'
         '<PVStateValue key="micronsPerPixel"><IndexedValue index="XAxis" value="0.269"/>'
         '<IndexedValue index="YAxis" value="0.27"/></PVStateValue>'
@@ -133,6 +138,15 @@ def test_a_scan_stored_corrected_is_not_flipped(tmp_path):
     arr = imread(folder)
     assert not arr.metadata["bidirectional_flipped"]
     np.testing.assert_array_equal(arr[:, 0, 0], pixels[..., 0])
+
+
+def test_an_xml_without_bit_depth_reads_on_the_offset(recording):
+    folder, expected = recording
+    nt, nc, nz, ny, nx = expected.shape
+    write_xml(folder, nt, nz, ny, nx, ["Ch1", "Ch2"], bit_depth=None)
+    arr = imread(folder)
+    assert arr.metadata["bit_depth"] == 13
+    np.testing.assert_array_equal(arr[:], expected)
 
 
 def test_frames_the_raw_files_lack_are_left_out(recording):
