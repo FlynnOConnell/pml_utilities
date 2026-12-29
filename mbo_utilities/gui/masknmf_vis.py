@@ -165,6 +165,6 @@ class MasknmfViewers:
                     "no motion shifts: `mbo view ... --motion-correction <hdf5>` adds the shift traces"
                 )
         else:
-            vis = ClassificationVis.from_masknmf([str(self.path)])
+            vis = ClassificationVis.from_fastophys([str(self.path)])
         self._vis[kind] = vis
         return vis.show()

@@ -210,7 +210,7 @@ def _arch_supported(arches: list[str], capability: tuple[int, int]) -> bool:
     return not arches
 
 
-_TORCH_PURPOSE = "suite2p registration, cellpose and masknmf run on its device"
+_TORCH_PURPOSE = "suite2p registration, cellpose and fastophys run on its device"
 _CUPY_PURPOSE = (
     "z-registration of ScanImage tiffs only (imwrite register_z); numpy otherwise"
 )
@@ -409,8 +409,8 @@ def check_installation(callback=None) -> InstallStatus:
             _check_pkg(
                 "fastophys",
                 "fastophys",
-                "MaskNMF",
-                "masknmf pipeline and curation GUI, on the PyTorch device",
+                "fastophys",
+                "the MaskNMF pipeline and curation GUI, on the PyTorch device",
                 MASKNMF_HINT,
             ),
             torch,
