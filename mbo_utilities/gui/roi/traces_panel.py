@@ -7,12 +7,12 @@ from pathlib import Path
 
 import numpy as np
 from imgui_bundle import imgui
-from masknmf.visualization.imgui import (
+from fastophys.visualization.imgui import (
     GROUP_COLORS,
     TracePlot,
     tooltip,
 )
-from masknmf.visualization.rois import MARKED_COLOR
+from fastophys.visualization.rois import MARKED_COLOR
 
 from mbo_utilities.analysis.dff import NOISE_ESTIMATES
 from mbo_utilities.annotation import (

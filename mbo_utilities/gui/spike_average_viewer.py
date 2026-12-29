@@ -21,11 +21,11 @@ from pathlib import Path
 
 import fastplotlib as fpl
 import numpy as np
+from fastophys.visualization.imgui import TracePlot
+from fastophys.visualization.imgui.layout import HANDLE_THICKNESS, draw_edge_handle
+from fastophys.visualization.imgui.theme import em, opaque_popups
 from fastplotlib.ui import ImguiWindow
 from imgui_bundle import imgui, implot
-from masknmf.visualization.imgui import TracePlot
-from masknmf.visualization.imgui.layout import HANDLE_THICKNESS, draw_edge_handle
-from masknmf.visualization.imgui.theme import em, opaque_popups
 
 from mbo_utilities import log
 from mbo_utilities.analysis.spike_average import (

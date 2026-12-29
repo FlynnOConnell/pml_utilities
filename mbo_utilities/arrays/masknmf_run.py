@@ -109,8 +109,8 @@ def run_raw_movie(run: Path | str, invert: bool = True):
     the run was given an in-memory array.
     """
     from mbo_utilities.arrays.features import apply_read_features
-    from mbo_utilities.reader import imread
     from mbo_utilities.arrays.plane import PlaneMovie
+    from mbo_utilities.reader import imread
 
     movie = run_movie(run_config(run))
     if not movie.get("path"):
@@ -202,15 +202,14 @@ class MasknmfRunArray(ReductionMixin, LazyArray):
             if self._group is None:
                 self._registered = self.raw
             else:
-                from masknmf.io import REGISTRATION_ARRAYS
-
-                from masknmf import OphysArray
+                from fastophys import OphysArray
+                from fastophys.io import REGISTRATION_ARRAYS
 
                 after = run_movie(self.config).get(
                     "registered_before_inversion"
                 )
                 if self.on_alignment_copy:
-                    from masknmf import CompressionArray
+                    from fastophys import CompressionArray
 
                     movie = CompressionArray.from_hdf5(self.run_folder / ALIGN_FILE)
                     after = False

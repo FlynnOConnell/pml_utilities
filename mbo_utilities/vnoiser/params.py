@@ -1,6 +1,6 @@
 """vnoiser pipeline settings: what the Run tab edits and the worker rebuilds.
 
-GUI-free and JSON round-trippable, like ``masknmf.params``. The defaults are
+GUI-free and JSON round-trippable, like ``fastophys.params``. The defaults are
 the archive's (``Denoiser.upstream``), so an untouched run reproduces a PF
 folder; ``from_provenance`` reads them back out of a folder's ``pipeline.json``.
 The parameters counted in samples are used as written at every frame rate, as

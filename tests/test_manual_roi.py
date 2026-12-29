@@ -703,7 +703,7 @@ class TestContours:
         assert np.allclose(points.max(axis=0), (55.0, 55.0))
 
     def test_a_marked_row_draws_red(self, widget):
-        from masknmf.visualization.rois import MARKED_COLOR
+        from fastophys.visualization.rois import MARKED_COLOR
 
         widget._add_derived(*make_result(widget, [disc(40, 40)]))
         widget.select_roi(-1)
@@ -2537,7 +2537,7 @@ class TestTracePlotView:
         return widget._trace_rows()
 
     def test_the_selection_plots_on_masknmfs_trace_plot(self, widget):
-        from masknmf.visualization.imgui import TracePlot
+        from fastophys.visualization.imgui import TracePlot
 
         rows = self._two_traces(widget)
         widget.select_trace(rows[0])
@@ -2554,7 +2554,7 @@ class TestTracePlotView:
         assert plot._lines[plot.panels[-1]] == []
 
     def test_a_group_plots_one_line_per_member_in_its_group_color(self, widget):
-        from masknmf.visualization.imgui import GROUP_COLORS
+        from fastophys.visualization.imgui import GROUP_COLORS
 
         self._two_traces(widget)
         widget.select_roi(0)
@@ -3419,7 +3419,7 @@ class TestKeys:
         assert widget.store.rois[widget.selected].uid == uid
 
     def test_a_lone_pixel_average_takes_a_group_color(self, widget):
-        from masknmf.visualization.imgui.theme import GROUP_COLORS
+        from fastophys.visualization.imgui.theme import GROUP_COLORS
 
         widget.set_pixel_traces(True)
         widget.add_pixel(40, 40)

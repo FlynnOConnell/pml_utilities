@@ -244,8 +244,7 @@ class DemixingArray(ReductionMixin, LazyArray):
             if want_cuda:
                 try:
                     import torch
-
-                    from masknmf import DemixingResults
+                    from fastophys import DemixingResults
 
                     want_cuda = torch.cuda.is_available()
                 except (ImportError, AttributeError) as e:

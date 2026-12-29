@@ -3,7 +3,7 @@
 The manual ROI widget (``gui/manual_roi.py``) is a thin imgui/pygfx shell
 over this package: the ROI store, the trace table, the session model that
 binds them and the rois zarr they are saved to. See README.md for
-the extraction seam shared with masknmf-toolbox's ``visualization/imgui``
+the extraction seam shared with fastophys's ``visualization/imgui``
 layer.
 """
 

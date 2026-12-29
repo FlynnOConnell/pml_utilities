@@ -29,7 +29,7 @@ import scipy.ndimage
 import skimage.measure
 from fastplotlib.ui import ImguiColorbar
 from imgui_bundle import imgui
-from masknmf.visualization.pixel_mask import apply_brush, paint_disk, percentile_range_mask
+from fastophys.visualization.pixel_mask import apply_brush, paint_disk, percentile_range_mask
 
 import mbo_utilities
 from mbo_utilities.analysis import neurite_tracing as tracing

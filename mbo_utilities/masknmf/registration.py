@@ -139,7 +139,7 @@ def register_plane(
     Path
         ``path``.
     """
-    import masknmf
+    import fastophys
 
     path = Path(path)
     started = time.time()
@@ -156,7 +156,7 @@ def register_plane(
     reference = _RunningMean(movie, reference_frames) if reference_frames > 1 else movie
     if progress_callback is not None:
         progress_callback(0.3, "Building the template...")
-    corrector = masknmf.RigidMotionCorrector(max_shifts=tuple(int(s) for s in max_shifts), device=device)
+    corrector = fastophys.RigidMotionCorrector(max_shifts=tuple(int(s) for s in max_shifts), device=device)
     corrector.compute_template(reference)
     if progress_callback is not None:
         progress_callback(0.5, "Estimating shifts...")

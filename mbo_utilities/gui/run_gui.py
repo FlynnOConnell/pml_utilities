@@ -836,7 +836,7 @@ def _run_gui_impl(
             from mbo_utilities.install import MASKNMF_HINT
 
             if (
-                importlib.util.find_spec("masknmf") is None
+                importlib.util.find_spec("fastophys") is None
                 or importlib.util.find_spec("torch") is None
             ):
                 raise click.ClickException(

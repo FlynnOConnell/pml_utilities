@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from imgui_bundle import imgui
 
-pytest.importorskip("masknmf.visualization.imgui.parameters")
+pytest.importorskip("fastophys.visualization.imgui.parameters")
 
 from mbo_utilities.arrays.numpy import NumpyArray  # noqa: E402
 from mbo_utilities.gui.widgets.pipelines import masknmf as masknmf_widget  # noqa: E402

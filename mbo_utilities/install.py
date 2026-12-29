@@ -41,7 +41,7 @@ HAS_SUITE2P: bool = _get_cached_flag(
 HAS_CUPY: bool = _get_cached_flag("cupy", lambda: _check_import("cupy"))
 HAS_TORCH: bool = _get_cached_flag("torch", lambda: _check_import("torch"))
 HAS_RASTERMAP: bool = _get_cached_flag("rastermap", lambda: _check_import("rastermap"))
-HAS_MASKNMF: bool = _get_cached_flag("masknmf", lambda: _check_import("masknmf"))
+HAS_MASKNMF: bool = _get_cached_flag("masknmf", lambda: _check_import("fastophys"))
 HAS_VNOISER: bool = _get_cached_flag("vnoiser", lambda: _check_import("vnoiser"))
 HAS_SKAN: bool = _get_cached_flag("skan", lambda: _check_import("skan"))
 HAS_IMGUI: bool = _get_cached_flag(
@@ -124,8 +124,7 @@ SUITE2P_HINT = (
     'uv pip install "pml_utilities[suite2p] @ git+https://github.com/FlynnOConnell/pml_utilities.git" '
     "&& uv pip install --no-deps lbm-suite2p-python"
 )
-## NOTE: masknmf-toolbox main is fastophys since 2026-12-17; f11d491 is the last commit that installs masknmf
-MASKNMF_HINT = 'uv pip install "masknmf @ git+https://github.com/masknmf/masknmf-toolbox.git@f11d491ba8fe772c10b179b0ef760445ac3c504a"'
+MASKNMF_HINT = 'uv pip install "fastophys>=0.1.0"'
 VNOISER_HINT = 'uv pip install -U "vnoiser>=0.2.0"'
 # system libraries qt's xcb platform plugin loads at startup (README, Linux system libraries)
 LINUX_QT_APT_PACKAGES = (
@@ -408,8 +407,8 @@ def check_installation(callback=None) -> InstallStatus:
         ),
         _on_torch(
             _check_pkg(
-                "masknmf",
-                "masknmf",
+                "fastophys",
+                "fastophys",
                 "MaskNMF",
                 "masknmf pipeline and curation GUI, on the PyTorch device",
                 MASKNMF_HINT,

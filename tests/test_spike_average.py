@@ -244,7 +244,7 @@ def test_the_window_follows_its_roi_trace_and_spike_choices(run):
 
 @pytest.mark.slow
 def test_a_masknmf_run_averages_its_registered_and_compressed_movies(tmp_path):
-    pytest.importorskip("masknmf")
+    pytest.importorskip("fastophys")
     from mbo_utilities.masknmf import run_planes
 
     rng = np.random.default_rng(0)

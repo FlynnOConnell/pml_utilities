@@ -18,7 +18,12 @@ import h5py
 import numpy as np
 
 from mbo_utilities import log
-from mbo_utilities.arrays.masknmf_run import is_masknmf_run, run_config, run_movie, run_raw_movie
+from mbo_utilities.arrays.masknmf_run import (
+    is_masknmf_run,
+    run_config,
+    run_movie,
+    run_raw_movie,
+)
 from mbo_utilities.gpu import compute_gpu
 
 logger = log.get("gui.masknmf_vis")
@@ -58,7 +63,7 @@ class MasknmfViewers:
     """masknmf's viewers on one results file, built on demand.
 
     ``open(kind)`` builds the viewer once and shows it. The demixing viewer
-    opens the last stage the file holds (``masknmf.io.OpenedResults``: the
+    opens the last stage the file holds (``fastophys.io.OpenedResults``: the
     demixing results, else the compression, else the registration on the raw
     movie). It takes the raw movie as an extra panel when there is one (the recording a
     run folder read, the plane binary beside the result, else ``raw_path``),
@@ -132,13 +137,12 @@ class MasknmfViewers:
         vis = self._vis.get(kind)
         if vis is not None:
             return vis.show()
-        from masknmf.visualization import ClassificationVis, SingleSessionDemixingVis
-
-        import masknmf
+        import fastophys
+        from fastophys.visualization import ClassificationVis, SingleSessionDemixingVis
 
         logger.info(f"opening masknmf {kind} viewer for {self.path} on {self.device}")
         if kind == "demixing":
-            opened = masknmf.io.OpenedResults.open(
+            opened = fastophys.io.OpenedResults.open(
                 self.path, raw=self._raw_movie(), device=self.device
             )
             for note in opened.skipped:

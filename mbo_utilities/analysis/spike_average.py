@@ -233,9 +233,9 @@ class SpikeSource:
             with h5py.File(path_results, "r") as f:
                 compressed = "CompressionArray" in f
             if compressed:
-                import masknmf
+                import fastophys
 
-                movies["compressed"] = masknmf.CompressionArray.from_hdf5(path_results)
+                movies["compressed"] = fastophys.CompressionArray.from_hdf5(path_results)
 
         spikes = {}
         if len(found.events.get(roi, ())):

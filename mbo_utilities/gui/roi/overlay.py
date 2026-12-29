@@ -5,12 +5,12 @@ from __future__ import annotations
 import numpy as np
 from fastplotlib.graphics.selectors._polygon import point_in_polygon
 from imgui_bundle import imgui
-from masknmf.visualization.imgui import (
+from fastophys.visualization.imgui import (
     CLICK_SLOP,
     GROUP_COLORS,
 )
-from masknmf.visualization.imgui import THEME as MTHEME
-from masknmf.visualization.rois import MARKED_COLOR, FootprintSet
+from fastophys.visualization.imgui import THEME as MTHEME
+from fastophys.visualization.rois import MARKED_COLOR, FootprintSet
 
 from mbo_utilities.gui.roi._shared import (
     COLOR_BY,
